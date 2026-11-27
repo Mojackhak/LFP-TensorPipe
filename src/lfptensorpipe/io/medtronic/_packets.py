@@ -100,13 +100,13 @@ def _missing_samples(
     return possible.pop() if len(possible) == 1 else None
 
 
-def packet_gaps(
+def packet_timeline(
     entry: dict[str, Any], n_samples: int, sfreq: float
-) -> tuple[tuple[int, int], ...]:
-    """Return half-open gaps in reconstructed channel-relative sample indices."""
+) -> tuple[tuple[tuple[int, int], ...], tuple[int, int] | None]:
+    """Return sample gaps and the first delivery's end tick and sample count."""
     ticks = _numbers(entry.get("TicksInMses"))
     if not ticks:
-        return ()
+        return (), None
     sequences = _numbers(entry.get("GlobalSequences"))
     seen = set()
     for i, (seq, tick) in enumerate(zip(sequences, ticks), 1):
@@ -120,7 +120,7 @@ def packet_gaps(
 
     sizes = _numbers(entry.get("GlobalPacketSizes"))
     if not sizes:
-        return ()
+        return (), None
     if len(ticks) != len(sizes) or (sequences and len(sequences) != len(ticks)):
         raise ValueError(
             f"Packet column lengths disagree: {len(ticks)} ticks, {len(sizes)} "
@@ -131,8 +131,9 @@ def packet_gaps(
         raise ValueError(
             f"Packet sizes sum to {batches[-1].stop}, expected {n_samples} samples."
         )
+    first_delivery = (batches[0].tick, batches[0].stop)
     if len(batches) == 1:
-        return ()
+        return (), first_delivery
 
     samples_per_ms = Fraction(str(sfreq)) / 1000
     cadence: Counter[int] = Counter()
@@ -191,4 +192,4 @@ def packet_gaps(
                 gaps.append((start, start + missing))
                 inserted += missing
         anchor_index = end_index
-    return tuple(gaps)
+    return tuple(gaps), first_delivery

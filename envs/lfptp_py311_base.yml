@@ -24,7 +24,7 @@ dependencies:
   - requests>=2.31
 
   # ---- neuro / lfp ----
-  - mne
+  - mne>=1.10
   - mne-connectivity=0.8.1
   - autoreject
   - scikit-learn

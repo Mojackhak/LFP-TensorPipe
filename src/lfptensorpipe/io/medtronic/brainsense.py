@@ -12,7 +12,7 @@ import numpy as np
 
 from lfptensorpipe.io.source_metadata import SourceMetadata, SourceRecording
 
-from ._packets import packet_gaps
+from ._packets import packet_timeline
 
 VENDOR_NAME = "Medtronic"
 SECTION_NAME = "BrainSenseTimeDomain"
@@ -85,6 +85,7 @@ class _Entry:
     channel: str
     data_v: np.ndarray
     gaps: tuple[tuple[int, int], ...]
+    first_delivery: tuple[int, int] | None
 
     @property
     def n_times(self) -> int:
@@ -332,7 +333,7 @@ def _parse_entries(session: dict[str, Any], *, version: str) -> list[_Entry]:
             )
 
         try:
-            gaps = packet_gaps(entry, int(data_uV.size), sfreq_hz)
+            gaps, first_delivery = packet_timeline(entry, int(data_uV.size), sfreq_hz)
         except ValueError as exc:
             raise ParseError(
                 code="PARSE_TIMELINE_INVALID",
@@ -347,6 +348,7 @@ def _parse_entries(session: dict[str, Any], *, version: str) -> list[_Entry]:
                 channel=channel,
                 data_v=data_uV * MICROVOLTS_TO_VOLTS,
                 gaps=gaps,
+                first_delivery=first_delivery,
             )
         )
 
@@ -538,10 +540,9 @@ def select_recording(raw: Any, recording: SourceRecording) -> Any:
     data = raw.get_data(picks=picks, start=start, stop=start + recording.n_times)
     selected = mne.io.RawArray(data, mne.pick_info(raw.info, picks), verbose=False)
     selected.set_meas_date(recording.start_utc)
-    begin, end = start / rate, (start + recording.n_times) / rate
+    stop = start + recording.n_times
     rows = []
     annotations = raw.annotations
-    source_extras = getattr(annotations, "extras", None)
     for i, (onset, duration, label, scope) in enumerate(
         zip(
             annotations.onset,
@@ -553,7 +554,8 @@ def select_recording(raw: Any, recording: SourceRecording) -> Any:
         # A single recording contains only acquired channels and no inter-run time.
         if label == "BAD_empty":
             continue
-        left, right = max(begin, onset), min(end, onset + duration)
+        left = max(start, round(onset * rate))
+        right = min(stop, round((onset + duration) * rate))
         channels = tuple(name for name in scope if name in recording.channels)
         if left >= right or (scope and not channels):
             continue
@@ -561,11 +563,11 @@ def select_recording(raw: Any, recording: SourceRecording) -> Any:
             channels = ()
         rows.append(
             (
-                left - begin,
-                right - left,
+                (left - start) / rate,
+                (right - left) / rate,
                 label,
                 channels,
-                source_extras[i] if source_extras is not None else None,
+                annotations.extras[i],
             )
         )
     if rows:
@@ -576,7 +578,7 @@ def select_recording(raw: Any, recording: SourceRecording) -> Any:
                 durations,
                 list(labels),
                 ch_names=scopes,
-                **({"extras": list(extras)} if source_extras is not None else {}),
+                extras=list(extras),
                 orig_time=recording.start_utc,
             )
         )
@@ -651,6 +653,10 @@ def parse_session(
         version=version,
     )
     _append_gap_annotations(raw, gap_specs)
+    if session.get("BrainSenseLfp"):
+        from ._stimulation import append_stimulation
+
+        append_stimulation(raw, session["BrainSenseLfp"], runs, version=version)
     if source_metadata is not None:
         source_metadata.sampling_rate_hz = sfreq_hz
         source_metadata.recordings = tuple(

@@ -4,6 +4,9 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 
+MEDTRONIC_STIM_SOURCE = "Medtronic.BrainSenseLfp"
+
+
 @dataclass(frozen=True, slots=True)
 class SourceRecording:
     """A recording's sample bounds and acquired channels in the parsed session."""
