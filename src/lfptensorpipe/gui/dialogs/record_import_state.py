@@ -78,6 +78,10 @@ def _invalidate_parse_state(dialog) -> None:
     if dialog._parsed is not None and dialog._parsed.provenance:
         dialog._previous_acquisition = (dialog._parsed.source_path, dialog._parsed.provenance)
     dialog._parsed = None
+    dialog._medtronic_source = None
+    dialog._recording_combo.clear()
+    dialog._recording_combo.hide()
+    dialog._recording_label.hide()
     dialog._acquisition_button.setEnabled(False)
     dialog._sync_state = None
     _set_result_placeholder(dialog)

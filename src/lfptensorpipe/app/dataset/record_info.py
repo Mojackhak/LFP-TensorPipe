@@ -91,6 +91,8 @@ class RecordProvenance:
     marker_file: str | None = None
     source_sampling_rate_hz: float | None = None
     software: dict[str, Any] | None = None
+    recording_number: int | None = None
+    recording_start_utc: str | None = None
 
     @classmethod
     def from_parsed(
@@ -109,7 +111,10 @@ class RecordProvenance:
         )
 
     def save(self, fif_path: Path) -> None:
-        write_json_atomically(fif_path.with_name("record_info.json"), asdict(self))
+        data = asdict(self)
+        if self.recording_number is None:
+            del data["recording_number"], data["recording_start_utc"]
+        write_json_atomically(fif_path.with_name("record_info.json"), data)
 
     @classmethod
     def read(cls, path: Path) -> RecordProvenance:
@@ -140,6 +145,11 @@ class RecordProvenance:
             software = data.get("software")
             if software is not None and not isinstance(software, dict):
                 raise ValueError("Invalid software metadata.")
+            if "recording_number" in data or "recording_start_utc" in data:
+                number = data.get("recording_number")
+                start = data.get("recording_start_utc")
+                if type(number) is not int or number < 1 or not isinstance(start, str) or not start:
+                    raise ValueError("Invalid source recording selection.")
             if any(
                 not isinstance(row.source_label, str) or not row.source_label
                 for row in inputs

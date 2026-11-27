@@ -1,6 +1,18 @@
 """Recording identities captured while parsing a vendor export."""
 
 from dataclasses import dataclass, field
+from datetime import datetime
+
+
+@dataclass(frozen=True, slots=True)
+class SourceRecording:
+    """A recording's sample bounds and acquired channels in the parsed session."""
+
+    number: int
+    start_utc: datetime
+    start_sample: int
+    n_times: int
+    channels: tuple[str, ...]
 
 
 @dataclass
@@ -11,3 +23,4 @@ class SourceMetadata:
     metadata_file: str | None = None
     marker_file: str | None = None
     sampling_rate_hz: float | None = None
+    recordings: tuple[SourceRecording, ...] = ()

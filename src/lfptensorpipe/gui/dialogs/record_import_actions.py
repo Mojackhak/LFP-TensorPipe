@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from lfptensorpipe.io.source_metadata import SourceMetadata
+from lfptensorpipe.io.source_metadata import SourceMetadata, SourceRecording
 from lfptensorpipe.app.dataset.record_info import RecordProvenance
 
 from .common import (
@@ -189,9 +189,64 @@ def _on_parse(dialog) -> None:
             source_metadata=metadata,
         )
     except Exception as exc:  # noqa: BLE001
+        if import_type == "Medtronic":
+            _invalidate_parse_state(dialog)
         _show_parse_error(dialog, exc)
         return
 
+    dialog._medtronic_source = None
+    combo = dialog._recording_combo
+    combo.clear()
+    if import_type == "Medtronic" and metadata.recordings:
+        combo.addItem(f"All recordings ({len(metadata.recordings)})")
+        rate = float(raw.info["sfreq"])
+        for rec in metadata.recordings:
+            sides = "/".join(
+                side
+                for side in ("L", "R")
+                if any(ch.endswith("_" + side) for ch in rec.channels)
+            )
+            label = f"{rec.number:02d} · {rec.start_utc:%H:%M:%S} UTC · {rec.n_times / rate:.3f} s"
+            combo.addItem(f"{label} · {sides}" if sides else label)
+        dialog._medtronic_source = (raw, metadata)
+    combo.setVisible(dialog._medtronic_source is not None)
+    dialog._recording_label.setVisible(dialog._medtronic_source is not None)
+    _set_preview(dialog, raw, report, is_fif_input, import_type, source_path, metadata)
+
+
+def _on_recording_changed(dialog, index: int) -> None:
+    if dialog._medtronic_source is None or dialog._parsed is None or index < 0:
+        return
+    from lfptensorpipe.io.medtronic import select_recording
+
+    full_raw, metadata = dialog._medtronic_source
+    recording = metadata.recordings[index - 1] if index else None
+    raw = select_recording(full_raw, recording) if recording is not None else full_raw
+    preview = dialog._parsed
+    _set_preview(
+        dialog,
+        raw,
+        preview.report,
+        preview.is_fif_input,
+        preview.import_type,
+        preview.source_path,
+        metadata,
+        recording,
+    )
+
+
+def _set_preview(
+    dialog,
+    raw,
+    report,
+    is_fif_input,
+    import_type,
+    source_path,
+    metadata,
+    recording: SourceRecording | None = None,
+) -> None:
+    if import_type == "Medtronic":
+        dialog._sync_state = None
     current_signature = tuple(str(ch) for ch in raw.ch_names)
     if (
         dialog._parsed_channel_signature
@@ -203,10 +258,13 @@ def _on_parse(dialog) -> None:
         QMessageBox.warning(
             dialog,
             "Reset Reference",
-            "The channel list changed after re-parse. Configure the outputs again.",
+            "The selected channel list changed. Configure the outputs again.",
         )
 
     provenance = RecordProvenance.from_parsed(import_type, source_path, raw, metadata)
+    if recording is not None:
+        provenance.recording_number = recording.number
+        provenance.recording_start_utc = recording.start_utc.isoformat().replace("+00:00", "Z")
     old = ((dialog._parsed.source_path, dialog._parsed.provenance) if dialog._parsed else dialog._previous_acquisition)
     if old and old[0] == source_path and old[1] and old[1].import_type == import_type:
         old_inputs = {row.name: row for row in old[1].inputs}

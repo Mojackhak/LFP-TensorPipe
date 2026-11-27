@@ -10,7 +10,7 @@ from typing import Any
 
 import numpy as np
 
-from lfptensorpipe.io.source_metadata import SourceMetadata
+from lfptensorpipe.io.source_metadata import SourceMetadata, SourceRecording
 
 from ._packets import packet_gaps
 
@@ -428,18 +428,22 @@ def _within_run_gaps(run: _Run, channel_order: list[str]) -> list[_GapSpec]:
     # Each endpoint toggles the missing status of that channel. Splitting at
     # these endpoints gives one annotation per interval of identical support.
     endpoints: dict[int, list[str]] = defaultdict(list)
+    result: list[_GapSpec] = []
     for name in channel_order:
         entry = run.channels.get(name)
-        length = entry.n_times if entry is not None else 0
-        if entry is not None:
-            for start, stop in entry.gaps:
-                endpoints[start].append(name)
-                endpoints[stop].append(name)
+        if entry is None:
+            result.append(
+                (run.start_sample, run.start_sample + run.n_times, "BAD_empty", (name,))
+            )
+            continue
+        length = entry.n_times
+        for start, stop in entry.gaps:
+            endpoints[start].append(name)
+            endpoints[stop].append(name)
         if length < run.n_times:
             endpoints[length].append(name)
             endpoints[run.n_times].append(name)
 
-    result: list[_GapSpec] = []
     missing: set[str] = set()
     previous = 0
     for boundary in sorted(endpoints):
@@ -524,6 +528,61 @@ def _append_gap_annotations(raw: Any, gap_specs: list[_GapSpec]) -> None:
     )
 
 
+def select_recording(raw: Any, recording: SourceRecording) -> Any:
+    """Extract one recording from the original parsed Raw on its source UTC clock."""
+    import mne
+
+    rate = float(raw.info["sfreq"])
+    start = recording.start_sample
+    picks = [raw.ch_names.index(name) for name in recording.channels]
+    data = raw.get_data(picks=picks, start=start, stop=start + recording.n_times)
+    selected = mne.io.RawArray(data, mne.pick_info(raw.info, picks), verbose=False)
+    selected.set_meas_date(recording.start_utc)
+    begin, end = start / rate, (start + recording.n_times) / rate
+    rows = []
+    annotations = raw.annotations
+    source_extras = getattr(annotations, "extras", None)
+    for i, (onset, duration, label, scope) in enumerate(
+        zip(
+            annotations.onset,
+            annotations.duration,
+            annotations.description,
+            annotations.ch_names,
+        )
+    ):
+        # A single recording contains only acquired channels and no inter-run time.
+        if label == "BAD_empty":
+            continue
+        left, right = max(begin, onset), min(end, onset + duration)
+        channels = tuple(name for name in scope if name in recording.channels)
+        if left >= right or (scope and not channels):
+            continue
+        if label == "BAD_gap" and len(channels) == len(recording.channels):
+            channels = ()
+        rows.append(
+            (
+                left - begin,
+                right - left,
+                label,
+                channels,
+                source_extras[i] if source_extras is not None else None,
+            )
+        )
+    if rows:
+        onsets, durations, labels, scopes, extras = zip(*rows)
+        selected.set_annotations(
+            mne.Annotations(
+                onsets,
+                durations,
+                list(labels),
+                ch_names=scopes,
+                **({"extras": list(extras)} if source_extras is not None else {}),
+                orig_time=recording.start_utc,
+            )
+        )
+    return selected
+
+
 def parse(
     paths: dict[str, str],
     options: dict[str, Any] | None = None,
@@ -594,6 +653,16 @@ def parse_session(
     _append_gap_annotations(raw, gap_specs)
     if source_metadata is not None:
         source_metadata.sampling_rate_hz = sfreq_hz
+        source_metadata.recordings = tuple(
+            SourceRecording(
+                number,
+                run.run_start_utc,
+                run.start_sample,
+                run.n_times,
+                tuple(name for name in channel_order if name in run.channels),
+            )
+            for number, run in enumerate(runs, 1)
+        )
         for entry in entries:
             source_metadata.labels.setdefault(
                 entry.channel,

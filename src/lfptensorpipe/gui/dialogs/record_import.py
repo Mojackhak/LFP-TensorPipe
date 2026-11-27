@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 import math
+from lfptensorpipe.io.source_metadata import SourceMetadata
 
 from .common import (
     AppConfigStore,
@@ -39,6 +40,7 @@ from .record_import_actions import (
     _on_browse_metadata as _on_browse_metadata_impl,
     _on_confirm as _on_confirm_impl,
     _on_parse as _on_parse_impl,
+    _on_recording_changed,
     _on_reset_configure as _on_reset_configure_impl,
     _on_sync_configure as _on_sync_configure_impl,
     _show_parse_error as _show_parse_error_impl,
@@ -93,6 +95,7 @@ class RecordImportDialog(QDialog):
         }
         self._existing_records.update(self._occupied_record_paths)
         self._parsed: ParsedImportPreview | None = None
+        self._medtronic_source: tuple[Any, SourceMetadata] | None = None
         self._previous_acquisition = None
         self._sync_state = None
         self._reset_rows: tuple[ResetReferenceRow, ...] = ()
@@ -236,6 +239,22 @@ class RecordImportDialog(QDialog):
         parse_action_layout.addStretch(1)
         parse_action_layout.addWidget(self._parse_button)
         left_layout.addWidget(self._parse_action_row, row, 0, 1, 2)
+        row += 1
+
+        self._recording_label = QLabel("Recording")
+        self._recording_combo = QComboBox()
+        self._recording_combo.setSizeAdjustPolicy(
+            QComboBox.AdjustToMinimumContentsLengthWithIcon
+        )
+        self._recording_combo.setMinimumContentsLength(15)
+        self._recording_combo.setToolTip(
+            "Import all recordings or one source recording on its own UTC timeline."
+        )
+        self._recording_combo.currentIndexChanged.connect(
+            lambda index: _on_recording_changed(self, index)
+        )
+        left_layout.addWidget(self._recording_label, row, 0)
+        left_layout.addWidget(self._recording_combo, row, 1)
         row += 1
 
         self._sync_panel = QFrame()
