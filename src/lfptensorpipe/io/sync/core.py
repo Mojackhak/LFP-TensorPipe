@@ -11,6 +11,7 @@ import numpy as np
 from scipy.signal import find_peaks
 
 from lfptensorpipe.io.timeline import raw_relative_onsets
+from lfptensorpipe.io.source_metadata import MEDTRONIC_STIM_SOURCE
 
 from .models import (
     MarkerPair,
@@ -131,14 +132,19 @@ def _load_audio_mono(audio_path: str) -> tuple[np.ndarray, int]:
 
 
 def seed_lfp_markers_from_raw(raw: Any) -> list[MarkerPoint]:
-    """Seed LFP markers from non-BAD annotations."""
+    """Seed synchronization events, excluding BAD spans and measured DBS states."""
     annotations = getattr(raw, "annotations", None)
     if annotations is None or len(annotations) == 0:
         return []
     markers: list[MarkerPoint] = []
-    for onset, description in zip(raw_relative_onsets(raw), annotations.description):
+    extras = getattr(annotations, "extras", None)
+    for index, (onset, description) in enumerate(
+        zip(raw_relative_onsets(raw), annotations.description)
+    ):
         label = str(description).strip()
         if not label or label.upper().startswith("BAD"):
+            continue
+        if extras is not None and extras[index].get("source") == MEDTRONIC_STIM_SOURCE:
             continue
         markers.append(
             MarkerPoint(

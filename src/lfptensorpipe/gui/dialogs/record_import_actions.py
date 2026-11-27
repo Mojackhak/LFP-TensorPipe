@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from lfptensorpipe.io.source_metadata import SourceMetadata, SourceRecording
+from lfptensorpipe.io.source_metadata import MEDTRONIC_STIM_SOURCE, SourceMetadata, SourceRecording
 from lfptensorpipe.app.dataset.record_info import RecordProvenance
 
 from .common import (
@@ -14,6 +14,7 @@ from .common import (
     QDialog,
     QFileDialog,
     QMessageBox,
+    Qt,
     parse_record_source,
     validate_record_name,
 )
@@ -153,6 +154,11 @@ def _format_parse_result(dialog, preview: ParsedImportPreview) -> str:
     ]
     if report.get("timeline"):
         lines.append(f"timeline: {report['timeline']}")
+    if preview.import_type == "Medtronic":
+        count = sum(
+            row.get("source") == MEDTRONIC_STIM_SOURCE for row in raw.annotations.extras
+        )
+        lines.append(f"stimulation intervals: {count}")
     if dialog._sync_check.isChecked():
         if dialog._sync_state is None:
             lines.append("sync: needs config")
@@ -208,9 +214,18 @@ def _on_parse(dialog) -> None:
             )
             label = f"{rec.number:02d} · {rec.start_utc:%H:%M:%S} UTC · {rec.n_times / rate:.3f} s"
             combo.addItem(f"{label} · {sides}" if sides else label)
+            combo.setItemData(
+                combo.count() - 1,
+                f"{rec.start_utc:%Y-%m-%d %H:%M:%S} UTC\n{', '.join(rec.channels)}",
+                Qt.ToolTipRole,
+            )
         dialog._medtronic_source = (raw, metadata)
     combo.setVisible(dialog._medtronic_source is not None)
     dialog._recording_label.setVisible(dialog._medtronic_source is not None)
+    if dialog._medtronic_source is not None:
+        combo.setMinimumWidth(combo.sizeHint().width())
+        dialog.layout().activate()
+        dialog.resize(max(dialog.width(), dialog.minimumSizeHint().width()), dialog.height())
     _set_preview(dialog, raw, report, is_fif_input, import_type, source_path, metadata)
 
 

@@ -243,10 +243,7 @@ class RecordImportDialog(QDialog):
 
         self._recording_label = QLabel("Recording")
         self._recording_combo = QComboBox()
-        self._recording_combo.setSizeAdjustPolicy(
-            QComboBox.AdjustToMinimumContentsLengthWithIcon
-        )
-        self._recording_combo.setMinimumContentsLength(15)
+        self._recording_combo.setSizeAdjustPolicy(QComboBox.AdjustToContents)
         self._recording_combo.setToolTip(
             "Import all recordings or one source recording on its own UTC timeline."
         )
