@@ -3,14 +3,16 @@ from __future__ import annotations
 import datetime as dt
 import json
 import re
+from collections import defaultdict
 from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
 from lfptensorpipe.io.source_metadata import SourceMetadata
+
+from ._packets import packet_gaps
 
 VENDOR_NAME = "Medtronic"
 SECTION_NAME = "BrainSenseTimeDomain"
@@ -82,6 +84,11 @@ class _Entry:
     sfreq_hz: float
     channel: str
     data_v: np.ndarray
+    gaps: tuple[tuple[int, int], ...]
+
+    @property
+    def n_times(self) -> int:
+        return int(self.data_v.size) + sum(stop - start for start, stop in self.gaps)
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,7 +96,11 @@ class _Run:
     run_start_utc: dt.datetime
     start_sample: int
     n_times: int
-    channel_data: dict[str, np.ndarray]
+    channels: dict[str, _Entry]
+
+
+# Recording-relative half-open sample bounds, description and channel scope.
+_GapSpec = tuple[int, int, str, tuple[str, ...]]
 
 
 def _require_file_path(paths: dict[str, str], key: str) -> Path:
@@ -232,39 +243,6 @@ def _normalize_channel_name(value: Any, *, version: str) -> str:
     return out
 
 
-def _check_duplicate_packets(
-    entry: dict[str, Any], channel: str, order: int, version: str
-) -> None:
-    """Reject repeated numeric sequence/tick pairs within this channel entry."""
-    fields = []
-    for name in ("GlobalSequences", "TicksInMses"):
-        values = entry.get(name)
-        if isinstance(values, str):
-            values = values.split(",")
-        if not isinstance(values, list):
-            return
-        fields.append(values)
-
-    seen = set()
-    for sequence, tick in zip(*fields):
-        try:
-            identity = (Decimal(str(sequence)), Decimal(str(tick)))
-        except InvalidOperation:
-            continue
-        if not all(value.is_finite() for value in identity):
-            continue
-        if identity in seen:
-            raise ParseError(
-                code="PARSE_TIMELINE_INVALID",
-                message=(
-                    f"Duplicate packet in {SECTION_NAME}[{order}] for {channel}: "
-                    f"GlobalSequences={identity[0]}, TicksInMses={identity[1]}."
-                ),
-                version=version,
-            )
-        seen.add(identity)
-
-
 def _parse_entries(session: dict[str, Any], *, version: str) -> list[_Entry]:
     section = session.get(SECTION_NAME)
     if not isinstance(section, list) or not section:
@@ -290,7 +268,7 @@ def _parse_entries(session: dict[str, Any], *, version: str) -> list[_Entry]:
         )
 
         try:
-            sfreq_hz = float(entry.get("SampleRateInHz"))
+            sfreq_hz = float(entry["SampleRateInHz"])
         except Exception as exc:
             raise ParseError(
                 code="PARSE_SCHEMA_INVALID",
@@ -319,7 +297,7 @@ def _parse_entries(session: dict[str, Any], *, version: str) -> list[_Entry]:
                 version=version,
             )
         try:
-            float(entry.get("Gain"))
+            float(entry["Gain"])
         except Exception as exc:
             raise ParseError(
                 code="PARSE_SCHEMA_INVALID",
@@ -353,7 +331,14 @@ def _parse_entries(session: dict[str, Any], *, version: str) -> list[_Entry]:
                 version=version,
             )
 
-        _check_duplicate_packets(entry, channel, order, version)
+        try:
+            gaps = packet_gaps(entry, int(data_uV.size), sfreq_hz)
+        except ValueError as exc:
+            raise ParseError(
+                code="PARSE_TIMELINE_INVALID",
+                message=f"{SECTION_NAME}[{order}] for {channel}: {exc}",
+                version=version,
+            ) from exc
         entries.append(
             _Entry(
                 order=order,
@@ -361,6 +346,7 @@ def _parse_entries(session: dict[str, Any], *, version: str) -> list[_Entry]:
                 sfreq_hz=sfreq_hz,
                 channel=channel,
                 data_v=data_uV * MICROVOLTS_TO_VOLTS,
+                gaps=gaps,
             )
         )
 
@@ -386,8 +372,8 @@ def _collect_channel_order(entries: list[_Entry]) -> list[str]:
 
 def _build_runs(
     entries: list[_Entry], *, channel_order: list[str], sfreq_hz: float, version: str
-) -> tuple[list[_Run], list[tuple[float, float, tuple[str, ...]]]]:
-    grouped: dict[dt.datetime, dict[str, np.ndarray]] = {}
+) -> tuple[list[_Run], list[_GapSpec]]:
+    grouped: dict[dt.datetime, dict[str, _Entry]] = {}
     for entry in entries:
         channel_map = grouped.setdefault(entry.run_start_utc, {})
         if entry.channel in channel_map:
@@ -396,12 +382,12 @@ def _build_runs(
                 message=f"Duplicate channel {entry.channel!r} within run {entry.run_start_utc.isoformat()}.",
                 version=version,
             )
-        channel_map[entry.channel] = entry.data_v
+        channel_map[entry.channel] = entry
 
     sorted_starts = sorted(grouped.keys())
     global_start_utc = sorted_starts[0]
     runs: list[_Run] = []
-    gap_specs: list[tuple[float, float, tuple[str, ...]]] = []
+    gap_specs: list[_GapSpec] = []
 
     prev_end_sample = 0
     for idx, run_start_utc in enumerate(sorted_starts):
@@ -414,8 +400,8 @@ def _build_runs(
                 version=version,
             )
 
-        channel_data = grouped[run_start_utc]
-        run_len = max(int(arr.size) for arr in channel_data.values())
+        channels = grouped[run_start_utc]
+        run_len = max(entry.n_times for entry in channels.values())
 
         if idx > 0:
             if start_sample < prev_end_sample:
@@ -428,36 +414,52 @@ def _build_runs(
                     version=version,
                 )
             if start_sample > prev_end_sample:
-                gap_specs.append(
-                    (
-                        prev_end_sample / sfreq_hz,
-                        (start_sample - prev_end_sample) / sfreq_hz,
-                        (),
-                    )
-                )
+                gap_specs.append((prev_end_sample, start_sample, "BAD_empty", ()))
 
-        for name in channel_order:
-            series = channel_data.get(name)
-            observed = 0 if series is None else series.size
-            if observed < run_len:
-                gap_specs.append(
-                    (
-                        (start_sample + observed) / sfreq_hz,
-                        (run_len - observed) / sfreq_hz,
-                        (name,),
-                    )
-                )
-        runs.append(
-            _Run(
-                run_start_utc=run_start_utc,
-                start_sample=start_sample,
-                n_times=run_len,
-                channel_data=channel_data,
-            )
-        )
+        run = _Run(run_start_utc, start_sample, run_len, channels)
+        gap_specs.extend(_within_run_gaps(run, channel_order))
+        runs.append(run)
         prev_end_sample = start_sample + run_len
 
     return runs, gap_specs
+
+
+def _within_run_gaps(run: _Run, channel_order: list[str]) -> list[_GapSpec]:
+    # Each endpoint toggles the missing status of that channel. Splitting at
+    # these endpoints gives one annotation per interval of identical support.
+    endpoints: dict[int, list[str]] = defaultdict(list)
+    for name in channel_order:
+        entry = run.channels.get(name)
+        length = entry.n_times if entry is not None else 0
+        if entry is not None:
+            for start, stop in entry.gaps:
+                endpoints[start].append(name)
+                endpoints[stop].append(name)
+        if length < run.n_times:
+            endpoints[length].append(name)
+            endpoints[run.n_times].append(name)
+
+    result: list[_GapSpec] = []
+    missing: set[str] = set()
+    previous = 0
+    for boundary in sorted(endpoints):
+        if missing:
+            scope = (
+                ()
+                if len(missing) == len(channel_order)
+                else tuple(name for name in channel_order if name in missing)
+            )
+            result.append(
+                (
+                    run.start_sample + previous,
+                    run.start_sample + boundary,
+                    "BAD_gap",
+                    scope,
+                )
+            )
+        missing.symmetric_difference_update(endpoints[boundary])
+        previous = boundary
+    return result
 
 
 def _build_raw(
@@ -476,11 +478,16 @@ def _build_raw(
     ch_index = {name: idx for idx, name in enumerate(channel_order)}
 
     for run in runs:
-        for name, series in run.channel_data.items():
-            dst = ch_index[name]
-            off = run.start_sample
-            end = off + int(series.size)
-            data[dst, off:end] = series
+        for name, entry in run.channels.items():
+            dst = data[
+                ch_index[name], run.start_sample : run.start_sample + entry.n_times
+            ]
+            source_start = dest_start = 0
+            for start, stop in entry.gaps:
+                source_stop = source_start + start - dest_start
+                dst[dest_start:start] = entry.data_v[source_start:source_stop]
+                source_start, dest_start = source_stop, stop
+            dst[dest_start:] = entry.data_v[source_start:]
 
     try:
         info = mne.create_info(
@@ -498,20 +505,19 @@ def _build_raw(
     return raw
 
 
-def _append_gap_annotations(
-    raw: Any, gap_specs: list[tuple[float, float, tuple[str, ...]]]
-) -> None:
+def _append_gap_annotations(raw: Any, gap_specs: list[_GapSpec]) -> None:
     if not gap_specs:
         return
     import mne
 
-    onsets, durations, channels = zip(*gap_specs)
+    starts, stops, labels, channels = zip(*gap_specs)
+    rate = raw.info["sfreq"]
     raw.set_annotations(
         raw.annotations
         + mne.Annotations(
-            onsets,
-            durations,
-            ["BAD_gap"] * len(gap_specs),
+            np.asarray(starts) / rate,
+            (np.asarray(stops) - starts) / rate,
+            list(labels),
             ch_names=channels,
             orig_time=raw.annotations.orig_time,
         )

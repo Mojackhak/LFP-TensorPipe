@@ -312,13 +312,15 @@ and 86.699 s. After a FIF round trip in MNE, the observed onsets were about
 sample selected the preceding sample in both cases.
 
 Medtronic `TimeDomainData` must be a non-empty one-dimensional sample list.
-Each run lasts through its longest channel. An absent channel or a shorter channel tail is zero-filled on the continuous timeline and marked `BAD_gap` for that channel alone. Gaps between runs carry a recording-wide `BAD_gap`. These annotations are created during import from the source JSON. To recover missing channel coverage in an older import, use the original JSON because measured zeros and zero padding have the same stored value.
+Within each run, Parse uses the packet sizes and device ticks to place observed samples on the sampling grid. A verified packet loss is zero-filled and marked `BAD_gap`, starting immediately after the last observed sample before the loss. Packet sequence numbers are shared with power telemetry, so a skipped sequence alone does not establish a time gap. Distinct packets delivered together can account for the full interval. Entries with an absent or empty clock or size field retain their observed sample order.
+
+Each run starts at its `FirstPacketDateTime` and lasts through its longest reconstructed channel. An absent channel or short tail carries `BAD_gap` on its missing support. Simultaneous loss on every output channel carries one recording-wide `BAD_gap`. The unrecorded interval **between** two runs is zero-filled and marked `BAD_empty` for all channels. Both labels participate in BAD masking. Signal Repair's gap interpolation selects `BAD_gap` and protects time between runs. Reimport the original JSON when an existing record needs the corrected timing or the two distinct labels.
 Nested or nested-empty arrays are rejected during `Parse`; the importer does not
 flatten them into time samples or create a zero-length preview. Correct the
 source export and parse it again before confirming the import.
 
 Medtronic `SampleRateInHz` is source metadata, not an editable control. It
-must be finite and strictly positive before Gain is applied. Invalid rates
+must be finite and strictly positive. The importer converts the exported µV to V. Invalid rates
 block Parse and do not create a record.
 
 When a BrainSense time-domain entry includes packet metadata, repeating the
@@ -327,6 +329,7 @@ stops import with `PARSE_TIMELINE_INVALID`. This also applies to nonadjacent
 duplicates and to copies with different signal values. Reusing a sequence
 number at a later tick or sharing packet identifiers across channels is valid.
 Exports without both identifiers can still be imported.
+When both `TicksInMses` and `GlobalPacketSizes` are supplied, their lists must have matching lengths and the packet sizes must sum to the waveform length. A contradictory packet table or an unresolvable timing jump blocks Parse with `PARSE_TIMELINE_INVALID`.
 
 Both the import dialog and the direct file import API require a channel-only
 Legacy CSV. A `Time` column is rejected. Compressed `.fif.gz` inputs, like
