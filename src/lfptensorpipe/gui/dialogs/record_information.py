@@ -52,6 +52,13 @@ class RecordInformationDialog(QDialog):
             ),
             ("Source file", provenance.source_file),
         ]
+        if provenance.recording_number is not None:
+            source_fields.append(
+                (
+                    "Source recording",
+                    f"{provenance.recording_number} · {provenance.recording_start_utc}",
+                )
+            )
         for label, value in (
             ("Metadata file", provenance.metadata_file),
             ("Marker file", provenance.marker_file),
