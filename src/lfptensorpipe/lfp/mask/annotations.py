@@ -165,6 +165,25 @@ def valid_segments_from_annotation_support(
     return segments
 
 
+def supported_window_centers(centers, start, stop, left_radius, right_radius):
+    """Keep centers whose discrete kernel fits the half-open valid segment.
+
+    This is the complement of expanding the adjacent BAD/EDGE support by
+    the kernel footprint. Even-length FFT windows consume one fewer sample
+    on the right when their center is the right middle sample.
+    """
+    centers = np.asarray(centers)
+    return (centers >= start + left_radius) & (centers < stop - right_radius)
+
+
+def complete_window_starts(length: int, width: int, hop: int) -> np.ndarray:
+    """Regular windows that survive the fixed kernel's annotation margins."""
+    starts = np.arange(0, length, hop)
+    left = width // 2
+    valid = supported_window_centers(starts + left, 0, length, left, width - left - 1)
+    return starts[valid]
+
+
 def has_channel_specific_mask_annotations(raw: "mne.io.BaseRaw") -> bool:
     """Return whether Raw has a channel-specific BAD/EDGE annotation."""
     annotations = getattr(raw, "annotations", None)
@@ -628,6 +647,7 @@ def output_time_mask_by_annotations(
     pad_s: float = 0.0,
     clip_to_raw: bool = True,
     require_match: bool = False,
+    include_record_edges: bool = False,
 ) -> tuple[np.ndarray, dict[str, Any]]:
     """Build an annotation mask for local channels or connectivity pairs.
 
@@ -651,6 +671,25 @@ def output_time_mask_by_annotations(
         pad_s=pad_s,
         clip_to_raw=clip_to_raw,
     )
+    if include_record_edges:
+        sfreq = float(raw.info["sfreq"])
+        global_points = {
+            round(interval["onset_s"] * sfreq)
+            for interval in matched
+            if interval["duration_s"] == 0 and not interval["ch_names"]
+        }
+        for sample in sorted({0, raw.n_times - 1} - global_points):
+            point = sample / sfreq
+            matched.append(
+                dict(
+                    description="EDGE",
+                    onset_s=point,
+                    duration_s=0.0,
+                    start_s=max(0.0, point - pad_s),
+                    end_s=min(raw.n_times / sfreq, point + pad_s),
+                    ch_names=[],
+                )
+            )
     if require_match and not matched:
         raise ValueError("No Raw annotations matched the requested `keep` labels.")
 

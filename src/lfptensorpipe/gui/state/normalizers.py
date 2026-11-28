@@ -43,6 +43,10 @@ def default_preproc_viz_psd_params() -> dict[str, Any]:
         fmin=1.0,
         fmax=200.0,
         n_fft=1024,
+        welch_overlap_percent=0.0,
+        mt_psd_mode="whole",
+        mt_overlap_percent=50.0,
+        window_length_s=4.0,
         average=True,
         method="welch",
         tmin=None,
@@ -143,6 +147,7 @@ def default_preproc_viz_tfr_params() -> dict[str, Any]:
         fmax=120.0,
         n_freqs=40,
         decim=4,
+        mt_overlap_percent=None,
         method="morlet",
         tmin=None,
         tmax=None,
@@ -177,7 +182,7 @@ def _normalize_viz(params, mode):
                 raise ValueError(f"{key} must be true or false.")
         active = ["fmin", "fmax", "tmin", "tmax"]
         if mode == "psd" and merged["method"] == "welch":
-            active += ["n_fft"]
+            active += ["n_fft", "welch_overlap_percent"]
         else:
             active += ["n_freqs"]
             if merged["spacing"] not in ("linear", "log"):
@@ -186,12 +191,18 @@ def _normalize_viz(params, mode):
             active += ["cycles"]
         if merged["method"] == "multitaper":
             active += ["bandwidth"]
-            if mode == "tfr":
-                active += ["window_length_s"]
-        if mode == "tfr":
+            if mode == "psd" and merged["mt_psd_mode"] not in ("whole", "windowed"):
+                raise ValueError("mt_psd_mode must be whole or windowed.")
+            if mode == "tfr" or merged["mt_psd_mode"] == "windowed":
+                active += ["window_length_s", "mt_overlap_percent"]
+        auto_hop = merged.get("mt_overlap_percent") in (None, "")
+        if mode == "tfr" and (merged["method"] != "multitaper" or auto_hop):
             active += ["decim"]
         for key in active:
             raw = merged[key]
+            if mode == "tfr" and key == "mt_overlap_percent" and auto_hop:
+                merged[key] = None
+                continue
             if key in ("tmin", "tmax", "cycles") and (raw is None or raw == ""):
                 merged[key] = None
                 continue
@@ -208,6 +219,9 @@ def _normalize_viz(params, mode):
                 if not value.is_integer() or value < minimum:
                     raise ValueError(f"{key} must be an integer >= {minimum}.")
                 value = int(value)
+            elif key in ("mt_overlap_percent", "welch_overlap_percent"):
+                if not 0 <= value < 100:
+                    raise ValueError(f"{key} must be at least zero and less than 100.")
             elif value < 0 or (key not in ("fmin", "tmin") and value == 0):
                 raise ValueError(f"{key} is outside the allowed range.")
             merged[key] = value
@@ -229,6 +243,15 @@ def _normalize_viz(params, mode):
             and merged["window_length_s"] * merged["bandwidth"] < 2
         ):
             raise ValueError("window_length_s times bandwidth must be >= 2.")
+        if (
+            mode == "psd"
+            and merged["method"] == "multitaper"
+            and merged["mt_psd_mode"] == "windowed"
+            and merged["window_length_s"] * merged["bandwidth"] < 1
+        ):
+            raise ValueError(
+                "window_length_s times bandwidth must be >= 1 for windowed PSD."
+            )
     except ValueError as exc:
         return False, defaults, str(exc)
     return True, merged, ""

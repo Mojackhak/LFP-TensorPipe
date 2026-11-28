@@ -1219,7 +1219,7 @@ Build Tensor applies a separate whole-channel eligibility rule to the accepted
 `Finish` Raw. A channel listed in `finish/raw.fif` under `raw.info["bads"]`
 remains available for preprocess QC, but it is not eligible for Tensor
 computation. Channel metrics omit that channel, and connectivity metrics omit
-every pair containing it. This exclusion is independent of `Mask Edge Effects`;
+every pair containing it. This exclusion is independent of `Mask BAD/EDGE+Margin(f)`;
 that control continues to govern annotation-derived time support only. Removing
 the bad-channel mark and applying `Finish` again makes the channel eligible for
 future selection, but does not add it automatically to an existing explicit
@@ -1236,7 +1236,7 @@ Alignment/Features dependents stale. Other records remain unaffected.
 | `Advance` (PSD) | Opens PSD plot settings. | PSD QC session/default settings. | Always available. |
 | `Plot` (PSD) | Plots PSD for the selected preprocess step and channels. | QC only. | Requires selected channels and an eligible preprocess step. |
 | `Advance` (TFR) | Opens TFR plot settings. | TFR QC session/default settings. | Always available. |
-| `Plot` (TFR) | Plots TFR for the selected preprocess step and channels, with red shadows over MNE-rounded sample support from positive-duration `BAD*`/`EDGE*` annotations. Channel-specific shadows follow the selected channels; a multi-channel averaged TFR uses their sample-support union. | QC only; Exclude BAD/EDGE isolates computation and leaves missing support as NaN. With exclusion off, shadows only annotate continuous estimates. | Requires selected channels and an eligible preprocess step. |
+| `Plot` (TFR) | Plots TFR for the selected preprocess step and channels, with red shadows over MNE-rounded sample support from positive-duration annotations containing `bad` or `edge`. Channel-specific shadows follow the selected channels; a multi-channel averaged TFR uses their sample-support union. | QC only; Mask BAD/EDGE+Margin(f) isolates computation and leaves missing support as NaN. With exclusion off, shadows only annotate continuous estimates. | Requires selected channels and an eligible preprocess step. |
 | `Channels` (Visualization) | Chooses channels used by PSD/TFR QC plots. | QC plotting channel subset. | Requires a current channel inventory. |
 
 #### 6.7.1 PSD Advance
@@ -1278,30 +1278,45 @@ Alignment/Features dependents stale. Other records remain unaffected.
 
 - `n_freqs` controls frequency-grid density, while `Decim` controls time-axis density. They solve different plotting problems.
 - A heavily decimated TFR is useful for quick QC, but it can hide brief events that are still present in the underlying preprocess output.
-- TFR shadows match `BAD` and `EDGE` as case-insensitive description prefixes and use MNE-rounded source-sample support. Global intervals always appear; channel-specific intervals appear only when at least one affected channel is selected. A merged-channel TFR displays the sample-support union across selected channels. Zero-duration points are not shaded, and the overlay does not alter TFR values.
+- TFR shadows match `BAD` and `EDGE` as case-insensitive description substrings and use MNE-rounded source-sample support. Global intervals always appear; channel-specific intervals appear only when at least one affected channel is selected. A merged-channel TFR displays the sample-support union across selected channels. Zero-duration points are not shaded, and the overlay does not alter TFR values.
 
 #### 6.7.3 Spectral methods and missing support
 
-PSD offers Welch, whole-segment Multitaper, and Morlet mean power. TFR offers
+PSD offers Welch, whole-segment or windowed Multitaper, and Morlet mean power. TFR offers
 Morlet and Multitaper. Each method retains independent drafts; only its active
 fields are validated. Shared controls include frequency bounds, optional
 record-relative start/stop times (stop exclusive), channel averaging, and
-`Exclude BAD/EDGE`, enabled by default.
+`Mask BAD/EDGE+Margin(f)`, enabled by default.
 
-Welch uses `n_fft` and its native frequency grid. Multitaper PSD uses each complete
-valid segment and the selected full bandwidth in Hz. Morlet uses a frequency
-grid and optional cycles; blank cycles use `max(2, frequency/4)`. Multitaper TFR
-uses window duration T and full bandwidth B, with `n_cycles = frequency * T`
-and `time_bandwidth = T * B`; T * B must be at least 2. Linear/log spacing and
-frequency count set the grid. TFR Decim controls output time sampling only.
+Welch uses Hamming windows of `n_fft` samples and their native frequency grid.
+Window overlap is a percentage in [0, 100), default zero for Welch. The hop in
+samples is the nearest integer to window length times one minus the overlap
+fraction, with a minimum of one sample. Only complete regular windows contribute.
 
-With exclusion on, each channel is split at its BAD/EDGE intervals and point
-boundaries; separated samples are never concatenated. Segments too short for the
-estimator are omitted and reported. Missing TFR kernel support remains NaN;
-Morlet mean power uses only supported samples. Whole-segment PSDs interpolate
-linear power within native frequency support onto a common display grid, without
-extrapolation, and weight by contributing duration at each frequency. Welch uses
-only complete windows. Missing outputs retain the requested shape with NaN.
+Multitaper PSD offers Whole segment (default) and Windowed. Whole segment treats
+each continuous segment as one DPSS observation and weights its eligible power
+by contributing duration. Windowed uses complete regular DPSS windows (initially
+4 s, 50% overlap, 1 Hz full bandwidth) and averages eligible linear window
+powers per frequency. Windowed multitaper PSD requires window duration times full bandwidth of at least one. Morlet PSD averages supported wavelet power over time.
+Morlet cycles are optional. Auto uses `max(2, frequency/4)`.
+Multitaper TFR uses `n_cycles = frequency * window_length_s` and
+`time_bandwidth = window_length_s * bandwidth`, at least 2. An explicit
+multitaper TFR overlap sets its output hop and disables Decim. Auto uses Decim.
+Morlet TFR uses Decim.
+
+**Mask BAD/EDGE+Margin(f)** masks the matched annotations themselves and extends
+the mask on both sides in time by each frequency's actual analysis-kernel
+support. It defaults on and reads the existing plotting preference. A literal
+`only Mask BAD/EDGE` diagnostic excludes the annotation body alone. The single
+plot checkbox selects dynamic masking or ignores annotations. Computationally
+unavailable values remain NaN. Dynamic masking respects global and channel
+scope, source-sample coordinates and point boundaries. Recording endpoints
+act as physical boundaries even before Finish. Morlet uses five temporal
+standard deviations. Fixed windows use their actual left and right sample
+support. A complete window ending exactly where a positive BAD interval starts
+is eligible. Mask contributions before averaging, with separate denominators
+for each frequency. Independent segments are never concatenated. Insufficient
+support is reported. Visualization settings affect QC plots only.
 
 Channel averaging uses equal-weight finite linear power before dB conversion.
 There is no automatic notch exclusion or interpolation across missing frequency
@@ -1414,7 +1429,7 @@ or invalidate artifacts.
 | `Status` | Reports the active metric state within the current slice. | User feedback only. | Read-only. |
 | `Import Configs...` | Loads a tensor configuration payload. | Current page configuration. | Requires a selected record. |
 | `Export Configs...` | Saves the current tensor configuration payload. An existing file is replaced only after the complete JSON has been written successfully. | External tensor config file. | Requires a selected record. |
-| `Mask Edge Effects` | Treats samples within annotations whose labels contain `bad` or `edge` as edge-affected. Non-Burst metrics apply their method-specific output mask. Burst applies the toggle before threshold estimation and event detection: checked makes the effective band-specific support invalid, while unchecked leaves annotated support eligible. | Runtime build behavior for every selected metric. | Always available. |
+| `Mask BAD/EDGE+Margin(f)` | Treats samples within annotations whose labels contain `bad` or `edge` as edge-affected. Non-Burst metrics apply their method-specific output mask. Burst applies the toggle before threshold estimation and event detection: checked makes the effective band-specific support invalid, while unchecked leaves annotated support eligible. | Runtime build behavior for every selected metric. | Always available. |
 | `Build Tensor` | Runs tensor generation for all checked metrics after excluding channels listed in the accepted Finish Raw's `raw.info["bads"]`. | Tensor outputs for the current record. | Requires preprocess finish outputs and non-empty effective channel or pair selections for every checked metric. |
 
 Temporarily disabling Build Tensor while Preprocess Finish is pending preserves
@@ -1444,15 +1459,15 @@ log remains a recovery error and keeps the existing retry path.
 - `Low freq`, `High freq`, and `Step` define the frequency grid.
 - `Time resolution` and `Hop` define the time grid.
 - `SpecParam freq range` is the fit envelope for periodic/aperiodic modeling, not a second copy of the final output bounds.
-- `Mask Edge Effects` controls annotation-derived masking, not frequency
+- `Mask BAD/EDGE+Margin(f)` controls annotation-derived masking, not frequency
   cropping or algorithmic availability. PSI output centers without a complete
   centered averaging interval and kernel padding remain `NaN` for both methods
   when this control is off.
-- Finish bad-channel exclusion is always active and is not controlled by `Mask
-  Edge Effects`. If an explicit channel or pair selection becomes empty after
+- Finish bad-channel exclusion is always active and is not controlled by
+  `Mask BAD/EDGE+Margin(f)`. If an explicit channel or pair selection becomes empty after
   exclusion, Build Tensor reports the affected metric instead of substituting
   unrelated channels or falling back to every Raw channel.
-- When `Mask Edge Effects` is on, every finite output time and matched
+- When `Mask BAD/EDGE+Margin(f)` is on, every finite output time and matched
   annotation endpoint is assigned to a Raw-relative source sample using MNE
   rounding. Positive-duration annotations use half-open source-index support;
   if both endpoints round to the same index, that positive interval has no
@@ -1823,7 +1838,7 @@ fields retain their drafts but do not affect computation.
 | `Baseline annotations` | Chooses which finished annotation label should define the baseline segments used for burst thresholding. Pick a label that represents the reference state you want burst thresholds to reflect. | Burst threshold derivation. | Burst dialog only. Disabled while a structured threshold snapshot is loaded. When deriving thresholds from data, the run fails if the exact selected label is absent or has no samples remaining after BAD/EDGE exclusion. |
 | `Burst min cycles` | Sets the minimum accepted event duration in cycles of the named band's union-center frequency. Shorter supra-threshold runs are excluded. | Burst event-duration eligibility. | Burst dialog only. Must be finite and positive. |
 | `Burst max cycles` | Sets an optional maximum accepted event duration in cycles of the named band's union-center frequency. Longer supra-threshold runs are excluded; leave blank for no maximum. | Burst event-duration eligibility. | Burst dialog only. When provided, it must be finite, positive, and greater than or equal to `Burst min cycles`. |
-| `Isolate BAD/EDGE boundaries` | Prevents samples inside global or channel-specific BAD/EDGE annotations from entering the selected Burst estimator for adjacent valid support. Each valid continuous segment is processed independently and loses only its own automatic transform guard. Build Tensor preserves the saved boolean unchanged through runtime-plan dispatch. | Burst magnitude, data-derived thresholds, event topology, and retained valid duration. | Burst dialog only; checked by default and disabled while global `Mask Edge Effects` is unchecked. Unchecking selects a whole-record transform followed by post-computation masking. |
+| `Isolate BAD/EDGE boundaries` | Prevents samples inside global or channel-specific BAD/EDGE annotations from entering the selected Burst estimator for adjacent valid support. Each valid continuous segment is processed independently and loses only its own automatic transform guard. Build Tensor preserves the saved boolean unchanged through runtime-plan dispatch. | Burst magnitude, data-derived thresholds, event topology, and retained valid duration. | Burst dialog only; checked by default and disabled while global `Mask BAD/EDGE+Margin(f)` is unchecked. Unchecking selects a whole-record transform followed by post-computation masking. |
 | `Notches` | Adds metric-local notch exclusions before burst detection is computed. | Metric-local runtime filtering. | Supported tensor metrics only. |
 | `Notch radius (Hz)` | Sets the half-width on each side of a metric-local notch center. | Metric-local runtime filtering. | Use one positive value for every center or one value per center. |
 | `Save` | Saves the dialog values to the current session. | Current burst advanced settings. | Preserves invalid values as a red draft; computation and valid-only persistence remain blocked. |

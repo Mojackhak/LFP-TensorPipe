@@ -51,7 +51,10 @@ class QcAdvanceDialog(QDialog):
             tmin="Start time (s)",
             tmax="Stop time (s)",
             average="Average channels",
-            exclude_bad="Exclude BAD/EDGE",
+            exclude_bad="Mask BAD/EDGE+Margin(f)",
+            mt_psd_mode="Multitaper mode",
+            welch_overlap_percent="Window overlap (%)",
+            mt_overlap_percent="Window overlap (%)",
             n_fft="n_fft",
             n_freqs="n_freqs",
             spacing="Frequency spacing",
@@ -68,18 +71,30 @@ class QcAdvanceDialog(QDialog):
             "tmax",
             "exclude_bad",
             "average",
+            "mt_psd_mode",
             "n_fft",
+            "welch_overlap_percent",
             "spacing",
             "n_freqs",
             "cycles",
             "window_length_s",
+            "mt_overlap_percent",
             "bandwidth",
             "decim",
         ]
         for key in order:
             if key not in defaults:
                 continue
-            if key in ("method", "spacing", "average", "exclude_bad"):
+            if key == "exclude_bad":
+                edit = QCheckBox()
+                edit.setToolTip(
+                    "Mask BAD/EDGE annotations and extend both sides by each frequency's analysis-kernel time support."
+                )
+            elif key == "mt_psd_mode":
+                edit = QComboBox()
+                edit.addItem("Whole segment", "whole")
+                edit.addItem("Windowed", "windowed")
+            elif key in ("method", "spacing", "average"):
                 edit = QComboBox()
                 choices = (
                     (
@@ -94,7 +109,9 @@ class QcAdvanceDialog(QDialog):
                     edit.addItem(str(value), value)
             else:
                 edit = QLineEdit()
-                if key in ("tmin", "tmax", "cycles"):
+                if key in ("tmin", "tmax", "cycles") or (
+                    key == "mt_overlap_percent" and mode == "tfr"
+                ):
                     edit.setPlaceholderText("Auto")
             form.addRow(labels[key], edit)
             self._fields[key] = edit
@@ -135,6 +152,8 @@ class QcAdvanceDialog(QDialog):
         for edit in self._fields.values():
             if isinstance(edit, QLineEdit):
                 edit.editingFinished.connect(self._refresh_validation)
+            elif isinstance(edit, QCheckBox):
+                edit.toggled.connect(self._refresh_validation)
             else:
                 edit.currentIndexChanged.connect(self._refresh_validation)
         self._refresh_validation()
@@ -159,7 +178,9 @@ class QcAdvanceDialog(QDialog):
         for key, edit in self._fields.items():
             value = params.get(key, defaults[key])
             edit.blockSignals(True)
-            if isinstance(edit, QComboBox):
+            if isinstance(edit, QCheckBox):
+                edit.setChecked(value is True)
+            elif isinstance(edit, QComboBox):
                 index = edit.findData(value)
                 if index < 0:
                     edit.addItem(str(value), value)
@@ -193,14 +214,15 @@ class QcAdvanceDialog(QDialog):
         return value if np.isfinite(value) else token
 
     def _collect_draft_params(self) -> dict[str, Any]:
-        return {
-            key: (
-                edit.currentData()
-                if isinstance(edit, QComboBox)
-                else self._draft_number(edit.text())
-            )
-            for key, edit in self._fields.items()
-        }
+        values = {}
+        for key, edit in self._fields.items():
+            if isinstance(edit, QCheckBox):
+                values[key] = edit.isChecked()
+            elif isinstance(edit, QComboBox):
+                values[key] = edit.currentData()
+            else:
+                values[key] = self._draft_number(edit.text())
+        return values
 
     def _collect_params(self) -> dict[str, Any]:
         candidate = self._collect_draft_params()
@@ -214,16 +236,27 @@ class QcAdvanceDialog(QDialog):
 
     def _refresh_validation(self) -> None:
         method = self._fields["method"].currentData()
+        windowed_mt = method == "multitaper" and (
+            self._mode == "tfr"
+            or self._fields["mt_psd_mode"].currentData() == "windowed"
+        )
         for key, control in self._fields.items():
             active = True
-            if key == "n_fft":
+            if key in ("n_fft", "welch_overlap_percent"):
                 active = method == "welch"
             elif key in ("spacing", "n_freqs"):
                 active = method != "welch"
             elif key == "cycles":
                 active = method == "morlet"
-            elif key in ("bandwidth", "window_length_s"):
+            elif key in ("bandwidth", "mt_psd_mode"):
                 active = method == "multitaper"
+            elif key in ("mt_overlap_percent", "window_length_s"):
+                active = windowed_mt
+            elif key == "decim":
+                control.setEnabled(
+                    not windowed_mt
+                    or not self._fields["mt_overlap_percent"].text().strip()
+                )
             self._form.setRowVisible(control, active)
             set_control_validation_error(control, None)
         candidate = self._collect_draft_params()
