@@ -893,7 +893,7 @@ Channels listed in `finish/raw.fif` under `raw.info["bads"]` remain in the Raw
 for visual QC, but they are removed before Tensor computation. Raw Power,
 Periodic/Aperiodic, and Burst omit those channels; Coherence, absolute imaginary
 coherence, PLV, ciPLV, PLI, wPLI, TRGC, and PSI omit every pair containing one.
-This whole-channel rule is always active, including when `Mask Edge Effects` is
+This whole-channel rule is always active, including when `Mask BAD/EDGE+Margin(f)` is
 off. BAD/EDGE annotations continue to control time support and are not created
 automatically for a bad channel. Align Epochs and Features inherit the reduced
 channel or pair axes from the accepted Tensor outputs.
@@ -1015,7 +1015,7 @@ For this walkthrough:
 
 1. import the config
 2. verify the enabled metric list
-3. keep `Mask Edge Effects` enabled so edge-prone samples near window
+3. keep `Mask BAD/EDGE+Margin(f)` enabled so edge-prone samples near window
    boundaries stay masked during downstream analysis
 4. click `Build Tensor`
 
@@ -1033,7 +1033,7 @@ the selected Hilbert, Morlet, or Multitaper estimator for the neighboring valid
 segment. Burst then masks the active method's automatic transform guard at both
 ends of each valid segment. Disabling the option retains whole-record estimation
 followed by BAD/EDGE masking, which is useful only for controlled comparison.
-Global `Mask Edge Effects` off is a diagnostic mode and makes Burst boundary
+Global `Mask BAD/EDGE+Margin(f)` off is a diagnostic mode and makes Burst boundary
 isolation dormant.
 
 Isolation can reduce usable duration when BAD/EDGE annotations are dense. A

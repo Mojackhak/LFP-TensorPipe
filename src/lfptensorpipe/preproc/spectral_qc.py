@@ -10,7 +10,14 @@ from mne.time_frequency import (
 )
 from lfptensorpipe.lfp.mask.annotations import (
     annotation_sample_support_by_channel,
+    complete_window_starts,
+    output_time_mask_by_annotations,
+    supported_window_centers,
     valid_segments_from_annotation_support,
+)
+from lfptensorpipe.lfp.common.timefreq import (
+    morlet_mask_radius_time_s_from_freqs_n_cycles,
+    multitaper_mask_radius_time_s_from_freqs_n_cycles,
 )
 
 
@@ -24,6 +31,45 @@ def finite_mean(values, axis=0):
         out=np.full(count.shape, np.nan),
         where=count > 0,
     )
+
+
+def _window_hop(width, overlap_percent):
+    return max(1, int(np.floor(width * (1 - overlap_percent / 100) + 0.5)))
+
+
+def _window_psd(data, sfreq, freqs, width, overlap, bandwidth):
+    """Accumulate only eligible complete-window linear powers on the display grid."""
+    hop = _window_hop(width, overlap)
+    starts = complete_window_starts(len(data), width, hop)
+    if bandwidth is None:
+        psd, native = psd_array_welch(
+            data[: starts[-1] + width],
+            sfreq,
+            n_fft=width,
+            n_per_seg=width,
+            n_overlap=width - hop,
+            average=None,
+            verbose="ERROR",
+        )
+        spectra = psd.T
+    else:
+        windows = np.lib.stride_tricks.sliding_window_view(data, width)[::hop]
+        spectra, native = psd_array_multitaper(
+            windows,
+            sfreq,
+            bandwidth=bandwidth,
+            normalization="full",
+            adaptive=False,
+            verbose="ERROR",
+        )
+    totals = np.zeros(len(freqs))
+    weights = np.zeros(len(freqs))
+    for spectrum in spectra:
+        mapped = np.interp(freqs, native, spectrum, left=np.nan, right=np.nan)
+        finite = np.isfinite(mapped)
+        totals[finite] += mapped[finite] * width
+        weights[finite] += width
+    return totals, weights
 
 
 def compute_spectral_qc(raw, picks, params, mode):
@@ -51,7 +97,18 @@ def compute_spectral_qc(raw, picks, params, mode):
     else:
         grid = np.geomspace if p["spacing"] == "log" else np.linspace
         freqs = grid(p["fmin"], p["fmax"], p["n_freqs"])
-    indices = np.arange(start, stop, p["decim"] if mode == "tfr" else 1)
+    method = p["method"]
+    windowed_mt = method == "multitaper" and (
+        mode == "tfr" or p.get("mt_psd_mode", "whole") == "windowed"
+    )
+    mt_width = (
+        max(1, int(np.floor(fs * p["window_length_s"] + 0.5))) if windowed_mt else None
+    )
+    if mode == "tfr" and windowed_mt and p.get("mt_overlap_percent") is not None:
+        hop = _window_hop(mt_width, p["mt_overlap_percent"])
+    else:
+        hop = p["decim"] if mode == "tfr" else 1
+    indices = np.arange(start, stop, hop)
     power = np.full(
         (
             (len(picks), len(freqs), len(indices))
@@ -64,7 +121,7 @@ def compute_spectral_qc(raw, picks, params, mode):
     totals = np.zeros_like(weights)
     if p["exclude_bad"]:
         invalid, points, _ = annotation_sample_support_by_channel(
-            raw, channels=picks, keep=("bad", "edge"), mode="prefix"
+            raw, channels=picks, keep=("bad", "edge"), mode="substring"
         )
     else:
         invalid = np.zeros((len(picks), raw.n_times), dtype=bool)
@@ -80,10 +137,16 @@ def compute_spectral_qc(raw, picks, params, mode):
             lengths = np.array(
                 [len(w) for w in morlet(fs, freqs, n_cycles=cycles, zero_mean=True)]
             )
+            radii = morlet_mask_radius_time_s_from_freqs_n_cycles(
+                freqs, n_cycles=cycles
+            )
         else:
             cycles = freqs * p["window_length_s"]
             lengths = np.array(
                 [len(np.arange(0.0, c / f, 1 / fs)) for c, f in zip(cycles, freqs)]
+            )
+            radii = multitaper_mask_radius_time_s_from_freqs_n_cycles(
+                freqs, n_cycles=cycles
             )
             if p["window_length_s"] * p["bandwidth"] / 2 >= lengths.min() / 2:
                 raise ValueError(
@@ -92,7 +155,8 @@ def compute_spectral_qc(raw, picks, params, mode):
     drops = []
     for channel, name in enumerate(picks):
         for left, right in valid_segments_from_annotation_support(
-            invalid[channel], points[channel]
+            invalid[channel],
+            [point for point in points[channel] if point < raw.n_times - 1],
         ):
             left, right = max(left, start), min(right, stop)
             if right <= left:
@@ -105,7 +169,11 @@ def compute_spectral_qc(raw, picks, params, mode):
             )
             if not wavelet and (
                 (p["method"] == "welch" and n < p["n_fft"])
-                or (p["method"] == "multitaper" and n * p["bandwidth"] / fs < 1)
+                or (windowed_mt and n < mt_width)
+                or (
+                    p["method"] == "multitaper"
+                    and (mt_width if windowed_mt else n) * p["bandwidth"] / fs < 1
+                )
             ):
                 eligible[:] = False
             if not eligible.all():
@@ -140,48 +208,61 @@ def compute_spectral_qc(raw, picks, params, mode):
                         time_bandwidth=p["window_length_s"] * p["bandwidth"],
                         **kwargs,
                     )[0, 0]
-                for row, fi in enumerate(np.flatnonzero(eligible)):
-                    # Conservative symmetric guard for even-length kernels too.
-                    guard = int(lengths[fi] // 2)
-                    valid_left, valid_right = left + guard, right - guard
-                    if mode == "tfr":
-                        select = (indices >= valid_left) & (indices < valid_right)
-                        power[channel, fi, select] = values[row, indices[select] - left]
-                    else:
-                        block = values[row, guard : n - guard] if guard else values[row]
-                        finite = np.isfinite(block)
-                        totals[channel, fi] += block[finite].sum()
-                        weights[channel, fi] += finite.sum()
+                output_indices = np.flatnonzero((indices >= left) & (indices < right))
+                centers = indices[output_indices]
+                rows = np.flatnonzero(eligible)
+                for radius in np.unique(radii[rows]):
+                    valid = np.ones(centers.size, dtype=bool)
+                    if p["exclude_bad"]:
+                        drop, _ = output_time_mask_by_annotations(
+                            raw,
+                            centers / fs,
+                            [(name,)],
+                            ("bad", "edge"),
+                            mode="substring",
+                            pad_s=float(radius),
+                            include_record_edges=True,
+                        )
+                        valid &= ~drop[0]
+                    for row in np.flatnonzero(radii[rows] == radius):
+                        fi = rows[row]
+                        guard = int(lengths[fi] // 2)
+                        keep = valid & supported_window_centers(
+                            centers, left, right, guard, guard
+                        )
+                        block = values[row, centers[keep] - left]
+                        if mode == "tfr":
+                            power[channel, fi, output_indices[keep]] = block
+                        else:
+                            finite = np.isfinite(block)
+                            totals[channel, fi] += block[finite].sum()
+                            weights[channel, fi] += finite.sum()
             else:
-                if p["method"] == "welch":
-                    used = n // p["n_fft"] * p["n_fft"]
-                    values, native = psd_array_welch(
-                        data[:used],
-                        fs,
-                        n_fft=p["n_fft"],
-                        n_per_seg=p["n_fft"],
-                        n_overlap=0,
-                        verbose="ERROR",
+                if method == "welch":
+                    width, overlap, bandwidth = (
+                        p["n_fft"],
+                        p.get("welch_overlap_percent", 0.0),
+                        None,
+                    )
+                elif windowed_mt:
+                    width, overlap, bandwidth = (
+                        mt_width,
+                        p.get("mt_overlap_percent", 50.0),
+                        p["bandwidth"],
                     )
                 else:
-                    used = n
-                    values, native = psd_array_multitaper(
-                        data,
-                        fs,
-                        bandwidth=p["bandwidth"],
-                        normalization="full",
-                        adaptive=False,
-                        verbose="ERROR",
-                    )
-                mapped = np.interp(freqs, native, values, left=np.nan, right=np.nan)
-                finite = np.isfinite(mapped)
-                totals[channel, finite] += mapped[finite] * used
-                weights[channel, finite] += used
+                    width, overlap, bandwidth = n, 0.0, p["bandwidth"]
+                segment_totals, segment_weights = _window_psd(
+                    data, fs, freqs, width, overlap, bandwidth
+                )
+                totals[channel] += segment_totals
+                weights[channel] += segment_weights
     if mode == "psd":
         np.divide(totals, weights, out=power, where=weights > 0)
     return dict(
         frequencies=freqs,
         times=indices / fs if mode == "tfr" else None,
+        time_step_s=hop / fs if mode == "tfr" else None,
         power=power,
         dropped=drops,
         density=mode == "psd" and p["method"] != "morlet",

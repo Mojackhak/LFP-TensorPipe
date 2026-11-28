@@ -281,10 +281,10 @@ def _build_tensor_actions_block(self) -> QGroupBox:
     layout = QVBoxLayout(block)
     layout.setContentsMargins(8, 8, 8, 8)
     layout.setSpacing(4)
-    self._tensor_mask_edge_checkbox = QCheckBox("Mask Edge Effects")
+    self._tensor_mask_edge_checkbox = QCheckBox("Mask BAD/EDGE+Margin(f)")
     self._tensor_mask_edge_checkbox.setChecked(True)
     self._tensor_mask_edge_checkbox.setToolTip(
-        "Mask edge artifacts in the tensor output."
+        "Mask BAD/EDGE annotations and extend both sides by each frequency's analysis-kernel time support."
     )
     self._tensor_import_button = QPushButton("Import Configs...")
     self._tensor_import_button.setToolTip("Load tensor configuration.")

@@ -498,7 +498,7 @@ class TensorMetricAdvanceDialog(QDialog):
             boundary_isolated_filter.setToolTip(
                 "Process each channel's continuous valid BAD/EDGE-delimited "
                 "segments independently with the selected Burst estimator. "
-                "This control is effective only while global Mask Edge Effects "
+                "This control is effective only while global Mask BAD/EDGE+Margin(f) "
                 "is enabled."
             )
             boundary_isolated_filter.setEnabled(self._mask_edge_effects)

@@ -13,7 +13,7 @@ from lfptensorpipe.gui.shell.common import (
     normalize_preproc_viz_tfr_params,
 )
 
-_TFR_BAD_EDGE_PREFIXES = ("bad", "edge")
+_TFR_BAD_EDGE_LABELS = ("bad", "edge")
 _TFR_BAD_EDGE_SHADOW_COLOR = "#F2000E"
 _TFR_BAD_EDGE_SHADOW_ALPHA = 0.2
 
@@ -33,8 +33,8 @@ def _tfr_bad_edge_shadow_intervals(
     support_by_channel, _, _ = annotation_sample_support_by_channel(
         raw,
         channels=selected_channels,
-        keep=_TFR_BAD_EDGE_PREFIXES,
-        mode="prefix",
+        keep=_TFR_BAD_EDGE_LABELS,
+        mode="substring",
     )
     combined_support = support_by_channel.any(axis=0)
     sfreq = float(raw.info["sfreq"])
@@ -164,7 +164,14 @@ def _plot_spectral_qc(self, mode):
                 if result["density"]
                 else "Mean wavelet power (dB re 1 µV²)"
             )
-            ax.set_title(f"{mode.upper()} | {method} | {raw_path.parent.name}")
+            method_label = method
+            if method == "multitaper":
+                method_label += f" ({params['mt_psd_mode']})"
+                if params["mt_psd_mode"] == "windowed":
+                    method_label += f" {params['window_length_s']:g} s, {params['mt_overlap_percent']:g}% overlap"
+            elif method == "welch" and params["welch_overlap_percent"]:
+                method_label += f" ({params['welch_overlap_percent']:g}% overlap)"
+            ax.set_title(f"{mode.upper()} | {method_label} | {raw_path.parent.name}")
             ax.legend()
             if not np.isfinite(display).any():
                 ax.text(
@@ -188,7 +195,7 @@ def _plot_spectral_qc(self, mode):
             ]
             if params["spacing"] == "log":
                 edges = np.exp(edges)
-            dt = params["decim"] / float(raw.info["sfreq"])
+            dt = result["time_step_s"]
             time_edges = np.r_[times - dt / 2, times[-1] + dt / 2]
             time_edges[0] = max(params["tmin"] or 0, time_edges[0])
             time_edges[-1] = min(
