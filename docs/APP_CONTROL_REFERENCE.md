@@ -831,7 +831,7 @@ parameter fields and Skip choices.
 | `peak-to-peak threshold (min, max)` | Defines the amplitude range in volts (factory default: 1e-6, 1e-3 V, equivalent to 1–1000 µV) treated as acceptable during bad-span detection. Tighter thresholds flag more segments as artifacts, while wider thresholds are more permissive. Leave the whole field blank to disable only fixed peak-to-peak rejection; AutoReject remains active. | Filter-related artifact detection behavior. | Must be blank or two finite values satisfying `0 <= min < max`; a partially filled pair is invalid. |
 | `autoreject correct factor` | Scales the automatically estimated rejection thresholds (factory default: 1.5). Use it when the default AutoReject behavior is systematically too strict or too permissive for the current recording. | Filter-related artifact detection behavior. | Must be finite and positive. |
 | `isolate BAD boundaries` | Selects how the accepted Filter result is produced when the review Preview is finalized. Checked by default: every valid interval between global or channel-specific BAD/EDGE boundaries is filtered independently. Unchecked: the reviewed recording is filtered continuously, exactly like whole-Raw filtering. | Accepted Filter numeric values. | Must be checked or unchecked; changing it makes an existing Filter result stale. |
-| `mark filter edges` | When BAD-boundary isolation is enabled, optionally marks the exact support of the active filter and notch model at every valid-segment edge as system-owned `EDGE_filter`. Unchecked by default accepts MNE padding results without adding these annotations. | Accepted Filter annotations only; it does not change the filtered numeric values. | Enabled only while `isolate BAD boundaries` is checked. An inconsistent persisted pair is invalid. |
+| `mark filter edges` | With BAD-boundary isolation and a finite-support filter, marks the support at every valid-segment edge as system-owned `EDGE_filter`. Unchecked by default accepts MNE padding results without adding these annotations. | Accepted Filter annotations only; it does not change the filtered numeric values. | Available for FIR, sinusoidal regression and ordinary MNE spectrum_fit with isolation enabled. CleanLine, removePLI and background-scaled MNE use the whole valid segment and disable this control. New recipes requesting an unavailable mark are rejected. |
 | `Save` | Saves current advanced values to the session. | Current filter session parameters. | May retain invalid values as a red record draft; Filter Apply and valid-only persistence remain blocked. |
 | `Set as Default` | Saves current advanced and basic filter values as defaults. | Future default filter settings. | Blocks on invalid values. |
 | `Restore Defaults` | Loads saved filter defaults into the draft. | Save applies the restored basic and advanced fields to the record. Cancel discards the draft. | Always available. |
@@ -996,8 +996,7 @@ not demonstrate recovery of the underlying signal or phase. Reports include the
 channel, segment bounds, target, background fit, coefficient, residual error,
 downward deviation, and convergence. Finalization recomputes them from the
 original source under the reviewed boundaries. Adaptive coefficients depend on
-the complete processing segment; `mark filter edges` can therefore mark that
-whole segment. Inactive background controls do not affect freshness.
+the complete processing segment. Historical filter-edge annotations can therefore cover the entire segment. New runs disable this mark for whole-segment models. ECG and Annotations use the accepted Filter ancestor to determine availability. Inactive background controls do not affect freshness.
 
 ##### Filter model references
 

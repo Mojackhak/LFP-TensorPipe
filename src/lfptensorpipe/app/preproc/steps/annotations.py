@@ -51,6 +51,12 @@ def _accepted_filter_support(
         )
     generation_id = accepted_result_generation_id(payload)
     params = payload.get("params")
+    from lfptensorpipe.preproc.notch import model_uses_whole_segment
+
+    if isinstance(params, dict) and model_uses_whole_segment(params.get("notch_model")):
+        raise ValueError(
+            "mark_filter_edges is unavailable for a whole-segment Filter ancestor."
+        )
     radius = (
         params.get("filter_support_radius_samples")
         if isinstance(params, dict)

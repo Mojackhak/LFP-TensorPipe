@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from lfptensorpipe.app.preproc.lineage import (
     preproc_step_is_skipped,
-    preproc_step_lineage_is_current,
+    filter_edge_marking_available,
 )
 from lfptensorpipe.app.preproc.service import annotations_update_available
 from lfptensorpipe.gui.shell.common import (
@@ -214,26 +214,18 @@ class MainWindowPreprocStageMixin:
         filter_preview_exists = self._preproc_filter_preview_raw_path_runtime(
             resolver
         ).exists()
-        filter_lineage_available = (
-            not filter_skipped
-            and preproc_step_lineage_is_current(
-                resolver,
-                "filter",
-            )
+        marking_requested = (
+            self._preproc_annotations_mark_filter_edges
+            or self._preproc_ecg_review_params.get("mark_filter_edges")
         )
-        if not filter_lineage_available:
+        if marking_requested and not filter_edge_marking_available(resolver):
             self._preproc_annotations_mark_filter_edges = False
-        annotations_mark_filter_edges = self._preproc_annotations_mark_filter_edges
-        if (
-            not filter_lineage_available
-            and self._preproc_ecg_review_params.get("mark_filter_edges") is True
-        ):
             self._preproc_ecg_review_params = {"mark_filter_edges": False}
         annotation_rows, _ = self._annotations_table_rows()
         annotations_panel_state = self._preproc_annotations_panel_state_runtime(
             resolver,
             rows=annotation_rows,
-            mark_filter_edges=annotations_mark_filter_edges,
+            mark_filter_edges=self._preproc_annotations_mark_filter_edges,
         )
         ecg_method = (
             self._preproc_ecg_method_combo.currentData()

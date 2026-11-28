@@ -17,6 +17,7 @@ from lfptensorpipe.preproc.notch import (
     normalize_notch_model,
     effective_notch_model,
     model_notch_frequencies,
+    model_uses_whole_segment,
 )
 
 from lfptensorpipe.app.path_resolver import PathResolver, RecordContext
@@ -60,6 +61,17 @@ def filter_log_has_current_bad_channel_detection_semantics(payload: Any) -> bool
         and params.get("bad_channel_detection_semantics")
         == FILTER_BAD_CHANNEL_DETECTION_SEMANTICS
     )
+
+
+def filter_log_has_current_semantics(payload: Any) -> bool:
+    """Check only the processing contracts active in an accepted Filter receipt."""
+    if not filter_log_has_current_bad_channel_detection_semantics(payload):
+        return False
+    params = payload["params"]
+    model = params.get("notch_model") or {}
+    if not isinstance(model, dict):
+        return False
+    return not (params.get("mark_filter_edges") and model_uses_whole_segment(model))
 
 
 def default_filter_advance_params() -> dict[str, Any]:
@@ -283,7 +295,8 @@ def normalize_filter_advance_params(
             "p2p_thresh": p2p_thresh,
             "autoreject_correct_factor": autoreject_correct_factor,
             "isolate_bad_boundaries": merged["isolate_bad_boundaries"],
-            "mark_filter_edges": merged["mark_filter_edges"],
+            "mark_filter_edges": merged["mark_filter_edges"]
+            and not model_uses_whole_segment(notch_model),
             "notch_model": notch_model,
         },
         "",
@@ -580,7 +593,7 @@ def finalize_filter_review(
         and preview_payload.get("completed") is False
         and preview_params.get("review_status") == "required"
         and preview_params.get("filter_output_role") == "preview"
-        and filter_log_has_current_bad_channel_detection_semantics(preview_payload)
+        and filter_log_has_current_semantics(preview_payload)
         and filter_preview_lineage_is_current(resolver, preview_payload)
     )
     state_log_path = preview_log_path if pending_preview else log_path

@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 from .common import *  # noqa: F403
-from lfptensorpipe.preproc.notch import MODEL_LABELS, default_notch_model
+from lfptensorpipe.preproc.notch import (
+    MODEL_LABELS,
+    default_notch_model,
+    model_uses_whole_segment,
+)
 
 
 class FilterAdvanceDialog(QDialog):
@@ -67,12 +71,6 @@ class FilterAdvanceDialog(QDialog):
             "On (default): filter every valid interval between BAD/EDGE boundaries "
             "independently so reviewed BAD values cannot enter an adjacent filter "
             "input. Off: filter the reviewed Raw continuously."
-        )
-        mark_filter_edges_tooltip = (
-            "Mark combined filter support at each interval edge as EDGE_filter. "
-            "CleanLine, adaptive MNE spectrum_fit and removePLI can mark whole valid segments because their "
-            "estimation depends on the whole segment. Off (default) accepts MNE "
-            "padding results without adding these annotations."
         )
 
         notch_widths_label = QLabel("notch widths")
@@ -215,10 +213,8 @@ class FilterAdvanceDialog(QDialog):
             self._isolate_bad_boundaries_check,
         )
 
-        mark_filter_edges_label = QLabel("mark filter edges")
-        mark_filter_edges_label.setToolTip(mark_filter_edges_tooltip)
-        self._mark_filter_edges_check.setToolTip(mark_filter_edges_tooltip)
-        form.addRow(mark_filter_edges_label, self._mark_filter_edges_check)
+        self._mark_filter_edges_label = QLabel("mark filter edges")
+        form.addRow(self._mark_filter_edges_label, self._mark_filter_edges_check)
         root.addLayout(form)
 
         button_row = QWidget()
@@ -258,13 +254,10 @@ class FilterAdvanceDialog(QDialog):
         self._apply_to_fields(session_params)
         self._model_enabled.toggled.connect(self._sync_model_controls)
         self._model_method.currentIndexChanged.connect(self._sync_model_controls)
-        self._model_enabled.toggled.connect(self._refresh_validation)
-        self._model_method.currentIndexChanged.connect(self._refresh_validation)
         for edits in self._model_edits.values():
             for edit in edits.values():
                 if isinstance(edit, QCheckBox):
                     edit.toggled.connect(self._sync_model_controls)
-                    edit.toggled.connect(self._refresh_validation)
                 else:
                     edit.editingFinished.connect(self._refresh_validation)
         self._isolate_bad_boundaries_check.toggled.connect(
@@ -381,9 +374,30 @@ class FilterAdvanceDialog(QDialog):
         self._loading_fields = False
 
     def _sync_mark_filter_edges_enabled(self, isolated: bool) -> None:
-        self._mark_filter_edges_check.setEnabled(bool(isolated))
-        if not isolated:
+        method = self._model_method.currentData()
+        model = {
+            "enabled": self._model_enabled.isChecked(),
+            "method": method,
+            "params": {
+                "limit_over_subtraction": self._model_edits["mne_spectrum_fit"][
+                    "limit_over_subtraction"
+                ].isChecked()
+            },
+        }
+        whole = model_uses_whole_segment(model)
+        available = bool(isolated) and not whole
+        self._mark_filter_edges_check.setEnabled(available)
+        tooltip = (
+            "This model uses the entire valid segment. Marking filter edges would exclude the whole segment."
+            if whole
+            else "Mark finite filter support at each valid interval edge as EDGE_filter."
+        )
+        self._mark_filter_edges_label.setToolTip(tooltip)
+        self._mark_filter_edges_check.setToolTip(tooltip)
+        if not available and self._mark_filter_edges_check.isChecked():
+            blocked = self._mark_filter_edges_check.blockSignals(True)
             self._mark_filter_edges_check.setChecked(False)
+            self._mark_filter_edges_check.blockSignals(blocked)
         self._refresh_validation()
 
     def _sync_model_controls(self, *_args) -> None:
@@ -404,6 +418,9 @@ class FilterAdvanceDialog(QDialog):
             edits = self._model_edits[method]
             for key in ("background_radius_hz", "background_bandwidth_hz"):
                 edits[key].setEnabled(edits["limit_over_subtraction"].isChecked())
+        self._sync_mark_filter_edges_enabled(
+            self._isolate_bad_boundaries_check.isChecked()
+        )
 
     @staticmethod
     def _parse_notch_widths(text: str) -> float | list[float]:
