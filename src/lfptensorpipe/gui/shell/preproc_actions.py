@@ -5,7 +5,11 @@ from __future__ import annotations
 from PySide6.QtWidgets import QMessageBox
 
 from lfptensorpipe.gui.shell.busy_state import global_ui_lock_owner
-from lfptensorpipe.app.preproc.paths import rawdata_input_fif_path
+from lfptensorpipe.app.preproc.paths import (
+    preproc_filter_preview_log_path,
+    rawdata_input_fif_path,
+)
+from lfptensorpipe.gui.dialogs.cleanline_qc import CleanLineQCDialog
 
 from lfptensorpipe.app.preproc.lineage import (
     filter_edge_marking_available,
@@ -146,6 +150,26 @@ class MainWindowPreprocActionsMixin:
         self.statusBar().showMessage("Filter Advance session parameters updated.")
         self._refresh_preproc_controls()
         self._persist_record_params_snapshot(reason="preproc_filter_advance_save")
+
+    def _on_preproc_filter_qc(self) -> None:
+        context = self._record_context()
+        if context is None:
+            return
+        resolver = PathResolver(context)
+        preview = self._preproc_filter_review_required_runtime(resolver)
+        path = (
+            preproc_filter_preview_log_path(resolver)
+            if preview
+            else preproc_step_log_path(resolver, "filter", create=False)
+        )
+        payload = read_run_log(path) or {}
+        rows = payload.get("params", {}).get("cleanline_adaptive", [])
+        if not rows:
+            self.statusBar().showMessage(
+                "No CleanLine measurements were recorded for this Filter result."
+            )
+            return
+        CleanLineQCDialog(rows, "Preview" if preview else "Finalized", self).exec()
 
     def _on_preproc_filter_apply(self) -> None:
         context = self._record_context()
