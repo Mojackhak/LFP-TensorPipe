@@ -224,8 +224,6 @@ def _on_parse(dialog) -> None:
     dialog._recording_label.setVisible(dialog._medtronic_source is not None)
     if dialog._medtronic_source is not None:
         combo.setMinimumWidth(combo.sizeHint().width())
-        dialog.layout().activate()
-        dialog.resize(max(dialog.width(), dialog.minimumSizeHint().width()), dialog.height())
     _set_preview(dialog, raw, report, is_fif_input, import_type, source_path, metadata)
 
 

@@ -85,8 +85,7 @@ class RecordImportDialog(QDialog):
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("Import Record")
-        self.setMinimumSize(500, 300)
-        self.resize(500, 300)
+        self.resize(520, 340)
         self._config_store = config_store
         self._project_root = project_root
         self._existing_records = set(existing_records)
@@ -106,8 +105,8 @@ class RecordImportDialog(QDialog):
         root.setContentsMargins(8, 8, 8, 8)
         root.setSpacing(6)
 
-        body = QWidget()
-        body_layout = QHBoxLayout(body)
+        self._form_body = QWidget()
+        body_layout = QHBoxLayout(self._form_body)
         body_layout.setContentsMargins(0, 0, 0, 0)
         body_layout.setSpacing(8)
 
@@ -334,7 +333,7 @@ class RecordImportDialog(QDialog):
         )
         right_layout.addWidget(self._result_label, stretch=1)
         body_layout.addWidget(right, stretch=2)
-        root.addWidget(body, stretch=1)
+        root.addWidget(self._form_body, stretch=1, alignment=Qt.AlignTop)
 
         footer = QWidget()
         footer_layout = QHBoxLayout(footer)
@@ -352,6 +351,10 @@ class RecordImportDialog(QDialog):
         footer_layout.addStretch(1)
         footer_layout.addWidget(self._confirm_button)
         root.addWidget(footer)
+
+        # Validation borders can shrink the buttons' styled size hints.
+        for button in (self._sync_configure_button, self._reset_configure_button):
+            button.setMinimumSize(button.sizeHint())
 
         self._import_type_combo.currentTextChanged.connect(self._on_import_type_changed)
         self._advanced_check.toggled.connect(self._on_advanced_toggled)
@@ -672,6 +675,8 @@ class RecordImportDialog(QDialog):
         return _format_parse_result_impl(self, preview)
 
     def _on_parse(self) -> None:
+        # Let the result use the full height once parsing starts.
+        self.layout().setAlignment(self._form_body, Qt.AlignmentFlag(0))
         _on_parse_impl(self)
 
     def _on_reset_configure(self) -> None:
