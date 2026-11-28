@@ -12,6 +12,8 @@ from typing import Any, Callable
 import yaml
 
 from lfptensorpipe.preproc.notch import (
+    CLEANLINE_SEARCH,
+    CLEANLINE_WINDOW_SUPPORT,
     default_notch_model,
     cleanline_channel_thresholds,
     normalize_notch_model,
@@ -71,7 +73,31 @@ def filter_log_has_current_semantics(payload: Any) -> bool:
     model = params.get("notch_model") or {}
     if not isinstance(model, dict):
         return False
-    return not (params.get("mark_filter_edges") and model_uses_whole_segment(model))
+    if not model.get("enabled"):
+        return True
+    if model.get("method") != "cleanline" and not params.get("mark_filter_edges"):
+        return True
+    active = model.get("params")
+    if active is None:
+        drafts = model.get("params_by_method", {})
+        if not isinstance(drafts, dict):
+            return False
+        active = drafts.get(model.get("method"), {})
+    if not isinstance(active, dict):
+        return False
+    if params.get("mark_filter_edges") and model_uses_whole_segment(model):
+        return False
+    if model.get("method") != "cleanline":
+        return True
+    if (
+        active.get("frequency_search_enabled", True)
+        and active.get("frequency_estimator") != CLEANLINE_SEARCH
+    ):
+        return False
+    return (
+        not params.get("isolate_bad_boundaries", True)
+        or active.get("window_support") == CLEANLINE_WINDOW_SUPPORT
+    )
 
 
 def default_filter_advance_params() -> dict[str, Any]:

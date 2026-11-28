@@ -276,15 +276,20 @@ def _filter_boundary_support(
     raw: mne.io.BaseRaw,
     *,
     channel: str,
+    cleanline_mask: bool = False,
 ) -> tuple[np.ndarray, tuple[int, ...]]:
     """Return invalid samples and point boundaries for one channel."""
     invalid, point_boundaries, _ = annotation_sample_support_by_channel(
         raw,
         channels=(channel,),
         keep=("bad", "edge"),
-        mode="prefix",
+        mode="substring" if cleanline_mask else "prefix",
     )
-    return invalid[0], point_boundaries[0]
+    points = point_boundaries[0]
+    if cleanline_mask:
+        # A physical tail point is already the outer boundary of the data.
+        points = tuple(point for point in points if point < raw.n_times - 1)
+    return invalid[0], points
 
 
 def _valid_filter_segments(
@@ -619,8 +624,15 @@ def finalize_reviewed_lfp_filter(
             return channel_data, channel_reports, channel_edges, reference_reports
 
         tasks = []
+        cleanline_mask = bool(
+            notch_model
+            and notch_model["enabled"]
+            and notch_model["method"] == "cleanline"
+        )
         for channel_index, channel in enumerate(out.ch_names):
-            invalid, point_boundaries = _filter_boundary_support(out, channel=channel)
+            invalid, point_boundaries = _filter_boundary_support(
+                out, channel=channel, cleanline_mask=cleanline_mask
+            )
             segments = _valid_filter_segments(invalid, point_boundaries)
             segment_counts[channel] = len(segments)
             tasks.append(

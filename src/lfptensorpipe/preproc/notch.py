@@ -6,6 +6,9 @@ from typing import Any
 
 import numpy as np
 
+CLEANLINE_SEARCH = "bounded_continuous_multitaper_f"
+CLEANLINE_WINDOW_SUPPORT = "complete_discrete_kernel"
+
 MODEL_LABELS = {
     "mne_spectrum_fit": "MNE spectrum_fit",
     "sinusoidal_regression": "Sinusoidal regression",
@@ -263,6 +266,9 @@ def effective_notch_model(model: dict[str, Any]) -> dict[str, Any]:
         else:
             params["coefficient_bounds"] = {"lower": 0.0, "upper": None}
     if model["method"] == "cleanline":
+        if params["frequency_search_enabled"]:
+            params["frequency_estimator"] = CLEANLINE_SEARCH
+        params["window_support"] = CLEANLINE_WINDOW_SUPPORT
         enabled = params.pop("per_channel_thresholds_enabled")
         overrides = params.pop("significance_thresholds_by_channel")
         overrides = overrides if enabled else {}

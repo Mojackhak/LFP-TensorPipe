@@ -685,7 +685,10 @@ range. Its settling and transition times describe 95% response times.
 The frequency tracker holds its last estimate when a quiet interval has no
 tracking energy. Harmonic cosines are bounded at their mathematical endpoints.
 
-Whole-segment models disable
+CleanLine tests each notch candidate on its own channel. Frequency search
+includes the exact ends of the search interval and requires the refined
+frequency to pass the same significance threshold. A segment may have zero
+detections. CleanLine refits amplitude and phase before subtraction. Whole-segment models disable
 `mark filter edges` in Filter and in reviews using that Filter's support.
 
 CleanLine's Significance threshold is an F-test p-value threshold: smaller values

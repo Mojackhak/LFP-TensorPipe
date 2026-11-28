@@ -221,11 +221,34 @@ def _validate_historical_review(review, steps, step, resolver):
         if isinstance(prefix, dict) and isinstance(prefix.get("filter"), dict):
             filt = prefix["filter"]
             if "advance" in filt:
+                recorded = filt["advance"]
+                normalized = _recipe_filter_advance(recorded)
+                effective = normalized["notch_model"]
+                if effective["enabled"] and effective["method"] == "cleanline":
+                    # A recording-bound historical review retains the numerical
+                    # method actually used when its BAD decisions were accepted.
+                    model = recorded["notch_model"]
+                    past = model.get("params")
+                    if past is None:
+                        past = model.get("params_by_method", {}).get("cleanline", {})
+                    for field in ("frequency_estimator", "window_support"):
+                        if (
+                            field == "window_support"
+                            and not normalized["isolate_bad_boundaries"]
+                        ):
+                            continue
+                        if (
+                            field in effective["params"]
+                            and past.get(field) != effective["params"][field]
+                        ):
+                            raise ConfigError(
+                                "The historical Filter review used a different CleanLine estimator or window support."
+                            )
                 prefix = {
                     **prefix,
                     "filter": {
                         **filt,
-                        "advance": _recipe_filter_advance(filt["advance"]),
+                        "advance": normalized,
                     },
                 }
         if isinstance(prefix, dict) and isinstance(prefix.get("annotations"), dict):
