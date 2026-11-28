@@ -8,8 +8,7 @@ from lfptensorpipe.gui.shell.busy_state import global_ui_lock_owner
 from lfptensorpipe.app.preproc.paths import rawdata_input_fif_path
 
 from lfptensorpipe.app.preproc.lineage import (
-    preproc_step_is_skipped,
-    preproc_step_lineage_is_current,
+    filter_edge_marking_available,
 )
 from lfptensorpipe.app.preproc.service import annotations_update_available
 from lfptensorpipe.gui.shell.common import (
@@ -25,12 +24,6 @@ from lfptensorpipe.gui.shell.common import (
     read_run_log,
     resolve_preproc_step_source,
 )
-
-
-def _filter_edges_available(resolver: PathResolver) -> bool:
-    return not preproc_step_is_skipped(
-        resolver, "filter"
-    ) and preproc_step_lineage_is_current(resolver, "filter")
 
 
 class MainWindowPreprocActionsMixin:
@@ -242,7 +235,9 @@ class MainWindowPreprocActionsMixin:
             session_params={
                 "mark_filter_edges": self._preproc_annotations_mark_filter_edges,
             },
-            mark_filter_edges_available=_filter_edges_available(PathResolver(context)),
+            mark_filter_edges_available=filter_edge_marking_available(
+                PathResolver(context)
+            ),
             parent=self,
         )
         if dialog.exec() != QDialog.Accepted:
@@ -403,7 +398,9 @@ class MainWindowPreprocActionsMixin:
             method = str(self._preproc_ecg_method_combo.currentData() or "svd")
         defaults_by_method = self._load_ecg_advance_defaults()
         default_review_params = self._load_ecg_review_defaults()
-        mark_filter_edges_available = _filter_edges_available(PathResolver(context))
+        mark_filter_edges_available = filter_edge_marking_available(
+            PathResolver(context)
+        )
 
         def _save_ecg_defaults(
             params: dict[str, Any],

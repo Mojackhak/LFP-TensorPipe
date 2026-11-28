@@ -42,7 +42,7 @@ class AnnotationsAdvanceDialog(QDialog):
         self._mark_filter_edges_check = QCheckBox()
         tooltip = (
             "Mark prior Filter support only around BAD support added or expanded "
-            "by Annotations. This does not refilter or change the time axis."
+            "by Annotations. Requires a current finite-support Filter ancestor."
         )
         label = QLabel("mark filter edges")
         label.setToolTip(tooltip)

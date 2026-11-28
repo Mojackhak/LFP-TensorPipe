@@ -343,6 +343,40 @@ def ecg_method_runtime_kwargs(
     return True, normalized, runtime, ""
 
 
+def _direct_filter_support(resolver: PathResolver, source_name: str) -> int:
+    if source_name != "filter":
+        raise ValueError(
+            "mark filter edges requires ECG to directly consume the current "
+            "Filter result."
+        )
+    filter_payload = read_run_log(preproc_step_log_path(resolver, "filter"))
+    if (
+        not isinstance(filter_payload, dict)
+        or filter_payload.get("completed") is not True
+    ):
+        raise ValueError("The direct Filter result is not currently accepted.")
+    filter_params = filter_payload.get("params")
+    from lfptensorpipe.preproc.notch import model_uses_whole_segment
+
+    if isinstance(filter_params, dict) and model_uses_whole_segment(
+        filter_params.get("notch_model")
+    ):
+        raise ValueError(
+            "mark_filter_edges is unavailable for a whole-segment Filter ancestor."
+        )
+    radius = (
+        filter_params.get("filter_support_radius_samples")
+        if isinstance(filter_params, dict)
+        else None
+    )
+    if isinstance(radius, bool) or not isinstance(radius, int) or radius < 0:
+        raise ValueError(
+            "The accepted Filter result does not contain a valid integer "
+            "filter_support_radius_samples value. Re-apply Filter first."
+        )
+    return int(radius)
+
+
 def prepare_ecg_plot_review(
     resolver: PathResolver,
     reviewed_raw: Any,
@@ -363,31 +397,11 @@ def prepare_ecg_plot_review(
         raise ValueError(f"Invalid ECG review parameters: {review_message}")
 
     source_name = str(source_step)
-    filter_support_radius_samples: int | None = None
-    if review_params["mark_filter_edges"]:
-        if source_name != "filter":
-            raise ValueError(
-                "mark filter edges requires ECG to directly consume the current "
-                "Filter result."
-            )
-        filter_payload = read_run_log(preproc_step_log_path(resolver, "filter"))
-        if (
-            not isinstance(filter_payload, dict)
-            or filter_payload.get("completed") is not True
-        ):
-            raise ValueError("The direct Filter result is not currently accepted.")
-        filter_params = filter_payload.get("params")
-        radius = (
-            filter_params.get("filter_support_radius_samples")
-            if isinstance(filter_params, dict)
-            else None
-        )
-        if isinstance(radius, bool) or not isinstance(radius, int) or radius < 0:
-            raise ValueError(
-                "The accepted Filter result does not contain a valid integer "
-                "filter_support_radius_samples value. Re-apply Filter first."
-            )
-        filter_support_radius_samples = int(radius)
+    filter_support_radius_samples = (
+        _direct_filter_support(resolver, source_name)
+        if review_params["mark_filter_edges"]
+        else None
+    )
 
     source_path = preproc_step_raw_path(resolver, source_name)
     if read_raw_fif_fn is None:
@@ -478,10 +492,8 @@ def apply_ecg_step(
         )
         if not valid_review:
             raise ValueError(f"Invalid ECG review parameters: {review_message}")
-        if review_params["mark_filter_edges"] and source_step != "filter":
-            raise ValueError(
-                "mark filter edges requires ECG to consume the current Filter result."
-            )
+        if review_params["mark_filter_edges"]:
+            _direct_filter_support(resolver, source_step)
 
         selected_picks = list(picks) if picks is not None else None
         if selected_picks is not None and not selected_picks:

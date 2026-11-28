@@ -26,7 +26,7 @@ from lfptensorpipe.app.preproc.lineage import (
     preproc_step_lineage_is_current,
 )
 from lfptensorpipe.app.preproc.steps.filter import (
-    filter_log_has_current_bad_channel_detection_semantics,
+    filter_log_has_current_semantics,
 )
 from lfptensorpipe.app.preproc.steps.annotations import (
     prepare_annotations_plot_review,
@@ -268,7 +268,7 @@ def _capture_tracked_plot_open_state(
         if (
             not isinstance(payload, dict)
             or payload.get("completed") is not False
-            or not filter_log_has_current_bad_channel_detection_semantics(payload)
+            or not filter_log_has_current_semantics(payload)
             or not filter_preview_lineage_is_current(resolver, payload)
         ):
             raise RuntimeError("Filter Preview is no longer current.")
@@ -391,7 +391,7 @@ def _tracked_plot_open_stale_reason(
         if (
             not isinstance(payload, dict)
             or payload.get("completed") is not False
-            or not filter_log_has_current_bad_channel_detection_semantics(payload)
+            or not filter_log_has_current_semantics(payload)
             or not filter_preview_lineage_is_current(resolver, payload)
         ):
             return "Preview generation is no longer current"

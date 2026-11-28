@@ -50,9 +50,9 @@ def _read_step_payload(resolver: PathResolver, step: str) -> dict[str, Any] | No
 
 def _step_semantics_are_current(step: str, payload: dict[str, Any]) -> bool:
     if step == "filter":
-        from .steps.filter import filter_log_has_current_bad_channel_detection_semantics
+        from .steps.filter import filter_log_has_current_semantics
 
-        return filter_log_has_current_bad_channel_detection_semantics(payload)
+        return filter_log_has_current_semantics(payload)
     if step == "annotations":
         from .steps.annotations import annotation_log_has_current_support_semantics
 
@@ -214,6 +214,18 @@ def preproc_input_generation_matches(
     """Return whether a captured Preprocess input is still current."""
     current = capture_preproc_input_generation(resolver, target_step)
     return current == (source_step, input_generations)
+
+
+def filter_edge_marking_available(resolver: PathResolver) -> bool:
+    """Resolve the edge-marking control against the accepted Filter source."""
+    from lfptensorpipe.preproc.notch import model_uses_whole_segment
+
+    if preproc_step_is_skipped(resolver, "filter"):
+        return False
+    entry = preproc_accepted_ancestor_payload(resolver, "filter", "filter")
+    return bool(
+        entry and not model_uses_whole_segment(entry["params"].get("notch_model"))
+    )
 
 
 def preproc_accepted_ancestor_payload(

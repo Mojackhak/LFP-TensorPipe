@@ -51,7 +51,10 @@ def _normalized_annotation_rows(rows):
 
 
 def _recipe_filter_advance(value):
-    from lfptensorpipe.preproc.notch import effective_notch_model
+    from lfptensorpipe.preproc.notch import (
+        effective_notch_model,
+        model_uses_whole_segment,
+    )
 
     # Older Model Notch exports have a null conventional width.
     if isinstance(value, dict) and value.get("notch_widths") is None:
@@ -60,6 +63,14 @@ def _recipe_filter_advance(value):
     if not ok:
         raise ConfigError(message)
     advance["notch_model"] = effective_notch_model(advance["notch_model"])
+    if (
+        isinstance(value, dict)
+        and value.get("mark_filter_edges") is True
+        and model_uses_whole_segment(advance["notch_model"])
+    ):
+        raise ConfigError(
+            "mark_filter_edges is unavailable for whole-segment notch models."
+        )
     if advance["notch_model"]["enabled"]:
         advance.pop("notch_widths")
     return advance
@@ -357,6 +368,17 @@ def run_preprocess(context, recipe, *, reused=(), report=None):
     import mne
 
     steps = recipe_steps(recipe)
+    from lfptensorpipe.preproc.notch import model_uses_whole_segment
+
+    filter_spec = steps["filter"]
+    for name in ("ecg_artifact_removal", "annotations"):
+        if steps[name].get("mark_filter_edges") and (
+            filter_spec["action"] == "skip"
+            or model_uses_whole_segment(filter_spec["advance"]["notch_model"])
+        ):
+            raise ConfigError(
+                f"{name}.mark_filter_edges requires an applied finite-support Filter."
+            )
     resolver = PathResolver(context)
     if not preproc_step_lineage_is_current(resolver, "raw"):
         if preproc_step_raw_path(resolver, "raw", create=False).exists():

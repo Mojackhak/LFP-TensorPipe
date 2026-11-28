@@ -493,10 +493,15 @@ def finalize_reviewed_lfp_filter(
             normalize_notch_model,
             effective_notch_model,
             model_notch_frequencies,
+            model_uses_whole_segment,
         )
 
         notch_model = effective_notch_model(normalize_notch_model(notch_model))
         notches = model_notch_frequencies(notches, notch_model)
+        if mark_filter_edges and len(notches) and model_uses_whole_segment(notch_model):
+            raise ValueError(
+                "mark_filter_edges is unavailable for whole-segment notch models."
+            )
     from .notch import cleanline_channel_thresholds
 
     thresholds = cleanline_channel_thresholds(notch_model, raw.ch_names)

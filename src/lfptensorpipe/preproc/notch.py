@@ -298,15 +298,26 @@ def cleanline_channel_thresholds(model, channel_names):
     }
 
 
+def model_uses_whole_segment(model: dict[str, Any] | None) -> bool:
+    """Whether the enabled model depends on the entire valid segment."""
+    if not model or not model.get("enabled"):
+        return False
+    method = model["method"]
+    if method in {"cleanline", "removepli"}:
+        return True
+    params = model.get("params")
+    if params is None:
+        params = model.get("params_by_method", {}).get(method, {})
+    return method == "mne_spectrum_fit" and bool(params.get("limit_over_subtraction"))
+
+
 def model_support_samples(model: dict[str, Any], sfreq: float, n_times: int) -> int:
     """Bound the consumed span of the configured windowed estimator."""
-    if model["method"] in {"cleanline", "removepli"}:
+    if model_uses_whole_segment(model):
         return max(0, int(n_times) - 1)
     params = model["params"]
     width = max(1, int(np.ceil(params["window_length_s"] * sfreq)))
     if model["method"] == "mne_spectrum_fit":
-        if params.get("limit_over_subtraction", False):
-            return max(0, int(n_times) - 1)
         return width + width // 2 - 1
     return width - 1
 

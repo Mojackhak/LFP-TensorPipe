@@ -21,7 +21,7 @@ from .steps.annotations import (
 from .steps.ecg import normalize_ecg_method_params, normalize_ecg_review_params
 from .steps.filter import (
     FILTER_EPOCH_COVERAGE_SEMANTICS,
-    filter_log_has_current_bad_channel_detection_semantics,
+    filter_log_has_current_semantics,
     normalize_filter_advance_params,
 )
 
@@ -164,7 +164,7 @@ def _filter_signature_from_log(payload: dict[str, Any]) -> dict[str, Any] | None
     params = payload.get("params")
     if not isinstance(params, dict):
         return None
-    return _filter_signature(
+    signature = _filter_signature(
         notches=params.get("notches"),
         l_freq=params.get("low_freq"),
         h_freq=params.get("high_freq"),
@@ -180,6 +180,9 @@ def _filter_signature_from_log(payload: dict[str, Any]) -> dict[str, Any] | None
         epoch_coverage_semantics=params.get("epoch_coverage_semantics"),
         bad_samples_policy=params.get("bad_samples_policy"),
     )
+    if signature is not None:
+        signature["mark_filter_edges"] = params.get("mark_filter_edges", False)
+    return signature
 
 
 def preproc_filter_panel_state(
@@ -203,8 +206,6 @@ def preproc_filter_panel_state(
     assert payload is not None
     if not preproc_step_lineage_is_current(resolver, "filter"):
         return "yellow"
-    if not filter_log_has_current_bad_channel_detection_semantics(payload):
-        return "yellow"
     completed_signature = _filter_signature_from_log(payload)
     current_signature = _filter_signature(
         notches=notches,
@@ -224,7 +225,7 @@ def preproc_filter_review_required(resolver: PathResolver) -> bool:
     payload = _read_payload(_filter_preview_log_path(resolver))
     return bool(
         _filter_preview_payload_is_pending(resolver, payload)
-        and filter_log_has_current_bad_channel_detection_semantics(payload)
+        and filter_log_has_current_semantics(payload)
     )
 
 

@@ -447,8 +447,7 @@ class ECGAdvanceDialog(QDialog):
             "mark filter edges",
             self._mark_filter_edges_check,
             "After ECG plot review, mark the accepted Filter support only around "
-            "new or expanded BAD boundaries. This requires ECG to consume Filter "
-            "directly.",
+            "new or expanded BAD boundaries. ECG must directly consume a finite-support Filter.",
         )
 
     def _on_peak_max_limit_toggled(self, checked: bool) -> None:
