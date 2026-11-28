@@ -6,7 +6,7 @@ from scipy.signal.windows import dpss
 
 
 def spectral_matrix(signals, sfreq, width, starts, bandwidth):
-    """Equal-weight one-sided PSD/cross-PSD, averaged across identical windows."""
+    """One-sided Gram matrix on the same eligible windows for every DPSS bin."""
     product = width / sfreq * bandwidth / 2
     count = int(np.floor(2 * product - 1))
     if count < 2 or count > width or product >= width / 2:
@@ -29,6 +29,46 @@ def candidate_power(gram, coefficients):
     """Power of x minus the fixed, scaled line components; includes cross terms."""
     weights = np.r_[1.0, -np.asarray(coefficients)]
     return np.einsum("i,ijf,j->f", weights, gram, weights)
+
+
+def _record_paired_power(reports, grid, original, residual, valid, params):
+    """Compare both waveforms to frozen input sidebands at each output extremum."""
+    radius = params["search_radius_hz"]
+    donors = valid.copy()
+    for report in reports:
+        donors &= abs(grid - report["target_hz"]) > radius
+    floor = max(float(original.max()) * np.finfo(float).eps, np.finfo(float).tiny)
+    for report in reports:
+        center = report["target_hz"]
+        report["paired_power"] = None
+        nearby = donors & (abs(grid - center) <= params["background_radius_hz"])
+        sides = (nearby & (grid < center), nearby & (grid > center))
+        if any(side.sum() < 3 for side in sides):
+            continue
+        frequencies = grid[valid & (abs(grid - center) <= radius)]
+        if not frequencies.size:
+            # A sub-bin search can still have an estimable center frequency.
+            i = np.searchsorted(grid, center)
+            if not (valid[i - 1] and valid[i]):
+                continue
+            frequencies = np.array([center])
+        anchors = [np.median(grid[side]) for side in sides]
+        levels = [np.median(10 * np.log10(original[side])) for side in sides]
+        reference = np.interp(frequencies, anchors, levels)
+        before, after = [
+            10 * np.log10(np.maximum(np.interp(frequencies, grid, power), floor))
+            - reference
+            for power in (original, residual)
+        ]
+        report["paired_power"] = {
+            label: {
+                "frequency_hz": float(frequencies[i]),
+                "input_db": float(before[i]),
+                "output_db": float(after[i]),
+                "change_db": float(after[i] - before[i]),
+            }
+            for label, i in (("peak", np.argmax(after)), ("trough", np.argmin(after)))
+        }
 
 
 def _interval_union(peaks, radius):
@@ -85,6 +125,7 @@ def fit_subtraction(
     background_bounds=None,
     *,
     excluded_intervals=None,
+    paired_qc=False,
 ):
     """Fit segment-constant coefficients and return auditable per-line results."""
     grid, gram = spectral_matrix(
@@ -187,6 +228,8 @@ def fit_subtraction(
         objectives.append((index, evaluation, target))
     coefficients = np.zeros(len(frequencies))
     if not objectives:
+        if paired_qc:
+            _record_paired_power(reports, grid, original, original, valid, params)
         return data.copy(), reports
     # Numerical floor only, not a physiological background or a notch tolerance.
     floor = max(float(original.max()) * np.finfo(float).eps, np.finfo(float).tiny)
@@ -245,5 +288,9 @@ def fit_subtraction(
             error_db_squared=float(np.mean(delta**2)),
             maximum_downward_db=float(max(0.0, -delta.min())),
             residual_peak_db=float(max(0.0, delta.max())),
+        )
+    if paired_qc:
+        _record_paired_power(
+            reports, grid, original, candidate_power(gram, coefficients), valid, params
         )
     return data - coefficients @ components, reports

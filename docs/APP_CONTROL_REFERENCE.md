@@ -948,6 +948,21 @@ Limit over-subtraction:
 
 ![CleanLine with additional parameters expanded.](assets/app-control-reference/controlref-advance-filter-cleanline.png)
 
+With CleanLine and `Limit over-subtraction` active, Filter saves the fit table
+in the run log under `params.cleanline_adaptive`. With a record selected in a
+running main window, call `window._on_preproc_filter_qc()` to view the pending
+preview table or, if there is no pending preview, the finalized table. Each row
+identifies the channel, physical processing segment and target, and counts distinct detected
+windows across all iterations. Peak and trough show the extrema of the output
+in the target's configured radius on the background multitaper grid. Each
+extremum lists its frequency, input and output dB relative to the same input
+sideband trend, and output minus input dB. The two sideband medians use points
+inside the passband and background radius outside the configured target bands.
+Missing spectral support or measurements absent from an older report display
+as a dash. These measurements use the limiter's windowed multitaper PSD and
+bandwidth. A whole-segment PSD can show a different height at the same peak.
+The QC readout does not participate in fitting.
+
 An active override for an absent channel blocks Apply until it is cleared or
 overrides are disabled. Disabling overrides retains their drafts. Only effective
 threshold changes make Filter stale; inactive drafts and overrides equal to the

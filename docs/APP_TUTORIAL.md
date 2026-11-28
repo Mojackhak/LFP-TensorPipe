@@ -698,6 +698,9 @@ be cleared. Search radius controls frequency search and noise-band exclusion
 when Limit over-subtraction is enabled.
 
 CleanLine and MNE spectrum_fit have independent Limit over-subtraction controls.
+For background-scaled CleanLine, the Filter run log includes the detected and
+eligible window counts and paired input/output peak and trough measurements
+for each channel, target and processing segment.
 Background bandwidth sets a separate PSD estimate, independently of fitting
 bandwidth. With this option on, window length × background bandwidth must be at
 least 3. The illustrated CleanLine draft uses a 1 Hz search radius and enables it:

@@ -178,6 +178,8 @@ def clean_line(
         if adaptive:
             components = np.zeros((len(frequencies), length))
             peaks = [set() for _ in frequencies]
+            if diagnostics is not None:
+                detected_windows = [set() for _ in frequencies]
         for _ in range(10):
             significant = np.zeros(len(active_indices), dtype=bool)
             datafit = np.zeros(length)
@@ -231,6 +233,8 @@ def clean_line(
                     selected[seed] = (frequency, coefficient)
                     if adaptive:
                         peaks[owner].add(float(frequency))
+                        if diagnostics is not None:
+                            detected_windows[owner].add(window)
                         window_components[owner] = 2 * np.real(
                             np.exp(2j * np.pi * time * frequency) * coefficient * sfreq
                         )
@@ -289,10 +293,19 @@ def clean_line(
                 starts,
                 params,
                 background_bounds,
+                **({"paired_qc": True} if diagnostics is not None else {}),
             )
             if diagnostics is not None:
                 diagnostics.extend(
-                    {"method": "cleanline", "channel_index": channel, **entry}
-                    for entry in report
+                    {
+                        "method": "cleanline",
+                        "channel_index": channel,
+                        "window_samples": width,
+                        "eligible_windows": len(starts),
+                        "detected_windows": len(detected_windows[owner]),
+                        "kernel_margin_samples": [left_radius, right_radius],
+                        **entry,
+                    }
+                    for owner, entry in enumerate(report)
                 )
     return result.reshape(data.shape)
