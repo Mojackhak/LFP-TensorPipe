@@ -911,9 +911,20 @@ used for this model.
 
 ##### CleanLine
 
-Detects significant line components in sliding multitaper windows. Frequency
-search and global or channel-specific significance thresholds determine which
-components are removed. LFP-TensorPipe uses a Python translation of SCCN's
+The frequencies in `Notches` are candidates. In each sliding window, CleanLine
+uses only the current channel's samples to test each target in its configured
+search interval. Only targets that pass the multitaper F test contribute a sinusoid.
+With frequency search enabled, candidates include the Fourier bins inside the
+closed interval and its two exact endpoints. The refined frequency must pass the
+same test. A full pass with zero detections ends iteration for that channel
+and segment. Previously detected components still go through subtraction.
+Any subset of targets can pass, including none. If every target goes undetected
+throughout a processing segment on one channel, CleanLine returns that channel's
+input samples for the segment. With `Limit over-subtraction` enabled, the
+segment report records `no_detection` and a zero coefficient for each target
+undetected throughout that segment on that channel.
+
+LFP-TensorPipe uses a Python translation of SCCN's
 CleanLine implementation. Mullen's CleanLine documentation describes the method
 and cites Mitra and Bokil, Section 7.3.4, for its multitaper regression and line
 detection basis ([references](#filter-model-references)).
@@ -922,7 +933,7 @@ detection basis ([references](#filter-model-references)).
 | --- | --- | --- |
 | `Window length (s)` | `4` | Positive estimation-window duration. |
 | `Window overlap (%)` | `50` | Window overlap, at least 0 and less than 100. |
-| `Frequency search` | On | Searches around each center; when off, tests its nearest frequency bin. |
+| `Frequency search` | On | Tests in-range Fourier bins and exact search boundaries, then refines a significant winner locally inside the search interval. The fitted frequency and complex amplitude are accepted together at the same F threshold. Off tests the nearest Fourier bin. |
 | `Search radius (Hz)` | `0.5` | Positive radius around each center for search. Also defines exclusion around detected peaks during background-scaled subtraction, so it remains active when Limit over-subtraction is on. |
 | `Significance threshold` | `0.01` | Global F-test p-value threshold, strictly between 0 and 1. Smaller values remove fewer components. Exposed by More model parameters. |
 | `Per-channel thresholds` | Off | Enables channel-name overrides edited with Configure. |

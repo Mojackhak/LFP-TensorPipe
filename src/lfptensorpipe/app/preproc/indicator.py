@@ -124,6 +124,8 @@ def _filter_signature(
     active_model = effective_notch_model(normalized_advance["notch_model"])
     if active_model["enabled"]:
         active_model["params"].pop("coefficient_bounds", None)
+        if not normalized_advance["isolate_bad_boundaries"]:
+            active_model["params"].pop("window_support", None)
     valid, runtime, _ = normalize_filter_runtime_params(
         notches=notches, l_freq=l_freq, h_freq=h_freq, notch_model=active_model
     )
@@ -182,6 +184,17 @@ def _filter_signature_from_log(payload: dict[str, Any]) -> dict[str, Any] | None
     )
     if signature is not None:
         signature["mark_filter_edges"] = params.get("mark_filter_edges", False)
+        active = signature.get("notch_model", {}).get("params", {})
+        if "frequency_estimator" in active or "window_support" in active:
+            model = params.get("notch_model", {})
+            recorded = model.get(
+                "params", model.get("params_by_method", {}).get("cleanline", {})
+            )
+            for field in ("frequency_estimator", "window_support"):
+                if field in active and field not in recorded:
+                    active.pop(field)
+                elif field in active:
+                    active[field] = recorded[field]
     return signature
 
 

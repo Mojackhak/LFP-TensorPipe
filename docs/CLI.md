@@ -131,7 +131,9 @@ Signal Repair, ECG and Annotations publish the reviewed FIF, settings and run lo
 A recipe can request `mark_filter_edges: true` only for an eligible,
 finite-support Filter. CleanLine, removePLI and background-scaled MNE spectrum_fit
 depend on the full segment. ECG and Annotations review marking also requires an
-eligible accepted Filter source.
+eligible accepted Filter source. Searched CleanLine fits record their
+bounded F-statistic estimator in the effective settings and the run log.
+Reusing a historical review checks the active estimator against this contract.
 
 Filter replay compares the active notch method and its effective settings. Model Notch exports omit the conventional notch width. A variant that disables Model uses the conventional default width of 2 Hz unless it supplies a width. This also applies to older exports with a null width. Applied ECG and Annotations steps require a JSON boolean for `mark_filter_edges`. Boolean values in active numeric Filter fields are configuration errors and are reported before the recipe starts.
 
