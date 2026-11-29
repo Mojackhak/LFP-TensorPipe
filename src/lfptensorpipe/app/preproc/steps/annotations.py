@@ -9,6 +9,11 @@ from tempfile import TemporaryDirectory
 from typing import Any, Callable
 
 from lfptensorpipe.app.path_resolver import PathResolver, RecordContext
+from lfptensorpipe.io.source_metadata import (
+    VIDEO_ANNOTATION_SOURCE,
+    split_video_reference,
+    video_row_provenance,
+)
 from lfptensorpipe.app.shared.atomic_outputs import AtomicOutputSet
 from lfptensorpipe.app.shared.generation_lineage import (
     accepted_result_generation_id,
@@ -127,8 +132,10 @@ def annotation_log_has_current_support_semantics(payload: Any) -> bool:
     )
 
 
-def load_annotations_csv_rows(csv_path: Path) -> tuple[bool, list[dict[str, Any]], str]:
-    """Load annotations rows from csv header `description,onset,duration`."""
+def load_annotations_csv_rows(
+    csv_path: Path, *, force_manual: bool = False
+) -> tuple[bool, list[dict[str, Any]], str]:
+    """Load effective rows or import their scientific fields as manual annotations."""
     if not csv_path.exists():
         return False, [], f"CSV file does not exist: {csv_path}"
 
@@ -145,13 +152,18 @@ def load_annotations_csv_rows(csv_path: Path) -> tuple[bool, list[dict[str, Any]
                     "CSV header must contain description,onset,duration.",
                 )
             for row in reader:
-                rows.append(
-                    {
-                        "description": str(row.get("description", "")).strip(),
-                        "onset": str(row.get("onset", "")).strip(),
-                        "duration": str(row.get("duration", "")).strip(),
-                    }
-                )
+                fields = {
+                    key: str(row.get(key, "")).strip()
+                    for key in ("description", "onset", "duration")
+                }
+                if not force_manual and (
+                    row.get("source", "manual") != "manual" or row.get("source_ref")
+                ):
+                    fields.update(
+                        source=row.get("source", "manual"),
+                        source_ref=row.get("source_ref", ""),
+                    )
+                rows.append(fields)
     except Exception as exc:
         return False, [], f"Failed to read CSV: {exc}"
 
@@ -172,14 +184,20 @@ def _normalize_annotation_rows(
         description = label.strip() if isinstance(label, str) else ""
         onset_raw = row.get("onset", "")
         duration_raw = row.get("duration", "")
+        source = row.get("source", "manual")
+        ref = row.get("source_ref", "")
         try:
             onset = float(onset_raw)
             duration = float(duration_raw)
-        except Exception:
+            if source == "video":
+                split_video_reference(ref)
+        except (ValueError, TypeError, OverflowError):
             invalid_rows.append(idx)
             continue
         if (
             not description
+            or source not in ("manual", "video")
+            or (source == "manual" and ref != "")
             or isinstance(onset_raw, bool)
             or isinstance(duration_raw, bool)
             or not math.isfinite(onset)
@@ -193,6 +211,7 @@ def _normalize_annotation_rows(
                 "description": description,
                 "onset": onset,
                 "duration": duration,
+                **video_row_provenance(row),
             }
         )
     normalized.sort(key=lambda item: float(item["onset"]))
@@ -238,6 +257,7 @@ def _clip_annotation_rows_to_raw_support(
                 "description": str(row["description"]),
                 "onset": clipped_onset,
                 "duration": clipped_duration,
+                **video_row_provenance(row),
             }
         )
     effective_rows.sort(key=lambda item: float(item["onset"]))
@@ -348,6 +368,17 @@ def apply_annotations_step(
                 duration=[float(item["duration"]) for item in effective_rows],
                 description=[str(item["description"]) for item in effective_rows],
                 orig_time=inherited_annotations.orig_time,
+                extras=[
+                    (
+                        {
+                            "source": VIDEO_ANNOTATION_SOURCE,
+                            "source_ref": row["source_ref"],
+                        }
+                        if row.get("source") == "video"
+                        else {}
+                    )
+                    for row in effective_rows
+                ],
             )
             raw.set_annotations(inherited_annotations + annotations)
 
@@ -385,7 +416,13 @@ def apply_annotations_step(
             ) as f:
                 writer = csv.DictWriter(
                     f,
-                    fieldnames=["description", "onset", "duration"],
+                    fieldnames=[
+                        "description",
+                        "onset",
+                        "duration",
+                        "source",
+                        "source_ref",
+                    ],
                 )
                 writer.writeheader()
                 for item in effective_rows:
@@ -394,9 +431,25 @@ def apply_annotations_step(
                             "description": str(item["description"]),
                             "onset": float(item["onset"]),
                             "duration": float(item["duration"]),
+                            "source": item.get("source", "manual"),
+                            "source_ref": item.get("source_ref", ""),
                         }
                     )
 
+            video_count = sum(row.get("source") == "video" for row in effective_rows)
+            provenance_params = {
+                "source_row_counts": {
+                    "manual": len(effective_rows) - video_count,
+                    "video": video_count,
+                },
+                "video_annotation_revisions": sorted(
+                    {
+                        row["source_ref"].split("/")[0]
+                        for row in normalized_rows
+                        if row.get("source") == "video"
+                    }
+                ),
+            }
             write_preproc_step_config(
                 resolver=resolver,
                 step="annotations",
@@ -407,6 +460,7 @@ def apply_annotations_step(
                     "clipped_row_count": clipped_count,
                     "omitted_row_count": omitted_count,
                     "csv_path": str(csv_path),
+                    **provenance_params,
                     **edge_params,
                     _ANNOTATION_SUPPORT_SEMANTICS_KEY: (ANNOTATION_SUPPORT_SEMANTICS),
                 },
@@ -422,6 +476,7 @@ def apply_annotations_step(
                         "clipped_row_count": clipped_count,
                         "omitted_row_count": omitted_count,
                         "source_step": source_step,
+                        **provenance_params,
                         **replay_params,
                         **edge_params,
                         _ANNOTATION_SUPPORT_SEMANTICS_KEY: (

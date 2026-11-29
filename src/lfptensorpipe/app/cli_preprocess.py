@@ -387,7 +387,7 @@ def _matches_applied(resolver, step, steps):
     return desired == saved
 
 
-def run_preprocess(context, recipe, *, reused=(), report=None):
+def run_preprocess(context, recipe, *, reused=(), report=None, revision_sources=()):
     import mne
 
     steps = recipe_steps(recipe)
@@ -403,6 +403,14 @@ def run_preprocess(context, recipe, *, reused=(), report=None):
                 f"{name}.mark_filter_edges requires an applied finite-support Filter."
             )
     resolver = PathResolver(context)
+    if "annotations" not in reused:
+        from .preproc.video_annotations import install_video_revisions
+
+        install_video_revisions(
+            steps["annotations"].get("rows", ()),
+            resolver.lfp_root / "video" / "revisions",
+            revision_sources,
+        )
     if not preproc_step_lineage_is_current(resolver, "raw"):
         if preproc_step_raw_path(resolver, "raw", create=False).exists():
             raise RunFailed(

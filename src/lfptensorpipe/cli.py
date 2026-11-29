@@ -181,7 +181,16 @@ def main(argv: list[str] | None = None) -> int:
             print("\n".join(str(path) for path in results))
             return 0
         message = run_page(
-            context, page=page, node=node, version=version, trial=args.trial
+            context,
+            page=page,
+            node=node,
+            version=version,
+            trial=args.trial,
+            **(
+                {"recipe_path": args.config.expanduser().resolve()}
+                if page == "preprocess"
+                else {}
+            ),
         )
     except (ConfigError, ValueError) as exc:
         print(f"Invalid configuration: {exc}", file=sys.stderr)
@@ -234,7 +243,17 @@ def analysis_command(command, argv):
                 raise ValueError("Choose a new export file.")
             payload = export_page(context, args.page, args.trial)
             args.output.parent.mkdir(parents=True, exist_ok=True)
-            write_json_atomically(args.output, payload)
+            if args.page == "preprocess":
+                from .app.path_resolver import PathResolver
+                from .app.preproc.video_annotations import export_video_recipe
+
+                export_video_recipe(
+                    args.output,
+                    payload,
+                    PathResolver(context).lfp_root / "video" / "revisions",
+                )
+            else:
+                write_json_atomically(args.output, payload)
         else:
             from .app.cli_compare import compare_runs
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 from collections.abc import Iterable
 from copy import deepcopy
+from pathlib import Path
 from typing import Any
 
 from .path_resolver import PathResolver, RecordContext
@@ -738,12 +739,20 @@ def run_page(
     version: int,
     trial: str | None,
     config_store=None,
+    recipe_path: Path | None = None,
 ) -> str:
     """Run one page; all optional service imports are action-local."""
     if page == "preprocess":
         from .cli_preprocess import run_preprocess
+        from .preproc.video_annotations import recipe_revisions_dir
 
-        return run_preprocess(context, node)
+        return run_preprocess(
+            context,
+            node,
+            revision_sources=(
+                (recipe_revisions_dir(recipe_path),) if recipe_path else ()
+            ),
+        )
     if page == "tensor":
         return _run_tensor(context, node, version)
     if config_store is None:

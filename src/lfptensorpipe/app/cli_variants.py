@@ -14,6 +14,7 @@ from .cli_preprocess import STEPS, recipe_steps, run_preprocess, step_entry
 from .path_resolver import PathResolver, RecordContext
 from .preproc.lineage import preproc_step_lineage_is_current
 from .preproc.paths import preproc_step_log_path, preproc_step_raw_path
+from .preproc.video_annotations import install_video_revisions, recipe_revisions_dir
 from .shared.generation_lineage import accepted_result_generation_id
 from .shared.runlog_store import read_run_log, read_ui_state
 from .shared.software_info import software_identity
@@ -246,6 +247,12 @@ def _reuse_prefix(source, target, base, selected):
         ):
             break
         folder = source.preproc_step_dir(step)
+        if step == "annotations" and selected[step]["action"] == "apply":
+            install_video_revisions(
+                selected[step]["rows"],
+                target.lfp_root / "video" / "revisions",
+                (source.lfp_root / "video" / "revisions",),
+            )
         if folder.is_dir():
             shutil.copytree(folder, target.preproc_step_dir(step))
         reused.append(step)
@@ -512,7 +519,11 @@ def _record_run(
             )
         stage = "preprocess"
         run_preprocess(
-            context, configs["preprocess"], reused=reused, report=preproc_receipt
+            context,
+            configs["preprocess"],
+            reused=reused,
+            report=preproc_receipt,
+            revision_sources=(frozen.lfp_root / "video" / "revisions",),
         )
         # Export effective (including defaulted) decisions as actually executed.
         manifest["effective"] = {
@@ -665,6 +676,17 @@ def run_plan(context, trial, plan, parent, root):
         raise RunFailed("The experiment requires a current accepted Raw.")
     location = _next_directory(root / "inputs", "snapshot")
     frozen = PathResolver(RecordContext(location, context.subject, context.record))
+    companion = recipe_revisions_dir((parent / plan["base"]["preprocess"]).resolve())
+    for index, (name, count, configs, error) in enumerate(selections):
+        if error is None:
+            try:
+                install_video_revisions(
+                    configs["preprocess"]["annotations"].get("rows", ()),
+                    frozen.lfp_root / "video" / "revisions",
+                    (resolver.lfp_root / "video" / "revisions", companion),
+                )
+            except (OSError, ValueError) as exc:
+                selections[index] = (name, count, configs, str(exc))
     original = accepted_result_generation_id(step_entry(resolver, "raw"))
     _copy_raw(resolver, frozen)
     localization = _copy_localize(resolver, frozen)

@@ -122,6 +122,15 @@ do not invalidate unrelated projects or records.
 
 ## Replaying an accepted analysis
 
+Video annotation rows retain `source_ref` in the form `revision/event`. A
+preprocessing export with video rows writes the referenced immutable JSON files
+beside the recipe. For example, keep `gait.json` and `gait.revisions/` together
+when moving a recipe to an independent copy of the same record. Replay installs
+missing referenced snapshots in the target's `video/revisions/` and works with
+the original video files offline. A missing event or conflicting revision is
+reported before Annotations is applied or reused. Manual-only exports still
+consist of one JSON file.
+
 `lfptp export` reads accepted results. It accepts the same `--subject-path` and `--record` as `run`, plus `--page preprocess|epoch-selection|alignment|features` and `--output FILE`. Supply `--trial` for the last three pages. Preprocess starts from the accepted Raw, including its annotations and bad channels. A fresh import can bootstrap Raw for a standalone preprocessing run.
 
 A preprocessing JSON has `"schema": "lfptensorpipe.preprocess-config"` and a `preprocess` object. Give each of `signal_repair`, `filter`, `ecg_artifact_removal` and `annotations` an `action` of `apply` or `skip`. Raw and Finish are implicit. Applied repair takes `settings` and optional source-matched interval decisions. Filter takes `low_freq`, `high_freq`, `notches`, `advance` and a review policy. Use `"review": "detected"` to finalize the newly detected annotations and bad channels, or use exported review decisions. ECG takes `method`, `picks`, `method_kwargs` and `mark_filter_edges`. Annotations takes `rows` or `csv` and `mark_filter_edges`. Relative file references inside configurations are resolved against their containing JSON file. Older accepted reviews that only retain their final annotations and bad channels export a recording-bound snapshot. The snapshot is replayable against the same accepted Raw and preceding preprocessing choices. A changed prefix requires new review decisions, or explicit acceptance of the new detection.

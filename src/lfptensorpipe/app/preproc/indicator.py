@@ -243,7 +243,11 @@ def preproc_filter_review_required(resolver: PathResolver) -> bool:
 
 
 def _annotations_signature(rows: list[dict[str, Any]]) -> list[dict[str, Any]] | None:
-    normalized_rows, invalid_rows = _normalize_annotation_rows(rows)
+    scientific_rows = [
+        {key: row.get(key) for key in ("description", "onset", "duration")}
+        for row in rows
+    ]
+    normalized_rows, invalid_rows = _normalize_annotation_rows(scientific_rows)
     if invalid_rows:
         return None
     return normalized_rows
@@ -257,18 +261,9 @@ def _read_annotations_csv_signature(
         return None
     import csv
 
-    rows: list[dict[str, Any]] = []
     try:
         with csv_path.open("r", encoding="utf-8", newline="") as handle:
-            reader = csv.DictReader(handle)
-            for row in reader:
-                rows.append(
-                    {
-                        "description": row.get("description", ""),
-                        "onset": row.get("onset", ""),
-                        "duration": row.get("duration", ""),
-                    }
-                )
+            rows = list(csv.DictReader(handle))
     except Exception:
         return None
     return _annotations_signature(rows)
