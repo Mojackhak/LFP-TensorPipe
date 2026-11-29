@@ -473,25 +473,12 @@ def _raw_from_channels(df: pd.DataFrame, sfreq_hz: float, version: str) -> Any:
             message=f"sr must be finite and > 0, got {sfreq_hz}",
             version=version,
         )
-    gaps = [
-        (start / sfreq_hz, (end - start + 1) / sfreq_hz, (channel,))
-        for channel in df.columns
-        for start, end in _compress_int_ranges(
-            np.flatnonzero(df[channel].isna()).tolist()
-        )
-    ]
     try:
-        raw = df2mne(df.fillna(0.0) if gaps else df, sr=sfreq_hz, unit="uV")
+        return df2mne(df.fillna(0.0), sr=sfreq_hz, unit="uV")
     except InfiniteSignalValuesError as exc:
         raise ParseError(
             code="PARSE_SCHEMA_INVALID", message=str(exc), version=version
         ) from exc
-    if gaps:
-        onsets, durations, channels = zip(*gaps)
-        raw.annotations.append(
-            onsets, durations, ["BAD_gap"] * len(gaps), ch_names=channels
-        )
-    return raw
 
 
 def _parse_packet_rows(
