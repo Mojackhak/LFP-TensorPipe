@@ -29,6 +29,9 @@ dependencies:
   - autoreject
   - scikit-learn
 
+  # ---- video annotation (frame-accurate decoding) ----
+  - av
+
   # ---- optional (handy) ----
   - ipython
   - jupyterlab
