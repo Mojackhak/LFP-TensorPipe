@@ -60,6 +60,7 @@ class PeriodicAperiodicOptions:
     n_jobs: int
     outer_n_jobs: int
     value_transform_mode: TransformMode
+    notch_interp_method: str = "empirical_residual"
 
 
 @dataclass(frozen=True)

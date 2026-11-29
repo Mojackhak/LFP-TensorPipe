@@ -2,6 +2,13 @@
 
 from __future__ import annotations
 
+from lfptensorpipe.lfp.interp.registry import notch_method
+from lfptensorpipe.lfp.burst.semantics import BurstNotchBoundaryError
+from lfptensorpipe.app.tensor.frequency import (
+    validate_burst_notch_bounds,
+    load_tensor_frequency_defaults,
+)
+
 import json
 import re
 from copy import deepcopy
@@ -144,6 +151,14 @@ class MainWindowTensorConfigMixin:
                 validation_errors.append(
                     f"{self._tensor_metric_display_name(metric_key)}: {exc}"
                 )
+        burst = self._tensor_metric_params.get("burst", {})
+        if (
+            "burst" not in selected_metrics
+            and burst.get("notch_interp_method", "none") != "none"
+        ):
+            validate_burst_notch_bounds(
+                burst, *load_tensor_frequency_defaults(context)[:2]
+            )
         if validation_errors:
             raise ValueError(
                 "Tensor config contains invalid drafts:\n- "
@@ -262,6 +277,7 @@ class MainWindowTensorConfigMixin:
 
         whitelist = TENSOR_CONFIG_FIELDS_BY_METRIC.get(metric_key, ())
         working = dict(node)
+        working.setdefault("notch_interp_method", notch_method(metric_key, {}))
         warnings: list[str] = []
         unknown_fields = sorted(key for key in working if key not in whitelist)
         if unknown_fields:
@@ -325,6 +341,8 @@ class MainWindowTensorConfigMixin:
                         metric_params=normalized,
                         allow_empty_selectors=allow_empty_selectors,
                     )
+            except BurstNotchBoundaryError:
+                raise
             except Exception as exc:  # noqa: BLE001
                 fields = self._tensor_import_error_fields(str(exc), whitelist)
                 fields = [
@@ -544,6 +562,16 @@ class MainWindowTensorConfigMixin:
             normalized_metric_params["periodic_aperiodic"]
         )
         validate_trgc_notch_bounds(normalized_metric_params["trgc"])
+        burst = normalized_metric_params["burst"]
+        if (context is None or "burst" not in selected_metrics) and burst.get(
+            "notch_interp_method", "none"
+        ) != "none":
+            bounds = (
+                (0.0, float("inf"))
+                if context is None
+                else load_tensor_frequency_defaults(context)[:2]
+            )
+            validate_burst_notch_bounds(burst, *bounds)
 
         return (
             {

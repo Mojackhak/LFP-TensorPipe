@@ -11,6 +11,8 @@ import math
 from statistics import median
 from typing import NamedTuple
 
+from lfptensorpipe.lfp.interp.registry import allowed_methods
+
 from .connectivity_coordinator import _UNDIRECTED_ESTIMATOR_BY_METRIC
 from .cpu_budget import derive_global_compute_slots
 
@@ -28,7 +30,17 @@ class Profile(NamedTuple):
     details: str
 
 
-def make_profile(key, params, *, sfreq, frequencies, channels, pairs, bands):
+def make_profile(
+    key,
+    params,
+    *,
+    sfreq,
+    frequencies,
+    channels,
+    pairs,
+    bands,
+    interpolation_applied=None,
+):
     """Describe effective work without embedding subject, channel, or atlas names."""
     method = params.get("method", "hilbert" if key == "burst" else "morlet")
     mode = params.get("aperiodic_mode", "fixed") if key == "periodic_aperiodic" else ""
@@ -49,6 +61,12 @@ def make_profile(key, params, *, sfreq, frequencies, channels, pairs, bands):
         "thresholds",
     }
     details = {k: v for k, v in params.items() if k not in dimensions and v is not None}
+    if (
+        interpolation_applied is False
+        or not details.get("notches")
+        or details.get("notch_interp_method") == allowed_methods(key)[0]
+    ):
+        details.pop("notch_interp_method", None)
     if key == "burst":
         method_fields = {
             "hilbert": {"hilbert_filter_method", "hilbert_edge_tolerance_pct"},

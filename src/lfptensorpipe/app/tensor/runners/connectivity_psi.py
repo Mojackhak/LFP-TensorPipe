@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from lfptensorpipe.lfp.interp.registry import notch_method
+
 from ..task_progress import publish_metric
 
 from typing import Any
@@ -100,6 +102,7 @@ def run_psi_metric(
     max_cycles: float | None = None,
     notches: Any = None,
     notch_radii: Any = 2.0,
+    notch_interp_method: str = "none",
     n_jobs: int = 1,
     outer_n_jobs: int = 1,
     read_raw_fif_fn=None,
@@ -139,6 +142,7 @@ def run_psi_metric(
 
     resolver = PathResolver(context)
     metric_key = "psi"
+    notch_method(metric_key, {"notch_interp_method": notch_interp_method})
     metric_label = TENSOR_METRICS_BY_KEY[metric_key].display_name
     method_norm = _normalize_metric_method(method, metric_label=metric_label)
     input_path = preproc_step_raw_path(resolver, "finish")
@@ -275,6 +279,7 @@ def run_psi_metric(
         metadata.update(
             {
                 "notches": [float(item) for item in runtime_notches],
+                "notch_interp_method": notch_interp_method,
                 "notch_radii": [float(item) for item in runtime_notch_radii],
                 "notch_intervals_hz": [
                     [float(low), float(high)] for low, high in notch_intervals
@@ -335,6 +340,7 @@ def run_psi_metric(
             "selected_pairs": [[str(a), str(b)] for a, b in pairs],
             "pairs": [[str(a), str(b)] for a, b in pairs],
             "notches": [float(item) for item in runtime_notches],
+            "notch_interp_method": notch_interp_method,
             "notch_radii": [float(item) for item in runtime_notch_radii],
             "inherited_filter_notches": [float(item) for item in inheritance.notches],
             "inherited_filter_notch_widths": [
@@ -378,6 +384,7 @@ def run_psi_metric(
             "max_cycles": (float(max_cycles) if max_cycles is not None else None),
             "mask_edge_effects": bool(mask_edge_effects),
             "notches": [float(item) for item in runtime_notches],
+            "notch_interp_method": notch_interp_method,
             "notch_radii": [float(item) for item in runtime_notch_radii],
             "inherited_filter_notches": [float(item) for item in inheritance.notches],
             "inherited_filter_notch_widths": [
@@ -446,6 +453,7 @@ def run_psi_metric(
                 "max_cycles": (float(max_cycles) if max_cycles is not None else None),
                 "mask_edge_effects": bool(mask_edge_effects),
                 "notches": [float(item) for item in runtime_notches],
+                "notch_interp_method": notch_interp_method,
                 "notch_radii": [float(item) for item in runtime_notch_radii],
                 "inherited_filter_notches": [
                     float(item) for item in inheritance.notches

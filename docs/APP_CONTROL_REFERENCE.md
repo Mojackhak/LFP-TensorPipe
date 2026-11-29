@@ -1461,6 +1461,27 @@ and the execution of tensor generation.
 
 ![Build Tensor page.](assets/app-control-reference/controlref-basic-build-tensor.png)
 
+#### Notch interpolation in metric Advance
+
+| Metric | Choices and default | Reconstruction |
+| --- | --- | --- |
+| Raw Power | Linear (default), PCHIP | dB power, stored in linear units |
+| Periodic/Aperiodic | Empirical residual (default), Linear, PCHIP, AR conditional | Log-frequency/log-power before smoothing and fitting |
+| Coherence, absolute imaginary coherence, PLV, ciPLV, PLI, wPLI | Linear (default), PCHIP | Native bounded connectivity |
+| TRGC | Linear (default), PCHIP, Coherency unwrap | Positive-definite CSD before both GC backends |
+| PSI and Hilbert Burst | None | Separate notch-split bands |
+| Morlet and Multitaper Burst | None (default), Linear, PCHIP | Optional dB fill before the square root of mean linear power |
+
+PCHIP uses its adjacent clean slope donors in the frequency-specific mask.
+Raw Power and undirected metrics retain NaN at exterior gaps. For spectral
+Burst with interpolation, the notch must be interior to the band after clipping
+to the active frequency range, with measured anchors on both sides. Threshold
+compatibility is checked for the selected bands using their measured grids
+and effective methods. A method change only affects a metric when its notch
+removes a bin on the grid it actually consumes.
+Set as Default and Restore Defaults preserve the estimator and its compatible
+interpolation selection together.
+
 ### 7.1 Metrics Selection
 
 The Build Tensor status bar summarizes the checked metrics, the union of
@@ -1697,6 +1718,7 @@ and a 12–16 Hz notch retains 17, 19, 21, 23, 25, 27, and 29 Hz.
 | `MT max cycles` | Optionally caps the oscillation cycles in a Multitaper window. High frequencies then use shorter windows and wider absolute bandwidth. Leave blank for no cap; set equal to `MT min cycles` for fixed cycles. | Multitaper high-frequency temporal support and bandwidth. | Enabled only for Multitaper; blank or finite, greater than `0`, and not below `MT min cycles`. |
 | `Notches` | Adds metric-local notch exclusions on top of any preprocess filtering. Use this when a metric still needs narrowband suppression that should not be baked into preprocess globally. | Metric-local runtime filtering. | Supported tensor metrics only. |
 | `Notch radius (Hz)` | Sets the half-width on each side of a metric-local notch center. A `50 Hz` center with a `2 Hz` radius excludes `48–52 Hz`, for a complete excluded width of `4 Hz`. | Metric-local runtime filtering. | Use one positive value for every center or one value per center. |
+| `Notch interpolation` | Linear or PCHIP in dB power. Exterior gaps stay NaN. | Metric-local notch handling. | Available in Advance. |
 | `Save` | Saves the dialog values to the current session. | Current raw-power advanced settings. | Preserves invalid values as a red draft; computation and valid-only persistence remain blocked. |
 | `Set as Default` | Saves the current advanced settings as defaults. | Future raw-power defaults. | Blocks on invalid values. |
 | `Restore Defaults` | Restores saved defaults. | Current dialog values. | Always available. |
@@ -1738,7 +1760,8 @@ and a 12–16 Hz notch retains 17, 19, 21, 23, 25, 27, and 29 Hz.
 | `Fit QC threshold` | Sets the minimum quality score required to keep a decomposition result. Higher thresholds discard more uncertain fits and therefore trade coverage for reliability. | Output retention after fitting. | Periodic/aperiodic dialog only. |
 | `Notches` | Defines the center frequencies of metric-local Periodic/Aperiodic exclusion intervals. Frequencies inside each interval are omitted from spectral estimation and refilled before SpecParam fitting. | Metric-local spectral preparation. | Supported tensor metrics only. |
 | `Notch radius (Hz)` | Defines the half-width of each Periodic/Aperiodic exclusion interval. For example, center `50 Hz` and radius `2 Hz` refills grid bins from `48` through `52 Hz`, inclusive. | Metric-local spectral preparation. | Use one positive value for every center or one value per center. |
-| `Save` | Saves the dialog values to the current session. | Current periodic/aperiodic advanced settings. | Blocks if an effective notch interval touches or crosses a SpecParam fitting boundary or has no clean equal-width donor segment. |
+| `Notch interpolation` | Empirical residual, Linear, PCHIP or AR conditional on the fitting grid. | Metric-local notch handling. | Available in Advance. |
+| `Save` | Saves the dialog values to the current session. | Current periodic/aperiodic advanced settings. | Blocks if an effective notch interval touches or crosses a SpecParam fitting boundary or the selected method lacks its required support. |
 | `Set as Default` | Saves the current advanced settings as defaults. | Future periodic/aperiodic defaults. | Uses the same notch-boundary and donor-availability validation as `Save`. |
 | `Restore Defaults` | Restores saved defaults. | Current dialog values. | Always available. |
 | `Cancel` | Closes the dialog without saving. | No advanced update. | Always available. |
@@ -1749,7 +1772,7 @@ and a 12–16 Hz notch retains 17, 19, 21, 23, 25, 27, and 29 Hz.
   before any SpecParam fitting begins.
 - `Freq smooth sigma` and `Time smooth kernel size` only matter if their corresponding smoothing checkbox is enabled.
 - `Fit QC threshold` is a retention rule after fitting, not a way to improve the fit itself.
-- Periodic/Aperiodic notch intervals are reconstructed in
+- With Empirical residual, Periodic/Aperiodic notch intervals are reconstructed in
   log-frequency/log-power space. Neighboring valid bins define the local
   baseline, while clean, equal-width segments from the same spectrum supply
   the residual shape. Donor sides and orientations are balanced across time
@@ -1758,15 +1781,14 @@ and a 12–16 Hz notch retains 17, 19, 21, 23, 25, 27, and 29 Hz.
 - Effective intervals are sorted on the SpecParam frequency grid. Overlapping
   intervals, and intervals with no valid model bin between them, are merged so
   their baseline anchors cannot fall inside another notch.
-- Each merged interval requires at least one continuous donor segment whose
+- Empirical residual requires at least one continuous donor segment whose
   interior contains the same number of bins as the target interval. The donor
   and both of its measured boundary bins must remain on the model grid and
   outside every effective notch interval.
 - A notch wholly outside the SpecParam fitting range is ignored. An interval
   that intersects the fitting range must remain strictly inside both fitting
   boundaries. Advance saving, Tensor config import/export, and Build Tensor
-  validation reject intervals that touch or cross a boundary or have no clean,
-  equal-width donor segment.
+  validation reject intervals that touch or cross a boundary. Empirical residual also requires a clean equal-width donor segment.
 - The reconstructed tensor follows the configured smoothing steps before
   SpecParam decomposition.
 
@@ -1869,6 +1891,7 @@ fields retain their drafts but do not affect computation.
 | `Morlet max cycles` | Sets the optional maximum Morlet cycle count. | Morlet time/frequency trade-off. | Enabled only for Morlet. |
 | `Notches` | Defines metric-local frequency exclusions for connectivity estimation. | Active metric's frequency support. | Available for all six metrics. |
 | `Notch radius (Hz)` | Sets the half-width on each side of a metric-local notch center. | Active metric's frequency support. | Use one positive value for every center or one value per center. |
+| `Notch interpolation` | Linear or PCHIP in native connectivity values. | Metric-local notch handling. | Available in Advance. |
 | `Save` | Saves the dialog values to the current session. | Active metric's advanced settings. | Preserves invalid values as a red draft; computation and valid-only persistence remain blocked. |
 | `Set as Default` | Saves the current advanced settings as defaults for the active metric. | That metric's future defaults. | Blocks on invalid values. |
 | `Restore Defaults` | Restores saved defaults. | Current dialog values. | Always available. |
@@ -1891,6 +1914,7 @@ fields retain their drafts but do not affect computation.
 | `Round ms` | Sets the millisecond grid used to group TRGC window lengths when `Group by samples` is off. Smaller values preserve finer distinctions but can create more groups and noisier summaries. | TRGC grouping strategy. | TRGC dialog only; disabled when `Group by samples` is enabled. |
 | `Notches` | Configures metric-local notch intervals for TRGC CSD-domain reconstruction. | TRGC uniform-grid CSD reconstruction and validation. | Supported tensor metrics only; intersecting intervals must stay strictly inside `[low_freq, high_freq]`. |
 | `Notch radius (Hz)` | Sets the half-width on each side of a metric-local notch center. | TRGC uniform-grid CSD reconstruction and validation. | Use one positive value for every center or one value per center; intervals touching grid boundaries are rejected. |
+| `Notch interpolation` | Linear, PCHIP or Coherency unwrap reconstructs the CSD before GC estimation. | Metric-local notch handling. | Available in Advance. |
 | `Save` | Saves the dialog values to the current session. | Current TRGC advanced settings. | Preserves invalid values as a red draft; computation and valid-only persistence remain blocked. |
 | `Set as Default` | Saves the current advanced settings as defaults. | Future TRGC defaults. | Blocks on invalid values. |
 | `Restore Defaults` | Restores saved defaults. | Current dialog values. | Always available. |
@@ -1918,7 +1942,7 @@ fields retain their drafts but do not affect computation.
 - Intersecting notch intervals must remain strictly inside the TRGC frequency
   grid `[low_freq, high_freq]` (no boundary-touching notches or extrapolation).
   When a notch intersects a TRGC window group, clean-bin CSD matrices are
-  reconstructed across the notch via Log-Euclidean HPD interpolation onto the
+  reconstructed across the notch using the selected HPD method onto the
   uniform grid before state-space GC estimation, and the resulting continuous
   TRGC values are retained. Prefer model-based line-noise removal in Preprocess
   (`CleanLine`, `MNE spectrum_fit`, `Sinusoidal regression`, or `removePLI`)
@@ -1938,6 +1962,7 @@ fields retain their drafts but do not affect computation.
 | `Morlet max cycles` | Sets the optional maximum Morlet cycle count. | Morlet PSI time/frequency trade-off. | Enabled only for Morlet. |
 | `Notches` | Adds metric-local notch exclusions before PSI is computed. | Metric-local runtime filtering. | Supported tensor metrics only. |
 | `Notch radius (Hz)` | Sets the half-width on each side of a metric-local notch center. | Metric-local runtime filtering. | Use one positive value for every center or one value per center. |
+| `Notch interpolation` | None. PSI computes its notch-split bands. | Metric-local notch handling. | Available in Advance. |
 | `Save` | Saves the dialog values to the current session. | Current PSI advanced settings. | Preserves invalid values as a red draft; computation and valid-only persistence remain blocked. |
 | `Set as Default` | Saves the current advanced settings as defaults. | Future PSI defaults. | Blocks on invalid values. |
 | `Restore Defaults` | Restores saved defaults. | Current dialog values. | Always available. |
@@ -1965,6 +1990,7 @@ fields retain their drafts but do not affect computation.
 | `Isolate BAD/EDGE boundaries` | Prevents samples inside global or channel-specific BAD/EDGE annotations from entering the selected Burst estimator for adjacent valid support. Each valid continuous segment is processed independently and loses only its own automatic transform guard. Build Tensor preserves the saved boolean unchanged through runtime-plan dispatch. | Burst magnitude, data-derived thresholds, event topology, and retained valid duration. | Burst dialog only; checked by default and disabled while global `Mask BAD/EDGE+Margin(f)` is unchecked. Unchecking selects a whole-record transform followed by post-computation masking. |
 | `Notches` | Adds metric-local notch exclusions before burst detection is computed. | Metric-local runtime filtering. | Supported tensor metrics only. |
 | `Notch radius (Hz)` | Sets the half-width on each side of a metric-local notch center. | Metric-local runtime filtering. | Use one positive value for every center or one value per center. |
+| `Notch interpolation` | Hilbert offers None. Morlet and Multitaper offer None, Linear and PCHIP. | Metric-local notch handling. | Available in Advance. |
 | `Save` | Saves the dialog values to the current session. | Current burst advanced settings. | Preserves invalid values as a red draft; computation and valid-only persistence remain blocked. |
 | `Set as Default` | Saves the current advanced settings as defaults. | Future burst defaults. | Blocks on invalid values. |
 | `Restore Defaults` | Restores saved defaults. | Current dialog values. | Always available. |

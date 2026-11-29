@@ -27,8 +27,9 @@ from lfptensorpipe.lfp.burst.semantics import (
 )
 from lfptensorpipe.lfp.connectivity import (
     CONNECTIVITY_PADDING_MODE,
-    TRGC_NOTCH_HANDLING_SEMANTICS,
 )
+from lfptensorpipe.lfp.interp.registry import notch_method
+from lfptensorpipe.lfp.connectivity.gc_csd import TRGC_NOTCH_HANDLING
 from lfptensorpipe.lfp.psi import PSI_COHERENCY_ESTIMATION
 from lfptensorpipe.lfp.mask.annotations import ANNOTATION_SCOPE_SEMANTICS
 from lfptensorpipe.utils.transforms import (
@@ -356,6 +357,14 @@ def _metric_log_signature(
             low_freq=freq_range[0] if freq_range else float(params.get("low_freq")),
             high_freq=freq_range[1] if freq_range else float(params.get("high_freq")),
         )
+        notch_fields = {}
+        if metric_key not in ("burst", "psi") and _frequency_interpolation_applied(
+            low_freq=freq_range[0] if freq_range else float(params.get("low_freq")),
+            high_freq=freq_range[1] if freq_range else float(params.get("high_freq")),
+            step_hz=float(params.get("step_hz")),
+            notch_intervals=notch_intervals,
+        ):
+            notch_fields["notch_interp_method"] = notch_method(metric_key, params)
     except (TypeError, ValueError):
         return None
     if metric_key == "raw_power":
@@ -363,6 +372,7 @@ def _metric_log_signature(
         if channels is None:
             return None
         signature = {
+            **notch_fields,
             "low_freq": float(params.get("low_freq")),
             "high_freq": float(params.get("high_freq")),
             "step_hz": float(params.get("step_hz")),
@@ -389,6 +399,7 @@ def _metric_log_signature(
         ):
             return None
         signature = {
+            **notch_fields,
             "low_freq": float(params.get("low_freq")),
             "high_freq": float(params.get("high_freq")),
             "step_hz": float(params.get("step_hz")),
@@ -437,6 +448,7 @@ def _metric_log_signature(
             "wpli": "wpli",
         }
         signature = {
+            **notch_fields,
             "low_freq": float(params.get("low_freq")),
             "high_freq": float(params.get("high_freq")),
             "step_hz": float(params.get("step_hz")),
@@ -459,6 +471,7 @@ def _metric_log_signature(
         if pairs is None:
             return None
         signature = {
+            **notch_fields,
             "low_freq": float(params.get("low_freq")),
             "high_freq": float(params.get("high_freq")),
             "step_hz": float(params.get("step_hz")),
@@ -477,12 +490,7 @@ def _metric_log_signature(
             signature["round_ms"] = _as_float(params.get("round_ms"), 50.0)
         if signature["mask_edge_effects"]:
             signature["mask_support_semantics"] = params.get("mask_support_semantics")
-        if _frequency_interpolation_applied(
-            low_freq=float(signature["low_freq"]),
-            high_freq=float(signature["high_freq"]),
-            step_hz=float(signature["step_hz"]),
-            notch_intervals=notch_intervals,
-        ):
+        if notch_fields:
             signature["trgc_notch_handling"] = params.get("trgc_notch_handling")
         return signature
     if metric_key == "psi":
@@ -551,7 +559,7 @@ def _metric_log_signature(
             "bands_used": bands_used,
             "selected_channels": channels,
             "estimator_signature": estimator_signature,
-            "value_semantics": burst_value_semantics(),
+            "value_semantics": dict(params["value_semantics"]),
             VALUE_TRANSFORM_POLICY_KEY: burst_policy,
         }
         if estimator_signature["method"] == "hilbert":
@@ -567,6 +575,13 @@ def _metric_log_signature(
             threshold_payload = normalize_burst_threshold_payload(
                 params.get("thresholds_used")
             )
+            if threshold_payload["value_semantics"] != params["value_semantics"]:
+                return None
+            signature["notch_methods_by_band"] = {
+                band["name"]: band["notch_interp_method"]
+                for band in threshold_payload["bands"]
+                if "notch_interp_method" in band
+            }
             signature["frequency_grid_hz_by_band"] = {
                 band["name"]: recorded_burst_band_grid(
                     band, estimator_signature["freq_step_hz"]
@@ -638,7 +653,7 @@ def _psi_or_burst_bands_signature(
         return _normalize_runtime_bands_signature(
             _serialize_psi_runtime_bands(runtime_bands)
         )
-    runtime_bands, _ = _build_burst_runtime_bands(
+    runtime_bands, _, _ = _build_burst_runtime_bands(
         bands=bands,
         low_freq=metric_low,
         high_freq=metric_high,
@@ -685,6 +700,7 @@ def _current_metric_signature(
         metric_params=effective_params,
     )
     params = prepared.metric_params
+    interp_method = notch_method(metric_key, params)
     notch_payload = _notch_payload(params)
     if notch_payload is None:
         return None
@@ -698,11 +714,20 @@ def _current_metric_signature(
         low_freq=fit_range[0] if fit_range else prepared.metric_low,
         high_freq=fit_range[1] if fit_range else prepared.metric_high,
     )
+    notch_fields = {}
+    if metric_key not in ("burst", "psi") and _frequency_interpolation_applied(
+        low_freq=fit_range[0] if fit_range else prepared.metric_low,
+        high_freq=fit_range[1] if fit_range else prepared.metric_high,
+        step_hz=prepared.metric_step,
+        notch_intervals=notch_intervals,
+    ):
+        notch_fields["notch_interp_method"] = interp_method
     if metric_key == "raw_power":
         channels = _normalize_channels(prepared.metric_channels)
         if channels is None:
             return None
         signature = {
+            **notch_fields,
             "low_freq": prepared.metric_low,
             "high_freq": prepared.metric_high,
             "step_hz": prepared.metric_step,
@@ -713,12 +738,7 @@ def _current_metric_signature(
             "notch_intervals_hz": notch_intervals,
             "selected_channels": channels,
         }
-        if signature["mask_edge_effects"] and _frequency_interpolation_applied(
-            low_freq=prepared.metric_low,
-            high_freq=prepared.metric_high,
-            step_hz=prepared.metric_step,
-            notch_intervals=notch_intervals,
-        ):
+        if signature["mask_edge_effects"] and notch_fields:
             signature["mask_support_semantics"] = ESTIMATOR_MASK_SUPPORT_SEMANTICS
         return signature
     if metric_key == "periodic_aperiodic":
@@ -727,6 +747,7 @@ def _current_metric_signature(
             return None
         peak_width_limits = prepared.parsed_peak_width_limits
         signature = {
+            **notch_fields,
             "low_freq": prepared.metric_low,
             "high_freq": prepared.metric_high,
             "step_hz": prepared.metric_step,
@@ -771,6 +792,7 @@ def _current_metric_signature(
             "wpli": "wpli",
         }
         signature = {
+            **notch_fields,
             "low_freq": prepared.metric_low,
             "high_freq": prepared.metric_high,
             "step_hz": prepared.metric_step,
@@ -791,6 +813,7 @@ def _current_metric_signature(
         if pairs is None:
             return None
         signature = {
+            **notch_fields,
             "low_freq": prepared.metric_low,
             "high_freq": prepared.metric_high,
             "step_hz": prepared.metric_step,
@@ -809,13 +832,10 @@ def _current_metric_signature(
             signature["round_ms"] = float(params["round_ms"])
         if signature["mask_edge_effects"]:
             signature["mask_support_semantics"] = ESTIMATOR_MASK_SUPPORT_SEMANTICS
-        if _frequency_interpolation_applied(
-            low_freq=prepared.metric_low,
-            high_freq=prepared.metric_high,
-            step_hz=prepared.metric_step,
-            notch_intervals=notch_intervals,
-        ):
-            signature["trgc_notch_handling"] = TRGC_NOTCH_HANDLING_SEMANTICS
+        if notch_fields:
+            signature["trgc_notch_handling"] = TRGC_NOTCH_HANDLING[
+                notch_fields["notch_interp_method"]
+            ]
         return signature
     if metric_key == "psi":
         pairs = _normalize_pairs(prepared.metric_pairs, directed=True)
@@ -858,7 +878,8 @@ def _current_metric_signature(
             mt_n_cycles=params.get("mt_n_cycles", 7.0),
             mt_time_bandwidth_product=params.get("mt_time_bandwidth_product", 4.0),
         )
-        runtime_bands, spectral_grids = _build_burst_runtime_bands(
+        runtime_bands, spectral_grids, band_methods = _build_burst_runtime_bands(
+            notch_interp_method=interp_method,
             bands=bands,
             low_freq=prepared.metric_low,
             high_freq=prepared.metric_high,
@@ -896,7 +917,9 @@ def _current_metric_signature(
             "bands_used": bands_used,
             "selected_channels": channels,
             "estimator_signature": estimator_signature,
-            "value_semantics": burst_value_semantics(),
+            "value_semantics": burst_value_semantics(
+                interp_method if band_methods else "none"
+            ),
             VALUE_TRANSFORM_POLICY_KEY: transform_policy_metadata(
                 get_transform_policy(
                     TENSOR_METRICS_BY_KEY["burst"].value_transform_mode
@@ -911,6 +934,7 @@ def _current_metric_signature(
                 params.get("hilbert_edge_tolerance_pct", 10.0)
             )
         else:
+            signature["notch_methods_by_band"] = band_methods
             signature["frequency_grid_hz_by_band"] = spectral_grids
         if threshold_mode == "provided":
             _, thresholds_used = select_burst_threshold_subset(
@@ -919,6 +943,7 @@ def _current_metric_signature(
                 bands=bands_used,
                 estimator=estimator_signature,
                 frequency_grid_hz_by_band=spectral_grids,
+                notch_methods_by_band=band_methods,
             )
             signature["thresholds_used"] = thresholds_used
             return signature

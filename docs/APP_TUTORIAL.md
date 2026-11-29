@@ -1030,11 +1030,19 @@ For this walkthrough:
    boundaries stay masked during downstream analysis
 4. click `Build Tensor`
 
+Every metric's Advance dialog contains `Notch interpolation`. Raw Power and
+the six undirected connectivity metrics offer Linear (default) and PCHIP.
+Raw Power fills in dB and stores linear power. Undirected connectivity fills
+in its native domain. PCHIP uses the two flank anchors and up to one adjacent
+clean slope donor on each side. A masked donor invalidates that output cell.
+Exterior notch bins stay NaN. PSI and Hilbert Burst offer None. For spectral
+Burst, Linear or PCHIP fills power in dB before conversion to linear power and
+band averaging. None averages the retained bins.
+
 For Raw Power and Connectivity metrics, the mask covers the complete raw-data
 support consumed by each retained estimate. This includes the Connectivity
 analysis span plus required spectral support. If a notch-cut frequency is
-reconstructed from neighboring frequencies, it also includes both donors'
-supports. Therefore, a finite value never depends on a matching BAD/EDGE sample
+reconstructed from neighboring frequencies, it also includes the maximum support of its measured donors. Therefore, a finite value never depends on a matching BAD/EDGE sample
 when masking is enabled. Extra crop margin that is discarded before estimation
 does not unnecessarily enlarge the mask.
 
@@ -1062,8 +1070,8 @@ quantities before the common threshold and event-duration rules are applied.
 | Method | Band magnitude used by Burst | Main strengths | Main trade-offs | Prefer when |
 |---|---|---|---|---|
 | `hilbert` | Absolute Hilbert envelope after the surviving notch-split subband signals are filtered with the selected zero-phase IIR or FIR and summed | Native-sample envelope; direct and conventional for a hypothesis-driven narrow band; IIR preserves the established fourth-order Butterworth result, while FIR provides a fixed linear-phase alternative | Sensitive to filter and band definitions; both filter families require the final-envelope numerical guard; FIR length can become large for narrow bands or notch gaps; simultaneous frequency components can produce constructive/destructive beating | The primary outcome is conventional band-level burst rate, duration, or occupancy around a known oscillatory band |
-| `morlet` | Square root of mean Morlet power across retained frequency bins | Frequency-local estimation before pooling; follows frequency drift within the named band; avoids cross-frequency phase cancellation; usually better temporal localization than the configured Multitaper window | Cycle count and frequency step affect the result; low frequencies use longer wavelets and greater temporal smoothing; slower than Hilbert; the final Burst tensor pools the frequency axis and therefore does not retain a burst's center-frequency trajectory | Bursts may drift in frequency or contain non-coherent components, while onset and offset timing remain important |
-| `multitaper` | Square root of mean DPSS Multitaper power across retained frequency bins | Multiple orthogonal tapers reduce estimator variance and control spectral leakage; useful for noisy data and stable frequency-specific power | The cycle-defined window and taper averaging smooth event boundaries and can merge nearby short bursts; highest compute cost; time-bandwidth and cycle settings jointly control smoothing | Noise or leakage is the main concern and expected bursts are long enough relative to the analysis window |
+| `morlet` | Square root of mean Morlet power across retained bins with None or the full band grid with interpolation | Frequency-local estimation before pooling; follows frequency drift within the named band; avoids cross-frequency phase cancellation; usually better temporal localization than the configured Multitaper window | Cycle count and frequency step affect the result; low frequencies use longer wavelets and greater temporal smoothing; slower than Hilbert; the final Burst tensor pools the frequency axis and therefore does not retain a burst's center-frequency trajectory | Bursts may drift in frequency or contain non-coherent components, while onset and offset timing remain important |
+| `multitaper` | Square root of mean DPSS Multitaper power across retained bins with None or the full band grid with interpolation | Multiple orthogonal tapers reduce estimator variance and control spectral leakage; useful for noisy data and stable frequency-specific power | The cycle-defined window and taper averaging smooth event boundaries and can merge nearby short bursts; highest compute cost; time-bandwidth and cycle settings jointly control smoothing | Noise or leakage is the main concern and expected bursts are long enough relative to the analysis window |
 
 All three methods return a native-rate band timeline. `NaN` means invalid
 support, `0` means valid non-Burst support, and every accepted positive value is
@@ -1118,7 +1126,7 @@ Neuron 2016](https://pmc.ncbi.nlm.nih.gov/articles/PMC5220584/).
 
 ### 6.2 Reconstructing Periodic/Aperiodic Notch Intervals
 
-Periodic/Aperiodic notch intervals are reconstructed in
+With the default Empirical residual method, Periodic/Aperiodic notch intervals are reconstructed in
 log-frequency/log-power space before SpecParam decomposition. The neighboring
 valid bins define the local baseline, while a clean, equal-width segment from
 the same spectrum supplies the residual shape.
@@ -1128,7 +1136,7 @@ Intervals that overlap, or that leave no valid model bin between them, are
 merged before reconstruction. This guarantees that both baseline anchors lie
 outside every effective notch interval.
 
-For each merged interval, at least one side must provide a continuous donor
+For Empirical residual, at least one side of each merged interval must provide a continuous donor
 segment whose interior contains the same number of bins as the interval. The
 entire donor segment, including its two measured boundary bins, must stay on
 the model grid and outside every effective notch interval.
@@ -1144,10 +1152,9 @@ editable when its configuration is exported.
 
 A notch interval wholly outside the SpecParam fitting range is ignored. Any
 interval that intersects the fitting range must remain strictly inside both
-boundaries and must have at least one valid donor side. Periodic/Aperiodic
+boundaries. Linear and PCHIP use measured flanks in log-frequency/log-power coordinates. AR conditional uses equal clean flanks with at least four bins per side. Periodic/Aperiodic
 Advance saving, Tensor config import/export, and Build Tensor validation reject
-an interval that touches or crosses either fitting boundary or has no clean,
-equal-width donor segment.
+an interval that touches or crosses either fitting boundary. Empirical residual also requires a clean equal-width donor.
 
 Periodic/Aperiodic tracks notch intervals across the entire fitting range,
 including frequencies outside the output grid. Its fit reports, periodic and
@@ -1434,9 +1441,7 @@ notch holes is reconstructed by filtering and summing the surviving real
 subband signals before one Hilbert envelope is computed. This preserves the
 declared coherent whole-band envelope, including cross-segment beating; the
 application does not combine segment envelopes with RSS. Morlet and Multitaper
-instead remove frequency-grid points inside the closed notch intervals without
-interpolation, compute power at the retained frequencies, and take the square
-root of their mean power.
+compute power on retained frequencies. None averages those bins. Linear and PCHIP fill interior notch bins in dB before the square root of mean linear power on the full band grid.
 
 For metrics using `fisherz`, `fisherz_sqrt`, `logit`, or `asinh`, frequency
 interpolation, time-axis alignment, and feature reduction are performed in the
@@ -1519,8 +1524,7 @@ When one or more notch intervals intersect the TRGC frequency grid:
 - For each window group intersecting a notch, complex time-frequency
   coefficients and $2 \times 2$ Hermitian cross-spectral density (CSD) matrices
   are computed only on clean bins, missing notch bins are reconstructed in the
-  CSD domain via Log-Euclidean Hermitian Positive-Definite (HPD) matrix
-  interpolation (Arsigny et al., 2006), and Barnett–Seth (2015) state-space GC
+  CSD domain via Log-Euclidean linear (default), Log-Euclidean PCHIP, or Fisher-z coherency magnitude and locally unwrapped phase, and Barnett–Seth (2015) state-space GC
   is evaluated on the resulting uniform grid for both forward and time-reversed
   epochs.
 - The persisted TRGC tensor retains the continuous TRGC values computed on the

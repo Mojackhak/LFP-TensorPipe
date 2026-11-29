@@ -11,7 +11,9 @@ from lfptensorpipe.lfp.burst.semantics import (
     normalize_hilbert_filter_method,
 )
 
+from lfptensorpipe.lfp.interp.registry import notch_method
 from .frequency import (
+    validate_burst_notch_bounds,
     build_tensor_metric_notch_payload,
     validate_periodic_aperiodic_notch_bounds,
     validate_trgc_notch_bounds,
@@ -558,6 +560,9 @@ def _normalize_metric_compute_params(
         else:
             normalized.pop("baseline_keep", None)
 
+    normalized["notch_interp_method"] = notch_method(
+        metric_key, metric_params | {"method": normalized.get("method")}
+    )
     return normalized
 
 
@@ -867,6 +872,8 @@ def prepare_metric_plan_inputs(
             metric_step=metric_step,
             metric_params=normalized_params,
         )
+    if metric_key == "burst":
+        validate_burst_notch_bounds(normalized_params, metric_low, metric_high)
     if metric_key == "trgc":
         validate_trgc_notch_bounds(normalized_params)
 

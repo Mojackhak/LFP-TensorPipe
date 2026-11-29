@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from lfptensorpipe.lfp.connectivity.gc_csd import TRGC_NOTCH_HANDLING
+from lfptensorpipe.lfp.interp.registry import notch_method
+
 from ..task_progress import publish_metric
 
 from copy import deepcopy
@@ -22,7 +25,6 @@ from lfptensorpipe.app.runlog_store import indicator_from_log
 from lfptensorpipe.io.pkl_io import load_pkl, save_pkl
 from lfptensorpipe.lfp.connectivity import (
     CONNECTIVITY_PADDING_MODE,
-    TRGC_NOTCH_HANDLING_SEMANTICS,
 )
 
 from lfptensorpipe.app.shared.atomic_outputs import (
@@ -287,6 +289,7 @@ def _prepare_trgc_backend_inputs(
     round_ms: float,
     notches: Any = None,
     notch_radii: Any = 2.0,
+    notch_interp_method: str = "linear",
     read_raw_fif_fn=None,
     normalize_selected_pairs_fn=None,
     compute_notch_intervals_fn=None,
@@ -295,6 +298,7 @@ def _prepare_trgc_backend_inputs(
     metric_label = TENSOR_METRICS_BY_KEY["trgc"].display_name
     input_path = preproc_step_raw_path(resolver, "finish", create=False)
     inheritance = load_tensor_filter_inheritance(context)
+    notch_method("trgc", {"notch_interp_method": notch_interp_method})
     runtime_notch_payload = build_tensor_metric_notch_payload(
         notches,
         notch_radii,
@@ -409,6 +413,7 @@ def _prepare_trgc_backend_inputs(
         "inheritance": inheritance,
         "runtime_notches": runtime_notches,
         "runtime_notch_radii": runtime_notch_radii,
+        "notch_interp_method": notch_interp_method,
         "method_norm": str(method_norm),
         "spectral_mode_use": str(spectral_mode_use),
         "mask_edge_effects": bool(mask_edge_effects),
@@ -465,6 +470,7 @@ def _compute_trgc_backend_tensor(
     )
     if prepared["interpolation_applied"]:
         grid_call_kwargs["notch_intervals"] = prepared["notch_intervals"]
+        grid_call_kwargs["notch_interp_method"] = prepared["notch_interp_method"]
 
     with warnings.catch_warnings():
         warnings.filterwarnings(
@@ -500,11 +506,14 @@ def _compute_trgc_backend_tensor(
         else []
     )
     if prepared["interpolation_applied"]:
-        backend_params["trgc_notch_handling"] = TRGC_NOTCH_HANDLING_SEMANTICS
+        backend_params["trgc_notch_handling"] = TRGC_NOTCH_HANDLING[
+            prepared["notch_interp_method"]
+        ]
     backend_metadata["params"] = backend_params
     backend_metadata.update(
         {
             "notches": [float(item) for item in prepared["runtime_notches"]],
+            "notch_interp_method": prepared["notch_interp_method"],
             "notch_radii": [float(item) for item in prepared["runtime_notch_radii"]],
             "notch_intervals_hz": [
                 [float(low), float(high)] for low, high in prepared["notch_intervals"]
@@ -574,6 +583,7 @@ def _build_trgc_backend_state(
         "freqs_compute": [float(item) for item in prepared["freqs_compute"].tolist()],
         "freqs_full": [float(item) for item in prepared["freqs_full"].tolist()],
         "notches": [float(item) for item in runtime_notches],
+        "notch_interp_method": prepared["notch_interp_method"],
         "notch_radii": [float(item) for item in runtime_notch_radii],
         "inherited_filter_notches": [float(item) for item in inheritance.notches],
         "inherited_filter_notch_widths": [
@@ -584,7 +594,11 @@ def _build_trgc_backend_state(
         ],
         "interpolation_applied": bool(prepared["interpolation_applied"]),
         **(
-            {"trgc_notch_handling": TRGC_NOTCH_HANDLING_SEMANTICS}
+            {
+                "trgc_notch_handling": TRGC_NOTCH_HANDLING[
+                    prepared["notch_interp_method"]
+                ]
+            }
             if prepared["interpolation_applied"]
             else {}
         ),
@@ -677,6 +691,7 @@ def run_trgc_backend_metric(
     round_ms: float = 50.0,
     notches: Any = None,
     notch_radii: Any = 2.0,
+    notch_interp_method: str = "linear",
     n_jobs: int = 1,
     outer_n_jobs: int = 1,
     read_raw_fif_fn=None,
@@ -726,6 +741,7 @@ def run_trgc_backend_metric(
             round_ms=round_ms,
             notches=notches,
             notch_radii=notch_radii,
+            notch_interp_method=notch_interp_method,
             read_raw_fif_fn=read_raw_fif_fn,
             normalize_selected_pairs_fn=normalize_selected_pairs_fn,
             compute_notch_intervals_fn=compute_notch_intervals_fn,
@@ -920,6 +936,13 @@ def run_trgc_finalize_metric(
             )
         if gc_state.get("freqs_full") != gc_tr_state.get("freqs_full"):
             raise ValueError("TRGC frequency metadata mismatch between gc and gc_tr.")
+        notch_interp_method = notch_method("trgc", gc_state)
+        if gc_state.get(
+            "interpolation_applied"
+        ) and notch_interp_method != gc_tr_state.get("notch_interp_method", "linear"):
+            raise ValueError(
+                "TRGC notch interpolation methods differ between the two backends."
+            )
         if gc_state.get("trgc_notch_handling") != gc_tr_state.get(
             "trgc_notch_handling"
         ):
@@ -928,7 +951,8 @@ def run_trgc_finalize_metric(
                 "re-run both backends before finalizing."
             )
         if bool(gc_state.get("interpolation_applied", False)) and (
-            gc_state.get("trgc_notch_handling") != TRGC_NOTCH_HANDLING_SEMANTICS
+            gc_state.get("trgc_notch_handling")
+            != TRGC_NOTCH_HANDLING[notch_interp_method]
         ):
             raise ValueError(
                 "TRGC backend artifacts predate CSD-domain notch reconstruction; "
@@ -1023,11 +1047,14 @@ def run_trgc_finalize_metric(
         metadata_params.pop("mask_support_radii_s", None)
         metadata_params["mask_support_semantics"] = ESTIMATOR_MASK_SUPPORT_SEMANTICS
         if bool(gc_state.get("interpolation_applied", False)):
-            metadata_params["trgc_notch_handling"] = TRGC_NOTCH_HANDLING_SEMANTICS
+            metadata_params["trgc_notch_handling"] = TRGC_NOTCH_HANDLING[
+                notch_interp_method
+            ]
         metadata["params"] = metadata_params
         metadata.update(
             {
                 "notches": list(gc_state.get("notches", [])),
+                "notch_interp_method": notch_interp_method,
                 "notch_radii": list(gc_state.get("notch_radii", [])),
                 "notch_intervals_hz": list(gc_state.get("notch_intervals_hz", [])),
                 "inherited_filter_notches": list(
@@ -1069,6 +1096,7 @@ def run_trgc_finalize_metric(
             "freqs_compute": list(gc_state.get("freqs_compute", [])),
             "freqs_full": list(gc_state.get("freqs_full", [])),
             "notches": list(gc_state.get("notches", [])),
+            "notch_interp_method": notch_interp_method,
             "notch_radii": list(gc_state.get("notch_radii", [])),
             "inherited_filter_notches": list(
                 gc_state.get("inherited_filter_notches", [])
@@ -1079,7 +1107,7 @@ def run_trgc_finalize_metric(
             "notch_intervals_hz": list(gc_state.get("notch_intervals_hz", [])),
             "interpolation_applied": bool(gc_state.get("interpolation_applied", False)),
             **(
-                {"trgc_notch_handling": TRGC_NOTCH_HANDLING_SEMANTICS}
+                {"trgc_notch_handling": TRGC_NOTCH_HANDLING[notch_interp_method]}
                 if bool(gc_state.get("interpolation_applied", False))
                 else {}
             ),
@@ -1130,6 +1158,7 @@ def run_trgc_finalize_metric(
             "round_ms": float(gc_state.get("round_ms", 50.0)),
             "mask_edge_effects": bool(mask_edge_effects),
             "notches": list(gc_state.get("notches", [])),
+            "notch_interp_method": notch_interp_method,
             "notch_radii": list(gc_state.get("notch_radii", [])),
             "inherited_filter_notches": list(
                 gc_state.get("inherited_filter_notches", [])
@@ -1139,7 +1168,7 @@ def run_trgc_finalize_metric(
             ),
             "interpolation_applied": bool(gc_state.get("interpolation_applied", False)),
             **(
-                {"trgc_notch_handling": TRGC_NOTCH_HANDLING_SEMANTICS}
+                {"trgc_notch_handling": TRGC_NOTCH_HANDLING[notch_interp_method]}
                 if bool(gc_state.get("interpolation_applied", False))
                 else {}
             ),
@@ -1216,6 +1245,7 @@ def run_trgc_finalize_metric(
                 "round_ms": float(gc_state.get("round_ms", 50.0)),
                 "execution_model": "trgc_backend_finalize",
                 "notches": list(gc_state.get("notches", [])),
+                "notch_interp_method": gc_state.get("notch_interp_method", "linear"),
                 "notch_radii": list(gc_state.get("notch_radii", [])),
                 "inherited_filter_notches": list(
                     gc_state.get("inherited_filter_notches", [])
@@ -1262,6 +1292,7 @@ def run_trgc_metric(
     round_ms: float = 50.0,
     notches: Any = None,
     notch_radii: Any = 2.0,
+    notch_interp_method: str = "linear",
     n_jobs: int = 1,
     outer_n_jobs: int = 1,
     read_raw_fif_fn=None,
@@ -1293,6 +1324,7 @@ def run_trgc_metric(
         round_ms=round_ms,
         notches=notches,
         notch_radii=notch_radii,
+        notch_interp_method=notch_interp_method,
         n_jobs=n_jobs,
         outer_n_jobs=1,
         read_raw_fif_fn=read_raw_fif_fn,
@@ -1336,6 +1368,7 @@ def run_trgc_metric(
         round_ms=round_ms,
         notches=notches,
         notch_radii=notch_radii,
+        notch_interp_method=notch_interp_method,
         n_jobs=n_jobs,
         outer_n_jobs=1,
         read_raw_fif_fn=read_raw_fif_fn,

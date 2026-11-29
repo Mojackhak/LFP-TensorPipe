@@ -450,10 +450,11 @@ def _prepare_trgc(
         "annotation_skip_radius_s": prepared["annotation_skip_radius_s"],
         **(
             {
+                "notch_interp_method": prepared["notch_interp_method"],
                 "notch_intervals": [
                     (float(low), float(high))
                     for low, high in prepared["notch_intervals"]
-                ]
+                ],
             }
             if prepared["interpolation_applied"]
             else {}

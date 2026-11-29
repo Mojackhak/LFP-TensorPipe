@@ -130,7 +130,13 @@ def _specparam_size(context, plan, n_times, decim, sfreq):
             fits -= int(mask.sum())
         # The benchmark parameter axis contains the aperiodic fields and fit statistics.
         num_params = 4 if opt.aperiodic_mode == "fixed" else 5
-        return fits, len(prepared.freqs_final), len(prepared.freqs_compute), num_params
+        return (
+            fits,
+            len(prepared.freqs_final),
+            len(prepared.freqs_compute),
+            num_params,
+            prepared.interpolation_applied,
+        )
     finally:
         prepared.raw.close()
 
@@ -213,6 +219,7 @@ def build_task_summary(context: RecordContext, params, mask_edge_effects, cpu_pe
             compute_bins = 1
             parameter_bins = 0
             window_groups = 1
+            interpolation_applied = False
             sharing: Any = key
             if key in TENSOR_UNDIRECTED_SELECTOR_KEYS:
                 sharing = shared_compute_signature(plan)
@@ -229,6 +236,7 @@ def build_task_summary(context: RecordContext, params, mask_edge_effects, cpu_pe
                         prepared.metric_step,
                     )
                 )
+                interpolation_applied = compute_bins < output_bins
                 counts = [
                     len(g["valid_time_indices"]) for g in state["group_descriptors"]
                 ]
@@ -250,6 +258,7 @@ def build_task_summary(context: RecordContext, params, mask_edge_effects, cpu_pe
                 )
                 compute_bins = len(state["prepared"]["freqs_compute"])
                 output_bins = len(state["prepared"]["freqs_full"])
+                interpolation_applied = state["prepared"]["interpolation_applied"]
                 counts = [
                     len(g["valid_time_indices"]) for g in state["group_descriptors"]
                 ]
@@ -274,14 +283,19 @@ def build_task_summary(context: RecordContext, params, mask_edge_effects, cpu_pe
                 )
                 work = sum(counts)
             elif key == "periodic_aperiodic":
-                work, output_bins, compute_bins, parameter_bins = _specparam_size(
-                    context, plan, output_times, decim, sfreq
-                )
+                (
+                    work,
+                    output_bins,
+                    compute_bins,
+                    parameter_bins,
+                    interpolation_applied,
+                ) = _specparam_size(context, plan, output_times, decim, sfreq)
                 row.planned_work = f"{work:,} spectra"
             elif key == "burst":
                 runner_args = plan.runner_kwargs
                 spectral = runner_args["method"] != "hilbert"
-                segments, grids = _build_runtime_bands(
+                segments, grids, methods_by_band = _build_runtime_bands(
+                    notch_interp_method=runner_args.get("notch_interp_method", "none"),
                     bands=prepared.metric_bands,
                     low_freq=runner_args["low_freq"],
                     high_freq=runner_args["high_freq"],
@@ -298,6 +312,7 @@ def build_task_summary(context: RecordContext, params, mask_edge_effects, cpu_pe
                         else None
                     ),
                 )
+                interpolation_applied = bool(methods_by_band)
                 bands = [b for b in prepared.metric_bands if b["name"] in segments]
                 if not bands:
                     raise ValueError("No valid Burst bands.")
@@ -332,6 +347,7 @@ def build_task_summary(context: RecordContext, params, mask_edge_effects, cpu_pe
                     grid, _notch_intervals(runner_args)
                 )
                 compute_bins = len(remaining)
+                interpolation_applied = bool(np.any(removed))
                 if np.any(removed) and compute_bins < 2:
                     raise ValueError(
                         "Notch exclusion removed too many bins; reduce notch radii or widen the frequency range."
@@ -350,6 +366,7 @@ def build_task_summary(context: RecordContext, params, mask_edge_effects, cpu_pe
                 metric_params,
                 sfreq=sfreq,
                 frequencies=compute_bins,
+                interpolation_applied=interpolation_applied,
                 channels=row.channels,
                 pairs=row.pairs,
                 bands=bands,

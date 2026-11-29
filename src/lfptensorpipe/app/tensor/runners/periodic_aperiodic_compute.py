@@ -19,6 +19,18 @@ from lfptensorpipe.utils.transforms import (
 
 from .. import service as svc
 from .. import task_progress
+from lfptensorpipe.lfp.interp.freq import (
+    _interpolation_metadata,
+    fill_fixed_frequency_gaps,
+    interior_gaps,
+    spectral_ar_context,
+)
+from lfptensorpipe.lfp.interp.methods import (
+    InvalidARSupport,
+    interp_ar_conditional_1d,
+    interp_empirical_residual_1d,
+    interpolation_seed,
+)
 from .periodic_aperiodic_models import (
     MASK_SUPPORT_SEMANTICS,
     NOTCH_INTERPOLATION_METHOD,
@@ -197,23 +209,6 @@ def _impute_notch_intervals_local_residual(
     log_frequency = np.log10(frequency_axis)
     rng = np.random.default_rng(int(seed))
 
-    def _endpoint_chord(
-        left_index: int,
-        right_index: int,
-        target_indices: np.ndarray,
-    ) -> np.ndarray:
-        weights = (log_frequency[target_indices] - log_frequency[left_index]) / (
-            log_frequency[right_index] - log_frequency[left_index]
-        )
-        return (
-            source_log_power[:, left_index, None]
-            + (
-                source_log_power[:, right_index, None]
-                - source_log_power[:, left_index, None]
-            )
-            * weights[None, :]
-        )
-
     for low, high in intervals:
         interval_mask = (frequency_axis >= float(low)) & (frequency_axis <= float(high))
         interval_indices = np.flatnonzero(interval_mask)
@@ -233,48 +228,85 @@ def _impute_notch_intervals_local_residual(
             intervals,
             (low, high),
         )
-        donor_residuals: list[np.ndarray] = []
-        for donor_left, donor_right in donor_bounds:
-            donor_indices = np.arange(donor_left + 1, donor_right, dtype=int)
-            donor_residuals.append(
-                source_log_power[:, donor_indices]
-                - _endpoint_chord(donor_left, donor_right, donor_indices)
-            )
-
-        if not donor_residuals:
+        if not donor_bounds:
             raise ValueError(
                 "Notch imputation requires a nearest equal-width non-notch donor "
                 "segment on at least one side of the interval."
             )
-
-        residual_stack = np.stack(donor_residuals, axis=1)
-        time_count = int(original_shape[-2])
-        series_count = int(rows.shape[0] // time_count)
-        combination_count = 2 * len(donor_residuals)
-        assignments = np.empty(rows.shape[0], dtype=int)
-        for series_index in range(series_count):
-            series_assignments = np.arange(time_count) % combination_count
-            rng.shuffle(series_assignments)
-            start = series_index * time_count
-            assignments[start : start + time_count] = series_assignments
-        donor_choice = assignments // 2
-        selected_residual = residual_stack[
-            np.arange(rows.shape[0]), donor_choice
-        ].copy()
-        reflect_rows = assignments % 2 == 1
-        selected_residual[reflect_rows] = selected_residual[reflect_rows, ::-1]
-
-        target_chord = _endpoint_chord(
-            target_left,
-            target_right,
-            interval_indices,
+        gap = interp_empirical_residual_1d(
+            log_frequency,
+            source_log_power,
+            first_index,
+            last_index + 1,
+            donor_bounds,
+            rng,
+            group_size=original_shape[-2],
         )
-        filled[:, interval_indices] = np.power(
-            10.0,
-            target_chord + selected_residual,
-        )
+        filled[:, interval_indices] = np.power(10.0, gap)
     restored = filled.reshape(original_shape)
     return np.moveaxis(restored, -1, -2)
+
+
+def _fill_model_grid(power, metadata, prepared, options):
+    """Fill only excised model bins on log-frequency/log-power coordinates."""
+    method = options.notch_interp_method
+    freqs = prepared.freqs_model
+    keep = np.isin(freqs, prepared.freqs_compute)
+    coords = np.log10(freqs)
+    log_values = np.full_like(power, np.nan)
+    np.log10(power, out=log_values, where=(power > 0) & np.isfinite(power))
+    if method in ("linear", "pchip"):
+        model_log = fill_fixed_frequency_gaps(
+            log_values, coords, keep, axis=-2, method=method
+        )
+    else:
+        model_log = np.full((*power.shape[:2], len(freqs), power.shape[-1]), np.nan)
+        model_log[:, :, keep, :] = log_values
+        channels = metadata["axes"]["channel"]
+        for start, stop, _ in interior_gaps(keep):
+            context = spectral_ar_context(keep, start, stop)
+            for epoch, channel, time in np.ndindex(
+                power.shape[0], power.shape[1], power.shape[-1]
+            ):
+                row = model_log[epoch, channel, :, time]
+                if not np.isfinite(row[keep]).all():
+                    continue
+                seed = interpolation_seed(
+                    options.context.subject,
+                    options.context.record,
+                    "periodic_aperiodic",
+                    method,
+                    epoch,
+                    channels[channel],
+                    time,
+                    start,
+                    stop,
+                )
+                try:
+                    row[start:stop] = interp_ar_conditional_1d(
+                        coords,
+                        row,
+                        start,
+                        stop,
+                        context,
+                        2,
+                        np.random.default_rng(seed),
+                    )
+                except InvalidARSupport:
+                    continue  # The decomposition applies the unsupported-spectrum policy.
+    model = np.power(10.0, model_log)
+    model[:, :, keep, :] = power
+    meta = _interpolation_metadata(
+        metadata, prepared.freqs_compute, freqs, -2, method, "log10"
+    )
+    meta["notch_interpolation"] = {
+        "method": method,
+        "domain": "log_frequency_log_power",
+        "intervals_hz": [list(pair) for pair in prepared.notch_intervals],
+    }
+    if method == "ar_conditional":
+        meta["notch_interpolation"]["assignment"] = "per_epoch_channel_time_gap"
+    return model, meta
 
 
 def _run_tfr_grid(
@@ -317,7 +349,14 @@ def _run_tfr_grid(
     power_tensor = _normalize_power_tensor(power)
     transform_policy = get_transform_policy(options.value_transform_mode)
 
-    if prepared.interpolation_applied:
+    if (
+        prepared.interpolation_applied
+        and options.notch_interp_method != "empirical_residual"
+    ):
+        power_tensor, metadata = _fill_model_grid(
+            power_tensor, metadata, prepared, options
+        )
+    elif prepared.interpolation_applied:
         interpolation_seed = derive_notch_interpolation_seed(options.context)
         positive_floor = _minimum_positive_finite_value(power_tensor)
         power_tensor, metadata = interpolate_freq_tensor(

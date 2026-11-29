@@ -216,29 +216,19 @@ def _clean_equal_width_notch_donor_bounds(
             frequency_axis <= float(interval_high)
         )
 
-    first_index = int(target_indices[0])
-    last_index = int(target_indices[-1])
-    target_left = first_index - 1
-    target_right = last_index + 1
-    interval_size = int(target_indices.size)
-    donor_stride = interval_size + 1
-    candidates = (
-        (target_left - donor_stride, target_left),
-        (target_right, target_right + donor_stride),
+    from lfptensorpipe.lfp.interp.freq import equal_width_donors
+
+    return equal_width_donors(
+        ~all_notch_mask, int(target_indices[0]), int(target_indices[-1]) + 1
     )
-    donors: list[tuple[int, int]] = []
-    for donor_left, donor_right in candidates:
-        if donor_left < 0 or donor_right >= frequency_axis.size:
-            continue
-        donor_segment = np.arange(donor_left, donor_right + 1, dtype=int)
-        if np.any(all_notch_mask[donor_segment]):
-            continue
-        donors.append((donor_left, donor_right))
-    return tuple(donors)
 
 
 def validate_periodic_aperiodic_notch_bounds(params: dict[str, Any]) -> None:
     """Require reconstructable SpecParam notch intervals on the model grid."""
+    from lfptensorpipe.lfp.interp.registry import notch_method
+    from lfptensorpipe.lfp.interp.freq import spectral_ar_context
+
+    method = notch_method("periodic_aperiodic", params)
     notches, notch_radii = normalize_tensor_metric_notch_params(
         params.get("notches"),
         params.get("notch_radii"),
@@ -284,6 +274,8 @@ def validate_periodic_aperiodic_notch_bounds(params: dict[str, Any]) -> None:
         notch_radii=notch_radii,
     )
     intervals = _canonicalize_notch_intervals_on_grid(model_grid, intervals)
+    if method == "ar_conditional":
+        _, missing = _cut_frequency_grid_by_intervals(model_grid, intervals)
     for interval_low, interval_high in intervals:
         interval_indices = np.flatnonzero(
             (model_grid >= interval_low) & (model_grid <= interval_high)
@@ -299,10 +291,23 @@ def validate_periodic_aperiodic_notch_bounds(params: dict[str, Any]) -> None:
                 f"[{model_grid[0]:g}, {model_grid[-1]:g}] Hz. "
                 "Each intersecting interval must stay strictly inside the fitting range."
             )
-        if not _clean_equal_width_notch_donor_bounds(
-            model_grid,
-            intervals,
-            (interval_low, interval_high),
+        if (
+            method == "ar_conditional"
+            and spectral_ar_context(
+                ~missing, int(interval_indices[0]), int(interval_indices[-1]) + 1
+            )
+            < 4
+        ):
+            raise ValueError(
+                "Periodic/Aperiodic AR conditional requires four clean bins on each side."
+            )
+        if (
+            method == "empirical_residual"
+            and not _clean_equal_width_notch_donor_bounds(
+                model_grid,
+                intervals,
+                (interval_low, interval_high),
+            )
         ):
             raise ValueError(
                 "Periodic/Aperiodic notch interval "
@@ -311,6 +316,28 @@ def validate_periodic_aperiodic_notch_bounds(params: dict[str, Any]) -> None:
                 "model grid. Reduce the notch radius, move the notch, or widen "
                 "the fitting range."
             )
+
+
+def validate_burst_notch_bounds(params, low_freq, high_freq):
+    """Check a requested spectral fill on clipped bands before losing their edges."""
+    method = params.get("notch_interp_method", "none")
+    if method == "none" or not params.get("notches"):
+        return
+    from lfptensorpipe.utils.freqs import decimal_notch_intervals
+    from .runners.burst import _build_runtime_bands
+
+    centers, radii = normalize_tensor_metric_notch_params(
+        params.get("notches"), params.get("notch_radii")
+    )
+    intervals = decimal_notch_intervals(centers, radii)
+    _build_runtime_bands(
+        bands=params["bands"],
+        low_freq=low_freq,
+        high_freq=high_freq,
+        spectral_step=float(params.get("freq_step_hz", 1.0)),
+        notch_intervals=intervals,
+        notch_interp_method=method,
+    )
 
 
 def validate_trgc_notch_bounds_on_grid(
@@ -586,11 +613,13 @@ def _interpolated_support_radii_seconds(
     freqs_compute: np.ndarray,
     radii_compute_s: np.ndarray,
     freqs_full: np.ndarray,
+    method: str = "linear",
 ) -> np.ndarray:
     return _interpolated_support_radii_seconds_runtime(
         np.asarray(freqs_compute, dtype=float),
         np.asarray(radii_compute_s, dtype=float),
         np.asarray(freqs_full, dtype=float),
+        method,
     )
 
 

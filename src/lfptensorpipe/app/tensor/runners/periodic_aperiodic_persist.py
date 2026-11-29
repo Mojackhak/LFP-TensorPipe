@@ -9,12 +9,10 @@ import numpy as np
 
 from .. import service as svc
 from .periodic_aperiodic_models import (
-    NOTCH_INTERPOLATION_METHOD,
     PeriodicAperiodicOptions,
     PeriodicAperiodicOutputs,
     PeriodicAperiodicPaths,
     PeriodicAperiodicPreparedInput,
-    derive_notch_interpolation_seed,
 )
 from .periodic_aperiodic_prepare import METRIC_KEY
 
@@ -102,6 +100,7 @@ def write_periodic_aperiodic_failure(
             "fit_qc_threshold": float(options.fit_qc_threshold),
             "mask_edge_effects": bool(options.mask_edge_effects),
             "notches": list(notches),
+            "notch_interp_method": options.notch_interp_method,
             "notch_radii": list(notch_radii),
             "inherited_filter_notches": list(inherited_filter_notches),
             "inherited_filter_notch_widths": list(inherited_filter_notch_widths),
@@ -128,9 +127,18 @@ def write_periodic_aperiodic_success(
     outputs: PeriodicAperiodicOutputs,
     publication,
 ) -> tuple[bool, str]:
-    interpolation_seed = derive_notch_interpolation_seed(options.context)
+    detail = outputs.metadata.get("notch_interpolation", {})
+    method_used = detail.get("method", "none")
+    interpolation_seed = detail.get("seed")
+    assignment = detail.get("assignment")
+    imputation_label = (
+        "reproducible local residual notch imputation"
+        if options.notch_interp_method == "empirical_residual"
+        else f"{method_used} notch interpolation"
+    )
     notch_metadata = {
         "notches": [float(item) for item in prepared.runtime_notches],
+        "notch_interp_method": options.notch_interp_method,
         "notch_radii": [float(item) for item in prepared.runtime_notch_radii],
         "notch_intervals_hz": [
             [float(low), float(high)] for low, high in prepared.notch_intervals
@@ -239,6 +247,7 @@ def write_periodic_aperiodic_success(
         "freqs_full": [float(item) for item in prepared.freqs_model.tolist()],
         "freqs_final": [float(item) for item in prepared.freqs_final.tolist()],
         "notches": [float(item) for item in prepared.runtime_notches],
+        "notch_interp_method": options.notch_interp_method,
         "notch_radii": [float(item) for item in prepared.runtime_notch_radii],
         "inherited_filter_notches": [
             float(item) for item in prepared.inheritance.notches
@@ -250,17 +259,9 @@ def write_periodic_aperiodic_success(
             [float(lo), float(hi)] for lo, hi in prepared.notch_intervals
         ],
         "interpolation_applied": bool(prepared.interpolation_applied),
-        "notch_interpolation_method": (
-            NOTCH_INTERPOLATION_METHOD if prepared.interpolation_applied else "none"
-        ),
-        "notch_interpolation_seed": (
-            interpolation_seed if prepared.interpolation_applied else None
-        ),
-        "notch_interpolation_assignment": (
-            "balanced_within_epoch_channel_over_time"
-            if prepared.interpolation_applied
-            else None
-        ),
+        "notch_interpolation_method": method_used,
+        "notch_interpolation_seed": interpolation_seed,
+        "notch_interpolation_assignment": assignment,
         "tensor_shape": [int(item) for item in outputs.tensor.shape],
         "params_tensor_shape": [int(item) for item in outputs.params_tensor.shape],
         **support_payload,
@@ -353,6 +354,7 @@ def write_periodic_aperiodic_success(
                         "fit_qc_threshold": float(options.fit_qc_threshold),
                         "mask_edge_effects": bool(options.mask_edge_effects),
                         "notches": [float(item) for item in prepared.runtime_notches],
+                        "notch_interp_method": options.notch_interp_method,
                         "notch_radii": [
                             float(item) for item in prepared.runtime_notch_radii
                         ],
@@ -363,21 +365,9 @@ def write_periodic_aperiodic_success(
                             float(item) for item in prepared.inheritance.notch_widths
                         ],
                         "interpolation_applied": bool(prepared.interpolation_applied),
-                        "notch_interpolation_method": (
-                            NOTCH_INTERPOLATION_METHOD
-                            if prepared.interpolation_applied
-                            else "none"
-                        ),
-                        "notch_interpolation_seed": (
-                            interpolation_seed
-                            if prepared.interpolation_applied
-                            else None
-                        ),
-                        "notch_interpolation_assignment": (
-                            "balanced_within_epoch_channel_over_time"
-                            if prepared.interpolation_applied
-                            else None
-                        ),
+                        "notch_interpolation_method": method_used,
+                        "notch_interpolation_seed": interpolation_seed,
+                        "notch_interpolation_assignment": assignment,
                         "n_channels": len(prepared.picks),
                         "selected_channels": prepared.picks,
                         "n_freqs": int(outputs.tensor.shape[2]),
@@ -396,7 +386,7 @@ def write_periodic_aperiodic_success(
                     input_path=str(paths.input_path),
                     output_path=str(paths.output_path),
                     message=(
-                        "Periodic/APeriodic tensor computed with reproducible local residual notch imputation."
+                        f"Periodic/APeriodic tensor computed with {imputation_label}."
                         if prepared.interpolation_applied
                         else "Periodic/APeriodic tensor computed."
                     ),
@@ -406,7 +396,7 @@ def write_periodic_aperiodic_success(
         precommit_check=require_tensor_input_generation_unchanged,
     )
     success_message = (
-        "Periodic/APeriodic tensor computed with reproducible local residual notch imputation."
+        f"Periodic/APeriodic tensor computed with {imputation_label}."
         if prepared.interpolation_applied
         else "Periodic/APeriodic tensor computed."
     )

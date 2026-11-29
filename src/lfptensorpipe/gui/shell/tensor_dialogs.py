@@ -2,6 +2,13 @@
 
 from __future__ import annotations
 
+from lfptensorpipe.app.tensor.frequency import (
+    validate_burst_notch_bounds,
+    load_tensor_frequency_defaults,
+    validate_periodic_aperiodic_notch_bounds,
+    validate_trgc_notch_bounds,
+)
+
 from lfptensorpipe.gui.dialogs.tensor_bands import TensorBandsConfigureDialog
 from lfptensorpipe.app.tensor import service as tensor_service
 from lfptensorpipe.app.tensor.orchestration_plan_validation import (
@@ -361,6 +368,21 @@ class MainWindowTensorDialogsMixin:
                 metric_params=prepared,
             )
 
+        def _validate_notch_bounds(params):
+            if not params.get("notches"):
+                return
+            if (
+                metric_key == "burst"
+                and params.get("notch_interp_method", "none") != "none"
+            ):
+                validate_burst_notch_bounds(
+                    params, *load_tensor_frequency_defaults(self._record_context())[:2]
+                )
+            elif metric_key == "periodic_aperiodic":
+                validate_periodic_aperiodic_notch_bounds(params)
+            elif metric_key == "trgc":
+                validate_trgc_notch_bounds(params)
+
         def _save_metric_defaults(full_params: dict[str, Any]) -> None:
             prepared = self._tensor_prepare_metric_default_payload(
                 metric_key, full_params
@@ -392,6 +414,7 @@ class MainWindowTensorDialogsMixin:
             ),
             set_default_callback=_save_metric_defaults,
             validate_callback=_validate_metric_params,
+            validate_notch_bounds_callback=_validate_notch_bounds,
             parent=self,
         )
         if dialog.exec() != QDialog.Accepted:

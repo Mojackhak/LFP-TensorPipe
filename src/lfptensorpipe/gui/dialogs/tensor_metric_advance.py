@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from lfptensorpipe.lfp.interp.registry import allowed_methods, METHOD_LABELS
+
 from lfptensorpipe.io.burst_thresholds import (
     load_burst_threshold_json,
     normalize_burst_threshold_payload,
@@ -39,6 +41,7 @@ class TensorMetricAdvanceDialog(QDialog):
         mask_edge_effects: bool = True,
         set_default_callback: Callable[[dict[str, Any]], None] | None = None,
         validate_callback: Callable[[dict[str, Any]], None] | None = None,
+        validate_notch_bounds_callback: Callable[[dict[str, Any]], None] | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -71,6 +74,7 @@ class TensorMetricAdvanceDialog(QDialog):
         self._mask_edge_effects = bool(mask_edge_effects)
         self._set_default_callback = set_default_callback
         self._validate_callback = validate_callback
+        self._validate_notch_bounds_callback = validate_notch_bounds_callback
         self._fields: dict[str, Any] = {}
         self._loaded_thresholds: Any = None
         self._loaded_thresholds_path: str | None = None
@@ -90,6 +94,10 @@ class TensorMetricAdvanceDialog(QDialog):
         form.setLabelAlignment(Qt.AlignLeft)
         form.setFormAlignment(Qt.AlignLeft | Qt.AlignTop)
         self._build_fields(form)
+        interp = QComboBox()
+        form.addRow("Notch interpolation", interp)
+        self._fields["notch_interp_method"] = interp
+        self._sync_notch_choices()
         root.addLayout(form)
 
         button_row = QWidget()
@@ -570,6 +578,8 @@ class TensorMetricAdvanceDialog(QDialog):
     def _apply_to_fields(self, params: dict[str, Any]) -> None:
         for key, widget in self._fields.items():
             value = params.get(key)
+            if key == "notch_interp_method":
+                self._sync_notch_choices()
             if isinstance(widget, QLineEdit):
                 if key == "notches":
                     widget.setText(self._stringify_notches(value))
@@ -749,7 +759,26 @@ class TensorMetricAdvanceDialog(QDialog):
                 self._periodic_time_smooth_checkbox.isChecked()
             )
 
+    def _sync_notch_choices(self):
+        combo = self._fields.get("notch_interp_method")
+        if combo is None:
+            return
+        method = self._fields.get("method")
+        allowed = allowed_methods(
+            self._metric_key, method.currentData() if method else None
+        )
+        if tuple(combo.itemData(i) for i in range(combo.count())) == allowed:
+            return
+        previous = combo.currentData()
+        blocked = combo.blockSignals(True)
+        combo.clear()
+        for key in allowed:
+            combo.addItem(METHOD_LABELS[key], key)
+        combo.setCurrentIndex(allowed.index(previous) if previous in allowed else 0)
+        combo.blockSignals(blocked)
+
     def _sync_spectral_method_fields_enabled(self) -> None:
+        self._sync_notch_choices()
         method_widget = self._fields.get("method")
         if not isinstance(method_widget, QComboBox):
             return
@@ -870,6 +899,12 @@ class TensorMetricAdvanceDialog(QDialog):
         field_payload = self._collect_params()
         payload = dict(self._working_base_params)
         payload.update(field_payload)
+        if action == "save" and self._validate_notch_bounds_callback is not None:
+            try:
+                self._validate_notch_bounds_callback(payload)
+            except ValueError as exc:
+                QMessageBox.warning(self, self.windowTitle(), str(exc))
+                return
         if action == "set_default" and self._validate_callback is not None:
             try:
                 self._validate_callback(dict(payload))

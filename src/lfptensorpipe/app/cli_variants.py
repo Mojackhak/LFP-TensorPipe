@@ -264,6 +264,8 @@ def _reuse_prefix(source, target, base, selected):
 
 
 def _reuse_tensor_metrics(source, target, snapshot):
+    from .tensor.indicator import tensor_metric_panel_state
+    from lfptensorpipe.lfp.interp.registry import notch_method
     from .tensor.lineage import (
         capture_tensor_input_generation,
         tensor_metric_lineage_is_current,
@@ -278,16 +280,33 @@ def _reuse_tensor_metrics(source, target, snapshot):
         return set()
     keep = set()
     for metric in snapshot["selected_metrics"]:
-        if (
-            metric not in prior["selected_metrics"]
-            or prior["metric_params"][metric] != snapshot["metric_params"][metric]
-            or not tensor_metric_lineage_is_current(source, metric)
-            or (
-                metric == "burst"
-                and not tensor_metric_lineage_is_current(
-                    source, metric, finish_resolver=target
-                )
+        if metric not in prior["selected_metrics"]:
+            continue
+        old = dict(prior["metric_params"][metric])
+        new = dict(snapshot["metric_params"][metric])
+        previous_method, requested_method = notch_method(metric, old), notch_method(
+            metric, new
+        )
+        old.pop("notch_interp_method", None)
+        new.pop("notch_interp_method", None)
+        if old != new:
+            continue
+        if not tensor_metric_lineage_is_current(source, metric) or (
+            metric == "burst"
+            and not tensor_metric_lineage_is_current(
+                source, metric, finish_resolver=target
             )
+        ):
+            continue
+        if (
+            previous_method != requested_method
+            and tensor_metric_panel_state(
+                source.context,
+                metric_key=metric,
+                metric_params=snapshot["metric_params"][metric],
+                mask_edge_effects=snapshot["mask_edge_effects"],
+            )
+            != "green"
         ):
             continue
         for key in tensor_output_metric_keys([metric]):

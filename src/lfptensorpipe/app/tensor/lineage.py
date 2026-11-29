@@ -363,7 +363,7 @@ def _spectral_burst_grid_is_current(
             nominal = yaml.safe_load(stream)["bands"]
     from .runners.burst import _build_runtime_bands
 
-    _, grids = _build_runtime_bands(
+    _, grids, _ = _build_runtime_bands(
         bands=nominal,
         low_freq=params["low_freq"],
         high_freq=params["high_freq"],

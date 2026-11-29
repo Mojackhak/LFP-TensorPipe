@@ -1,6 +1,8 @@
 """Record-parameter tensor apply MainWindow methods."""
 
 from __future__ import annotations
+
+from lfptensorpipe.lfp.interp.registry import allowed_methods
 from math import isfinite
 
 from copy import deepcopy
@@ -59,6 +61,9 @@ class MainWindowRecordParamsApplyTensorMixin:
                     node = metric_params.get(spec.key)
                     if isinstance(node, dict):
                         normalized_node = dict(node)
+                        normalized_node.setdefault(
+                            "notch_interp_method", allowed_methods(spec.key)[0]
+                        )
                         for key in TENSOR_BASIC_PARAM_ROWS_BY_METRIC.get(spec.key, ()):
                             value = normalized_node.get(key)
                             if isinstance(value, float) and not isfinite(value):
