@@ -51,7 +51,7 @@ from ..common.timefreq import (
 from ..runtime.tensor_helpers import build_annotation_skip_time_mask
 from . import CONNECTIVITY_PADDING_MODE
 from .gc_csd import (
-    TRGC_NOTCH_HANDLING_SEMANTICS,
+    TRGC_NOTCH_HANDLING,
     compute_pairwise_gc_time_from_epochs,
 )
 from .selection import resolve_pairs
@@ -358,6 +358,7 @@ def grid(
     ordered_pairs: bool = False,
     annotation_skip_radius_s: float | None = None,
     notch_intervals: Sequence[Tuple[float, float]] | None = None,
+    notch_interp_method: str = "linear",
     task_group_id: int | None = None,
     task_time_indices: Sequence[int] | None = None,
     return_task_description: bool = False,
@@ -695,6 +696,7 @@ def grid(
                 sm_freqs=int(sm_freqs),
                 sm_kernel=str(sm_kernel),
                 clean_mask=clean_mask_sub,
+                notch_interp_method=notch_interp_method,
             )
             data_keep = {method_inputs[0]: values[:, :, keep_pos_i]}
             return out_idx, data_keep, None, valid_mask
@@ -1034,7 +1036,7 @@ def grid(
                 gc_min_freqs_required=gc_min_freqs_required,
                 gc_freq_padding=("neighbors" if is_gc_call else None),
                 **(
-                    {"trgc_notch_handling": TRGC_NOTCH_HANDLING_SEMANTICS}
+                    {"trgc_notch_handling": TRGC_NOTCH_HANDLING[notch_interp_method]}
                     if has_gc_notch
                     else {}
                 ),

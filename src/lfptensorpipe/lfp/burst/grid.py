@@ -29,7 +29,13 @@ from scipy.signal import hilbert
 
 from lfptensorpipe.io.timeline import raw_relative_onsets
 
-from lfptensorpipe.utils.freqs import burst_segment_grid, burst_segment_mask
+from lfptensorpipe.utils.freqs import (
+    burst_segment_grid,
+    burst_segment_mask,
+    regular_frequency_grid,
+)
+from lfptensorpipe.lfp.interp.freq import fill_fixed_frequency_gaps
+from lfptensorpipe.lfp.interp.registry import notch_method
 
 from ..common import (
     morlet_mask_radius_time_s_from_freqs_n_cycles,
@@ -639,6 +645,8 @@ def _spectral_band_magnitude(
     n_cycles: float,
     mt_time_bandwidth_product: float,
     n_jobs: int,
+    notch_interp_method: str = "none",
+    full_frequencies: np.ndarray | None = None,
 ) -> np.ndarray:
     """Return sqrt-mean-power magnitude on the native sample grid."""
     source = np.asarray(data, dtype=float)
@@ -671,7 +679,18 @@ def _spectral_band_magnitude(
         )
     else:  # pragma: no cover
         raise ValueError("Spectral magnitude requires morlet or multitaper.")
-    return np.sqrt(np.mean(np.asarray(power[0], dtype=float), axis=1))
+    measured = np.asarray(power[0], dtype=float)
+    if full_frequencies is not None:
+        keep = np.isin(full_frequencies, frequencies_hz)
+        measured = fill_fixed_frequency_gaps(
+            measured,
+            full_frequencies,
+            keep,
+            axis=1,
+            method=notch_interp_method,
+            transform_mode="dB",
+        )
+    return np.sqrt(np.mean(measured, axis=1))
 
 
 def _band_magnitude(
@@ -687,6 +706,8 @@ def _band_magnitude(
     mt_n_cycles: float,
     mt_time_bandwidth_product: float,
     n_jobs: int,
+    notch_interp_method: str = "none",
+    full_frequencies: np.ndarray | None = None,
 ) -> np.ndarray:
     """Dispatch one band magnitude while preserving a channel axis."""
     source = np.asarray(data, dtype=float)
@@ -712,6 +733,8 @@ def _band_magnitude(
             ),
             mt_time_bandwidth_product=mt_time_bandwidth_product,
             n_jobs=int(n_jobs),
+            notch_interp_method=notch_interp_method,
+            full_frequencies=full_frequencies,
         )
     return magnitude[0] if squeeze else magnitude
 
@@ -760,6 +783,7 @@ def grid(
     hilbert_filter_method: str = "iir",
     freq_step_hz: float = 1.0,
     frequency_grid_hz_by_band: Mapping[str, Sequence[float]] | None = None,
+    notch_interp_method: str = "none",
     morlet_n_cycles: float = 6.0,
     mt_n_cycles: float = 7.0,
     mt_time_bandwidth_product: float = 4.0,
@@ -824,6 +848,9 @@ def grid(
     frequency_grid_hz_by_band:
         Explicit retained centers for a spectral estimator when its input bands
         contain only the surviving notch-split segments.
+    notch_interp_method:
+        None averages measured bins. Linear and PCHIP fill interior spectral gaps in dB
+        before averaging linear power on the full band grid.
     morlet_n_cycles:
         Fixed Morlet cycles per retained frequency.
     mt_n_cycles:
@@ -900,6 +927,9 @@ def grid(
             raise ValueError("target_n_times must be a positive integer.")
         target_n_times_eff = int(target_n_times_value)
     method_eff = normalize_burst_method(method)
+    notch_method(
+        "burst", {"method": method, "notch_interp_method": notch_interp_method}
+    )
     estimator_signature = burst_estimator_signature(
         method=method_eff,
         hilbert_filter_method=hilbert_filter_method,
@@ -1018,6 +1048,7 @@ def grid(
             for interval in baseline_support_info["matched_intervals"]
         ]
 
+    full_grids = {}
     frequency_grids_by_band: list[np.ndarray] = []
     hilbert_fir_filter_specs_by_band: list[list[dict[str, Any]] | None] = []
     for name, segments in zip(band_names, band_segments):
@@ -1046,6 +1077,20 @@ def grid(
                     raise ValueError(
                         f"Burst band '{name}' requires an increasing, nonempty frequency grid within its segments."
                     )
+            if notch_interp_method != "none":
+                full = regular_frequency_grid(
+                    segments[0][0], segments[-1][1], freq_step_hz
+                )
+                if not np.array_equal(frequencies, full):
+                    if (
+                        not np.isin(frequencies, full).all()
+                        or full[0] != frequencies[0]
+                        or full[-1] != frequencies[-1]
+                    ):
+                        raise ValueError(
+                            f"Burst band '{name}' requires an interior missing frequency grid."
+                        )
+                    full_grids[name] = full
             frequency_grids_by_band.append(frequencies)
             hilbert_fir_filter_specs_by_band.append(None)
     # Validate user-provided thresholds (if any) after we know n_channels.
@@ -1201,6 +1246,8 @@ def grid(
                         sfreq_hz=sfreq,
                         segments=segs,
                         frequencies_hz=frequencies,
+                        notch_interp_method=notch_interp_method,
+                        full_frequencies=full_grids.get(band_name),
                         filter_order=filter_order,
                         hilbert_filter_method=(hilbert_filter_method_eff or "iir"),
                         morlet_n_cycles=morlet_n_cycles,
@@ -1243,6 +1290,8 @@ def grid(
                 sfreq_hz=sfreq,
                 segments=segs,
                 frequencies_hz=frequencies,
+                notch_interp_method=notch_interp_method,
+                full_frequencies=full_grids.get(band_name),
                 filter_order=filter_order,
                 hilbert_filter_method=(hilbert_filter_method_eff or "iir"),
                 morlet_n_cycles=morlet_n_cycles,
@@ -1405,7 +1454,9 @@ def grid(
     thresholds_arr = np.stack(thresholds_used, axis=0)  # (n_bands, n_channels)
 
     metadata: Dict[str, Any] = dict(
-        value_semantics=burst_value_semantics(),
+        value_semantics=burst_value_semantics(
+            notch_interp_method if full_grids else "none"
+        ),
         axes=dict(
             epoch=np.array([0], dtype=int),
             channel=np.array(ch_names, dtype=object),
@@ -1473,7 +1524,7 @@ def grid(
                 str(name): [float(value) for value in frequencies.tolist()]
                 for name, frequencies in zip(band_names, frequency_grids_by_band)
             },
-            interpolation_applied=False,
+            interpolation_applied=bool(full_grids),
             edge_anno=(list(edge_anno_eff) if edge_anno_eff is not None else None),
             edge_match=str(mode),
             boundary_isolated_filter_requested=boundary_isolated_requested,
