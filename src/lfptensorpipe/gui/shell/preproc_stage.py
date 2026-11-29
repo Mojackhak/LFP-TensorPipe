@@ -356,7 +356,7 @@ class MainWindowPreprocStageMixin:
             advance_message if raw_ready and not valid_advance else None,
         )
         if self._preproc_annotations_edit_button is not None:
-            self._preproc_annotations_edit_button.setEnabled(ecg_route_ready)
+            self._preproc_annotations_edit_button.setEnabled(True)
         if self._preproc_annotations_advance_button is not None:
             self._preproc_annotations_advance_button.setEnabled(ecg_route_ready)
         if self._preproc_annotations_save_button is not None:

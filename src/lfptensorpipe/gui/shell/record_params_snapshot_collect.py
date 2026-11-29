@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from lfptensorpipe.gui.stages.preproc_panel_annotations import (
+    annotation_item_provenance,
+)
 
 from lfptensorpipe.gui.shell.common import (
     Any,
@@ -67,6 +70,7 @@ class MainWindowRecordParamsSnapshotCollectMixin:
                     "description": description,
                     "onset": onset,
                     "duration": duration,
+                    **annotation_item_provenance(description_item),
                 }
             )
         return rows

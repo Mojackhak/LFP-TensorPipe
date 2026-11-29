@@ -235,6 +235,13 @@ class MainWindowPreprocActionsMixin:
         dialog = self._create_annotation_configure_dialog(
             session_rows=self._collect_annotations_rows_for_params(),
             project_root=(context.project_root if context is not None else None),
+            context=context,
+            read_only=bool(
+                context
+                and self._demo_data_source_readonly is not None
+                and context.project_root.resolve()
+                == self._demo_data_source_readonly.resolve()
+            ),
             parent=self,
         )
         if dialog.exec() != QDialog.Accepted:
@@ -311,11 +318,7 @@ class MainWindowPreprocActionsMixin:
             return
 
         clean_rows = [
-            {
-                "description": row["description"],
-                "onset": row["onset"],
-                "duration": row["duration"],
-            }
+            {key: value for key, value in row.items() if key != "_row_idx"}
             for row in rows
         ]
         if update_finish and not annotations_update_available(PathResolver(context)):
@@ -401,11 +404,15 @@ class MainWindowPreprocActionsMixin:
         )
         if not selected_file:
             return
-        ok, rows, message = self._load_annotations_csv_rows_runtime(Path(selected_file))
+        ok, rows, message = self._load_annotations_csv_rows_runtime(
+            Path(selected_file), force_manual=True
+        )
         if not ok:
             self._show_warning("Import CSV", message)
             return
-        self._append_annotation_rows(rows)
+        self._append_annotation_rows(
+            [{k: row[k] for k in ("description", "onset", "duration")} for row in rows]
+        )
         self._highlight_annotation_rows([])
         self._refresh_preproc_controls()
         self.statusBar().showMessage("Annotations CSV imported.")
