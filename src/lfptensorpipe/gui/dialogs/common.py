@@ -182,7 +182,6 @@ from lfptensorpipe.stats.preproc.transform import transform_df
 
 ACTION_PAYLOAD_ROLE = Qt.UserRole + 1
 
-_VALIDATION_STYLE_CAPTURED_PROPERTY = "lfptpValidationStyleCaptured"
 _VALIDATION_BASE_STYLE_PROPERTY = "lfptpValidationBaseStyle"
 _VALIDATION_ERROR_PROPERTY = "lfptpValidationError"
 _INVALID_CONTROL_STYLE = "background-color: #ffe8e8; border: 1px solid #b3261e;"
@@ -197,19 +196,41 @@ def _refresh_control_style(widget: QWidget) -> None:
 
 def set_control_validation_error(widget: QWidget | None, message: str | None) -> None:
     """Show or clear the shared invalid-draft state on one GUI control."""
+
     if widget is None:
         return
-    if not bool(widget.property(_VALIDATION_STYLE_CAPTURED_PROPERTY)):
-        widget.setProperty(_VALIDATION_BASE_STYLE_PROPERTY, widget.styleSheet())
-        widget.setProperty(_VALIDATION_STYLE_CAPTURED_PROPERTY, True)
-    base_style = str(widget.property(_VALIDATION_BASE_STYLE_PROPERTY) or "")
     error = str(message or "").strip()
+    invalid = bool(error)
+    was_invalid = bool(widget.property("lfptpInvalid"))
     widget.setProperty(_VALIDATION_ERROR_PROPERTY, error)
-    widget.setProperty("lfptpInvalid", bool(error))
-    widget.setStyleSheet(
-        f"{base_style}\n{_INVALID_CONTROL_STYLE}" if error else base_style
-    )
+    widget.setProperty("lfptpInvalid", invalid)
+    if invalid == was_invalid:
+        return
+    if invalid:
+        base_style = widget.styleSheet()
+        widget.setProperty(_VALIDATION_BASE_STYLE_PROPERTY, base_style)
+        # Qt accepts either a list of declarations or a sheet of selector rules.
+        if "{" in base_style:
+            style_sheet = (
+                f'{base_style}\n*[lfptpInvalid="true"] {{ {_INVALID_CONTROL_STYLE} }}'
+            )
+        else:
+            declarations = base_style.rstrip().rstrip(";")
+            style_sheet = (
+                f"{declarations};\n{_INVALID_CONTROL_STYLE}"
+                if declarations
+                else _INVALID_CONTROL_STYLE
+            )
+        widget.setStyleSheet(style_sheet)
+    else:
+        base_style = str(widget.property(_VALIDATION_BASE_STYLE_PROPERTY) or "")
+        widget.setStyleSheet(base_style)
     _refresh_control_style(widget)
+    if not invalid and not base_style:
+        # Dropping the last local stylesheet can leave an ancestor's Qt style
+        # using cached validation colors on headers, viewports and scrollbars.
+        for child in widget.findChildren(QWidget):
+            _refresh_control_style(child)
 
 
 def make_action_table_item(
