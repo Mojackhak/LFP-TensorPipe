@@ -5,10 +5,10 @@ from __future__ import annotations
 from copy import deepcopy
 
 from PySide6.QtCore import QSignalBlocker
+from lfptensorpipe.gui.stages.preproc_panel_annotations import append_annotation_rows
 
 from lfptensorpipe.gui.shell.common import (
     Any,
-    QTableWidgetItem,
     _nested_get,
     default_filter_advance_params,
     default_preproc_viz_psd_params,
@@ -69,16 +69,7 @@ class MainWindowRecordParamsApplyPreprocMixin:
                     table.setUpdatesEnabled(False)
                     try:
                         table.setRowCount(0)
-                        table.setRowCount(len(valid_rows))
-                        for row_idx, row in enumerate(valid_rows):
-                            for column, key in enumerate(
-                                ("description", "onset", "duration")
-                            ):
-                                table.setItem(
-                                    row_idx,
-                                    column,
-                                    QTableWidgetItem(str(row.get(key, ""))),
-                                )
+                        append_annotation_rows(self, valid_rows)
                     finally:
                         table.setUpdatesEnabled(updates_enabled)
             mark_filter_edges = _nested_get(

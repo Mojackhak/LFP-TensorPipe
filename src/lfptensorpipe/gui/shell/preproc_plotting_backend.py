@@ -639,7 +639,9 @@ def _macos_qt_raw_browser() -> bool:
     return get_browser_backend() == "qt"
 
 
-def plot_preproc_raw(raw: Any, *, title: str, precompute: bool | None = None) -> Any:
+def plot_preproc_raw(
+    raw: Any, *, title: str, precompute: bool | None = None, show: bool = True
+) -> Any:
     """Open a preprocess browser with window-local navigation where supported."""
     if sys.platform == "win32":
         precompute = False
@@ -654,10 +656,11 @@ def plot_preproc_raw(raw: Any, *, title: str, precompute: bool | None = None) ->
         ):
             precompute = False
     else:
-        return raw.plot(block=False, title=title, precompute=precompute)
+        return raw.plot(block=False, title=title, precompute=precompute, show=show)
 
     browser = raw.plot(
         block=False,
+        show=show,
         title=title,
         precompute=precompute,
         decim=1,

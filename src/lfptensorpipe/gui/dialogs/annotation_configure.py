@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from lfptensorpipe.io.source_metadata import video_row_provenance
 
 from .common import *  # noqa: F403
 
@@ -15,12 +16,16 @@ class AnnotationConfigureDialog(QDialog):
         *,
         session_rows: list[dict[str, Any]],
         project_root: Path | None,
+        context: RecordContext | None = None,
+        read_only: bool = False,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("Configure Annotations")
-        self.resize(580, 380)
-        self.setMinimumSize(580, 380)
+        self.resize(700, 380)
+        self.setMinimumSize(680, 380)
+        self._context = context
+        self._read_only = read_only
         self._project_root = project_root
         self._next_row_id = 1
         self._rows: list[dict[str, Any]] = []
@@ -52,9 +57,17 @@ class AnnotationConfigureDialog(QDialog):
         top_layout.addWidget(self._search_edit)
         root.addWidget(top)
 
-        self._rows_table = QTableWidget(0, 6)
+        self._rows_table = QTableWidget(0, 7)
         self._rows_table.setHorizontalHeaderLabels(
-            ["#", "Description", "Start", "Duration", "End(optional)", "Action"]
+            [
+                "#",
+                "Description",
+                "Start",
+                "Duration",
+                "End(optional)",
+                "Action",
+                "Source",
+            ]
         )
         self._rows_table.verticalHeader().setVisible(False)
         self._rows_table.setSelectionMode(QAbstractItemView.NoSelection)
@@ -62,18 +75,22 @@ class AnnotationConfigureDialog(QDialog):
         self._rows_table.cellClicked.connect(self._on_rows_table_clicked)
         self._rows_table.setToolTip("Current annotation rows. Use Del to remove a row.")
         header = self._rows_table.horizontalHeader()
+        header.moveSection(6, 2)
+        header.setSectionResizeMode(6, QHeaderView.ResizeToContents)
         header.setSectionResizeMode(0, QHeaderView.ResizeToContents)
-        header.setSectionResizeMode(1, QHeaderView.Fixed)
+        header.setSectionResizeMode(1, QHeaderView.Stretch)
         header.setSectionResizeMode(2, QHeaderView.Fixed)
         header.setSectionResizeMode(3, QHeaderView.Fixed)
         header.setSectionResizeMode(4, QHeaderView.Fixed)
         header.setSectionResizeMode(5, QHeaderView.Fixed)
-        self._rows_table.setColumnWidth(1, 150)
-        aligned_width = (
-            self._rows_table.fontMetrics().horizontalAdvance("End(optional)") + 24
-        )
+        metrics = self._rows_table.fontMetrics()
         for col_idx in (2, 3, 4, 5):
-            self._rows_table.setColumnWidth(col_idx, aligned_width)
+            label = self._rows_table.horizontalHeaderItem(col_idx).text()
+            sample = label if col_idx == 5 else "000.000"
+            width = max(
+                metrics.horizontalAdvance(label), metrics.horizontalAdvance(sample)
+            )
+            self._rows_table.setColumnWidth(col_idx, width + 24)
         root.addWidget(self._rows_table, stretch=1)
 
         draft = QFrame()
@@ -126,8 +143,19 @@ class AnnotationConfigureDialog(QDialog):
         self._clear_draft_button = QPushButton("Clear Draft")
         self._clear_all_button = QPushButton("Clear All")
         self._import_button = QPushButton("Import Annotations")
+        self._video_button = QPushButton("Video...")
+        self._video_button.setToolTip(
+            "Mark events on registered videos for this record."
+        )
+        self._video_button.setEnabled(context is not None)
+        self._video_button.clicked.connect(self._on_video)
         cancel_button = QPushButton("Cancel")
         save_button = QPushButton("Save")
+        if self._read_only:
+            draft.setEnabled(False)
+            self._import_button.setEnabled(False)
+            self._clear_draft_button.setEnabled(False)
+            save_button.setEnabled(False)
         self._clear_draft_button.clicked.connect(self._on_clear_draft)
         self._clear_all_button.clicked.connect(self._on_clear_all)
         self._import_button.clicked.connect(self._on_import_annotations)
@@ -141,6 +169,7 @@ class AnnotationConfigureDialog(QDialog):
         footer_layout.addWidget(self._clear_draft_button)
         footer_layout.addWidget(self._clear_all_button)
         footer_layout.addWidget(self._import_button)
+        footer_layout.addWidget(self._video_button)
         footer_layout.addStretch(1)
         footer_layout.addWidget(cancel_button)
         footer_layout.addWidget(save_button)
@@ -157,6 +186,7 @@ class AnnotationConfigureDialog(QDialog):
                 "description": str(row["description"]),
                 "onset": float(row["onset"]),
                 "duration": float(row["duration"]),
+                **video_row_provenance(row),
             }
             for row in self._rows
         )
@@ -176,7 +206,30 @@ class AnnotationConfigureDialog(QDialog):
         self,
         path: Path,
     ) -> tuple[bool, list[dict[str, Any]], str]:
-        return load_annotations_csv_rows(path)
+        return load_annotations_csv_rows(path, force_manual=True)
+
+    def _create_video_annotation_dialog(self):
+        from .video_annotation import VideoAnnotationDialog
+
+        return VideoAnnotationDialog(self._context, self, read_only=self._read_only)
+
+    def _on_video(self) -> None:
+        if self._context is None:
+            return
+        try:
+            dialog = self._create_video_annotation_dialog()
+        except (ImportError, OSError, ValueError) as exc:
+            self._show_warning("Video Annotations", str(exc))
+            return
+        dialog.exec()
+        dialog.deleteLater()
+
+    def replace_video_rows(self, rows) -> None:
+        from lfptensorpipe.app.preproc.video_annotations import merge_video_rows
+
+        video = [self._normalize_session_row(row) for row in rows]
+        self._rows = merge_video_rows(self._rows, [r for r in video if r is not None])
+        self._render_rows()
 
     def _allocate_row_id(self) -> int:
         row_id = self._next_row_id
@@ -206,6 +259,7 @@ class AnnotationConfigureDialog(QDialog):
             "description": description,
             "onset": onset,
             "duration": duration,
+            **video_row_provenance(row),
         }
 
     @staticmethod
@@ -252,6 +306,11 @@ class AnnotationConfigureDialog(QDialog):
             self._rows_table.setItem(
                 row_idx, 4, QTableWidgetItem(self._format_float(end))
             )
+            source = QTableWidgetItem(
+                "Video" if row.get("source") == "video" else "Manual"
+            )
+            source.setToolTip(row.get("source_ref", "Manual annotation"))
+            self._rows_table.setItem(row_idx, 6, source)
 
             row_id = int(row["row_id"])
             self._rows_table.setItem(
@@ -269,7 +328,7 @@ class AnnotationConfigureDialog(QDialog):
         self._update_footer_states()
 
     def _on_rows_table_clicked(self, row: int, column: int) -> None:
-        if column != 5:
+        if column != 5 or self._read_only:
             return
         action_item = self._rows_table.item(row, column)
         if action_item is None:
@@ -356,7 +415,7 @@ class AnnotationConfigureDialog(QDialog):
 
     def _update_footer_states(self) -> None:
         has_rows = bool(self._rows)
-        self._clear_all_button.setEnabled(has_rows)
+        self._clear_all_button.setEnabled(has_rows and not self._read_only)
 
     def _on_apply_draft(self) -> None:
         self._refresh_draft_validation()
@@ -460,7 +519,9 @@ class AnnotationConfigureDialog(QDialog):
             self._show_warning("Import Annotations", message)
             return
         for row in rows:
-            normalized = self._normalize_session_row(row)
+            normalized = self._normalize_session_row(
+                {k: row[k] for k in ("description", "onset", "duration")}
+            )
             if normalized is None:
                 continue
             self._rows.append(normalized)

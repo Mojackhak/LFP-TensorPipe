@@ -1218,8 +1218,8 @@ removed, because Filter and ECG may have intentionally skipped those samples.
 | Control | What it does | What it affects | Availability / blocking rule |
 | --- | --- | --- | --- |
 | Annotation table | Shows the currently configured annotation rows. | Annotation payload. | Read-only except for row selection. |
-| `Configure...` (Annotations) | Opens the annotation editor. | Current annotation rows. | Available after Raw succeeds and the earlier Filter/ECG route is resolved, including any checked Skip. |
-| `Advance` (Annotations) | Opens the compact Annotations Advance dialog immediately from the right of `Configure...` in the first of two compact control rows, followed by `Update`. The second row contains `Apply`, `Plot`, and `Skip`, so each row holds three buttons and no label is clipped at the default window width. | The current record's Annotations edge-marking policy. | Available whenever Annotations controls are available. |
+| `Configure...` (Annotations) | Opens the annotation editor, including video annotation. | Current record's draft rows. | Available when a record is selected. Apply and Update require their upstream signal. |
+| `Advance` (Annotations) | Opens the compact Annotations Advance dialog immediately from the right of `Configure...` in the first of two compact control rows, followed by `Update`. The second row contains `Apply`, `Plot`, and `Skip`, so each row holds three buttons and no label is clipped at the default window width. | The current record's Annotations edge-marking policy. | Requires a resolved upstream route. |
 | `mark filter edges` (Annotations Advance) | When enabled, rebuilds system-owned `EDGE_filter_post_annotations` around BAD support added or expanded by Annotations Apply or Plot. | Annotations only; numeric samples and BAD support are unchanged. | Off by default. Enabled only when the selected source lineage contains a current accepted Filter generation with an exact integer support radius. |
 | `Apply` (Annotations) | Writes the configured annotations into the preprocess pipeline. Submitted onset values are seconds from the first retained sample; inherited source annotations keep their existing timing and channel scope when the rows are appended. A positive-duration row is clipped to its intersection with the Raw support, and a row with no temporal overlap is silently omitted. | Annotation output used by downstream steps. | Requires successful Raw and a structurally valid annotation set. Duration must remain finite and non-negative; onset may be negative when a positive-duration interval overlaps the Raw. Zero-duration points are retained only inside `[0,n_times/sampling_rate)`. The table, CSV, Raw, config, and log adopt the effective clipped/retained rows after a successful Apply. |
 | `Update` (Annotations) | Runs Annotations Apply and then Finish Apply as one action, for revising annotations after downstream results exist. A Build Tensor metric stays green when the signal, the record structure, and every annotation whose label contains `bad` or `edge` are unchanged; Burst additionally requires its baseline labels to be unchanged. An Align Epochs trial, and the Features extracted from it, stay green when its Tensor metrics stay green and the annotations that trial reads are unchanged: the labels selected by its method, plus every annotation matched by its drop rule. The same comparison is made when `Apply` is followed by a separate Finish `Apply`; until Finish is re-applied, Finish and every later stage read yellow. | Annotation output, Finish output, and downstream freshness. | Requires the same inputs as `Apply`, plus a green Finish that was built from Annotations. Otherwise use `Apply`, then Finish `Apply`. If Finish fails, the annotations stay applied and Finish reads yellow. |
@@ -1227,7 +1227,7 @@ removed, because Filter and ECG may have intentionally skipped those samples.
 
 #### 6.5.1 Configure annotations
 
-![Configure Annotations dialog.](assets/app-control-reference/controlref-advance-annotations-dialog.png)
+![Configure Annotations with Manual and Video source rows.](assets/app-control-reference/controlref-advance-annotations-dialog.png)
 
 | Control | What it does | What it affects | Availability / blocking rule |
 | --- | --- | --- | --- |
@@ -1240,7 +1240,8 @@ removed, because Filter and ECG may have intentionally skipped those samples.
 | `Apply` | Adds the draft row. | Annotation table rows. | Requires a valid draft. |
 | `Clear Draft` | Clears the current draft row. | Draft fields only. | Always available. |
 | `Clear All` | Removes all configured annotation rows. | Annotation table rows. | Always available. |
-| `Import Annotations` | Imports annotation rows from a CSV file. | Annotation table rows. | Requires non-empty descriptions and finite, non-negative onset/duration values. |
+| `Import Annotations` | Appends CSV rows as Manual, including CSVs carrying video source columns. | Annotation table rows. | Requires a non-empty description, finite onset and finite non-negative duration. |
+| `Video...` | Opens the frame-accurate video editor. The Source column distinguishes video imports from manual and CSV rows. | Saved video events can replace the video rows in this draft. | Requires a selected record. A missing signal shows a placeholder. |
 | `Save` | Saves the current annotation list back to Preprocess. | Annotation payload. | Blocks on invalid rows. |
 | `Cancel` | Closes the dialog without saving. | No annotation update. | Always available. |
 
@@ -1249,6 +1250,29 @@ Raw sample. This applies to dated and undated recordings, including Raw files
 with nonzero `first_samp`. Source annotations preserve their descriptions,
 durations, channel scopes, and absolute-time reference. Apply clips intervals
 to the record and writes the effective rows to `annotations.csv` and the run log.
+
+#### 6.5.2 Video annotations
+
+Use **Add Video...** to register a file at its existing path. All cameras must
+have a verifiable constant frame rate and share the record's frame rate.
+**Locate...** relinks a moved recording. **Remove** unregisters a camera.
+Videos play without audio. Use the frame controls to step or play in either
+direction, or click the signal to seek. **Channels...** changes the signal view.
+
+Select an event type, pause on its first frame and press **M**. Navigate to
+the inclusive end frame, pause and press **M** again. Mark twice on one frame
+for a point event. **Esc** cancels a pending mark. **Add Event...** and **Edit...**
+also accept frame numbers beyond the available footage. Frame zero is record
+time zero. For rate `fps`, a point at frame `k` is at `k / fps`. An interval
+from `s` through `e` ends at `(e + 1) / fps`.
+
+**Save** writes the record's video registry and any changed annotations under
+its `video/` derivative directory. A change to event types or events creates
+an immutable revision. **Import** saves pending changes and replaces the video
+rows in Configure, preserving the manual rows. Close the video window and save
+Configure to use those rows in the main panel. **Apply** clips intervals to the
+signal and omits disjoint events. Its CSV and FIF retain the revision/event
+reference. A read-only project permits playback of previously registered files.
 
 ### 6.6 Step 5: Finish
 

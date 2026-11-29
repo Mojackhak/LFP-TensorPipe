@@ -162,6 +162,11 @@ def set_annotations_editable(self, editable: bool) -> None:
         self._preproc_annotations_edit_button.setText("Configure...")
 
 
+def annotation_item_provenance(item) -> dict[str, str]:
+    ref = item.data(Qt.UserRole) if item is not None else None
+    return {"source": "video", "source_ref": ref} if ref is not None else {}
+
+
 def annotations_table_rows(self) -> tuple[list[dict[str, Any]], list[int]]:
     if self._preproc_annotations_table is None:
         return [], []
@@ -187,6 +192,7 @@ def annotations_table_rows(self) -> tuple[list[dict[str, Any]], list[int]]:
                 "onset": onset_text,
                 "duration": duration_text,
                 "_row_idx": row_idx,
+                **annotation_item_provenance(description_item),
             }
         )
         try:
@@ -225,12 +231,14 @@ def highlight_annotation_rows(self, invalid_rows: list[int]) -> None:
 def append_annotation_rows(self, rows: list[dict[str, Any]]) -> None:
     if self._preproc_annotations_table is None:
         return
-    for row in rows:
-        row_idx = self._preproc_annotations_table.rowCount()
-        self._preproc_annotations_table.insertRow(row_idx)
-        self._preproc_annotations_table.setItem(
-            row_idx, 0, QTableWidgetItem(str(row.get("description", "")))
-        )
+    first = self._preproc_annotations_table.rowCount()
+    self._preproc_annotations_table.setRowCount(first + len(rows))
+    for row_idx, row in enumerate(rows, first):
+        description = QTableWidgetItem(str(row.get("description", "")))
+        if row.get("source") == "video":
+            description.setData(Qt.UserRole, row.get("source_ref", ""))
+            description.setToolTip(f"Video: {row.get('source_ref', '')}")
+        self._preproc_annotations_table.setItem(row_idx, 0, description)
         self._preproc_annotations_table.setItem(
             row_idx, 1, QTableWidgetItem(str(row.get("onset", "")))
         )

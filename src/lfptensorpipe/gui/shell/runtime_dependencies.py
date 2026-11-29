@@ -504,8 +504,10 @@ class MainWindowRuntimeDependenciesMixin:
     def _load_annotations_csv_rows_runtime(
         self,
         path: Path,
+        *,
+        force_manual: bool = False,
     ) -> tuple[bool, list[dict[str, Any]], str]:
-        return load_annotations_csv_rows(path)
+        return load_annotations_csv_rows(path, force_manual=force_manual)
 
     def _validate_tensor_frequency_params_runtime(
         self,
