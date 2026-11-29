@@ -62,12 +62,17 @@ class SignalRepairReview:
         if not item["accepted"]:
             return item["gap_annotations"]
         sfreq = self.raw.info["sfreq"]
+        if item.get("channel") is None and "channels" in item:
+            channels = list(item["channels"])
+            ch_names = [] if len(channels) == len(self.raw.ch_names) else channels
+        else:
+            ch_names = [item["channel"]]
         return [
             [
                 self.raw.first_time + item["start_sample"] / sfreq,
                 (item["stop_sample"] - item["start_sample"]) / sfreq,
                 "INTERPOLATED_gap" if item["kind"] == "gaps" else "INTERPOLATED_peak",
-                [item["channel"]],
+                ch_names,
             ]
         ]
 
@@ -79,7 +84,7 @@ class SignalRepairReview:
             [start, start + duration],
             use_rounding=True,
         )
-        return annotation[2], tuple(annotation[3]), tuple(bounds)
+        return annotation[2], tuple(sorted(annotation[3])), tuple(bounds)
 
     def set_accepted(self, row, accepted):
         item = self.rows[row]
@@ -96,10 +101,18 @@ class SignalRepairReview:
                 removed.append(index)
                 managed[key] -= 1
         item["accepted"] = accepted
-        index = self.raw.ch_names.index(item["channel"])
-        self.raw._data[index, item["start_sample"] : item["stop_sample"]] = item[
-            "interpolated_samples" if accepted else "original_samples"
-        ]
+        sample_key = "interpolated_samples" if accepted else "original_samples"
+        if item.get("channel") is None and "channels" in item:
+            for channel, samples in zip(item["channels"], item[sample_key]):
+                index = self.raw.ch_names.index(channel)
+                self.raw._data[index, item["start_sample"] : item["stop_sample"]] = (
+                    samples
+                )
+        else:
+            index = self.raw.ch_names.index(item["channel"])
+            self.raw._data[index, item["start_sample"] : item["stop_sample"]] = item[
+                sample_key
+            ]
         updated = annotations.copy()
         updated.delete(removed)
         records = self.annotations_for(item)

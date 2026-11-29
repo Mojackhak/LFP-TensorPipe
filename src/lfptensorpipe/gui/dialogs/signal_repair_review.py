@@ -1,6 +1,7 @@
 """Reversible Signal Repair decisions attached to the existing Qt browser."""
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QDockWidget,
     QTableWidget,
@@ -9,8 +10,16 @@ from PySide6.QtWidgets import (
     QPushButton,
     QLabel,
 )
+from pyqtgraph import mkPen
 
 from lfptensorpipe.preproc.repair_review import SignalRepairReview
+
+_MANAGED_REGION_Z = -2
+_MANAGED_SINGLE_CHANNEL_Z = -1
+_MANAGED_LINE_WIDTH = 1.0
+_MANAGED_LINE_ALPHA = 60
+_MANAGED_LINE_DASH = (4, 5)
+_MANAGED_GLOBAL_FILL_ALPHA = 60
 
 
 def attach_signal_repair_review(browser, raw, intervals):
@@ -33,7 +42,7 @@ def attach_signal_repair_review(browser, raw, intervals):
         check.setCheckState(Qt.Checked if item["accepted"] else Qt.Unchecked)
         table.setItem(row, 0, check)
         values = [
-            item["channel"],
+            "-" if item.get("channel") is None else item["channel"],
             "gap" if item["kind"] == "gaps" else "peak",
             f'{item["start_sample"] / sfreq:.6f}',
             f'{item["stop_sample"] / sfreq:.6f}',
@@ -71,6 +80,34 @@ def attach_signal_repair_review(browser, raw, intervals):
             if button.text() in ("Remove Description", "Edit Description"):
                 button.setEnabled(not locked)
 
+    def style_managed_region(region):
+        set_z = getattr(region, "_repair_set_z", region.setZValue)
+        region._repair_set_z = set_z
+        set_z(_MANAGED_REGION_Z)
+        region.setZValue = lambda _value, _set_z=set_z: _set_z(_MANAGED_REGION_Z)
+        for sca in region.single_channel_annots.values():
+            sca.setZValue(_MANAGED_SINGLE_CHANNEL_Z)
+        line_color = QColor(region.text_color)
+        line_color.setAlpha(_MANAGED_LINE_ALPHA)
+        pen = mkPen(
+            color=line_color,
+            width=_MANAGED_LINE_WIDTH,
+            style=Qt.CustomDashLine,
+            cap=Qt.FlatCap,
+            dash=list(_MANAGED_LINE_DASH),
+        )
+        region.line_pen = pen
+        region.hover_pen = pen
+        for line in region.lines:
+            line.setPen(pen)
+            line.setHoverPen(pen)
+        if not region.single_channel_annots:
+            fill_color = QColor(region.text_color)
+            fill_color.setAlpha(_MANAGED_GLOBAL_FILL_ALPHA)
+            region.base_color = fill_color
+            region.setBrush(fill_color)
+        region.update()
+
     def lock_managed_regions():
         managed = {
             review.annotation_key(ann)
@@ -94,6 +131,27 @@ def attach_signal_repair_review(browser, raw, intervals):
                 region.mouseClickEvent = lambda event: event.ignore()
                 region.remove = lambda: None
                 region.select = lambda _selected: None
+                orig_update_color = getattr(
+                    region, "_repair_update_color", region.update_color
+                )
+                region._repair_update_color = orig_update_color
+
+                def update_managed_color(
+                    all_channels=None,
+                    _orig=orig_update_color,
+                    _region=region,
+                ):
+                    _orig(
+                        all_channels=(
+                            not _region.single_channel_annots
+                            if all_channels is None
+                            else all_channels
+                        )
+                    )
+                    style_managed_region(_region)
+
+                region.update_color = update_managed_color
+                style_managed_region(region)
 
     def refresh_regions():
         browser._setup_annotation_colors()

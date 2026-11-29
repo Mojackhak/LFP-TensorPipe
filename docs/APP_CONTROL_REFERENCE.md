@@ -716,7 +716,8 @@ and sample limits; disabled groups do not affect processing.
 | Parameter | Factory default | Meaning and active condition |
 | --- | --- | --- |
 | `Interpolation method` | `Linear` | Linear joins the nearest usable sample on each side. PCHIP uses a shape-preserving piecewise cubic interpolant through surrounding context. Available independently for gaps and peaks. |
-| `Max gap samples` | `1` | Maximum consecutive gap samples to replace; integer at least 1. Longer spans remain unrepaired. |
+| `Interpolate per channel` | Unchecked (`False`) | Gap interpolation only. Unchecked interpolates and reviews each gap synchronously across all eligible signal channels together (skipping the entire gap if any target channel overlaps another BAD/EDGE segment or lacks valid anchors). Checked evaluates, interpolates, and reviews gaps independently per channel. |
+| `Max gap samples` | `1` | Maximum consecutive lost gap samples per channel to replace; integer at least 1. Longer spans remain unrepaired. |
 | `Max peak samples` | `1` | Maximum consecutive detected peak samples to replace; integer at least 1 for Amplitude MAD and Local z-score. Fixed at 1 and read-only for Local discontinuity. |
 | `Duration` | Calculated | Read-only conversion of maximum sample count to milliseconds at the recording's sampling rate. Anchor samples are excluded. |
 | `Context samples per side` | `2` | Surrounding samples on each side used by PCHIP; integer at least 2. Visible only for PCHIP. Linear uses one anchor on each side. |
@@ -733,12 +734,16 @@ EDGE annotations exclude their samples, and zero-duration markers split
 segments between samples. Linear and PCHIP use finite anchors that stay within
 valid support and avoid previously interpolated samples and peak candidates.
 
-BAD_gap samples are eligible as gap interpolation targets when their channel
-has no overlapping BAD, EDGE, or existing interpolation support. They remain
-excluded from peak detection and anchor selection. Intervals that are too long,
-cross a point boundary, or lack valid anchors remain unchanged. Accepted gap
-repair replaces the repaired channel's BAD_gap support with INTERPOLATED_gap.
-Rejecting the repair restores the original samples and gap annotation timing.
+BAD_gap samples are eligible as gap interpolation targets when no overlapping
+non-BAD_gap BAD, EDGE, or existing interpolation support protects them. They
+remain excluded from peak detection and anchor selection. Intervals that are too
+long, cross a point boundary, or lack valid anchors remain unchanged. With
+`Interpolate per channel` unchecked (default), all eligible channels are
+validated and repaired together as one unit (any protected or invalid target
+channel skips that gap across all channels); with it checked, each channel is
+evaluated and repaired independently. Accepted gap repair replaces the repaired
+BAD_gap support with INTERPOLATED_gap. Rejecting the repair restores the
+original samples and gap annotation timing.
 
 #### 6.2.2 Advance: peak detection
 
@@ -788,17 +793,23 @@ The screenshot uses record-specific residual and slope thresholds of 5:
 
 #### 6.2.3 Review: accept or reject an interpolation
 
-Repair review lists reversible repairs with their channel, type, start, end,
-sample count, and Accept state. Select a row to center its interval in the plot;
-select the matching channel in the browser and zoom in to inspect individual
-samples. Skipped candidates appear in the run report rather than in this list.
+Repair review lists reversible repairs with their channel (`-` for grouped
+all-channel gaps, or the specific channel name for peaks and per-channel gaps),
+type, start, end, sample count (`stop - start`), and Accept state. Select a row
+to center its interval in the plot; select the matching channel in the browser
+and zoom in to inspect individual samples. Skipped candidates appear in the run
+report rather than in this list.
 
 Checking Accept uses the saved interpolated samples and adds the managed
 INTERPOLATED_gap or INTERPOLATED_peak label. Clearing it restores original
-samples; rejecting a gap repair also restores its original gap annotation.
-Manage these labels through the review list. Other annotations remain editable.
-Closing Plot saves changed decisions and annotation edits. An unchanged review
-does not rewrite the result or invalidate dependent stages.
+samples; rejecting a gap repair also restores its original gap annotation. For
+grouped gaps (`Interpolate per channel` unchecked), toggling Accept updates all
+associated channels and their managed gap annotations together. Manage these
+labels through the review list; in Signal Repair Plot, managed repair regions
+and their thin dashed vertical boundaries render underneath the signal traces so
+peaks and repaired samples remain unobstructed. Other annotations remain
+editable. Closing Plot saves changed decisions and annotation edits. An
+unchanged review does not rewrite the result or invalidate dependent stages.
 
 See the [matched interpolation example](APP_TUTORIAL.md#524-compare-interpolation-with-the-original-sample)
 for the same detected peak with Accept unchecked and checked.
