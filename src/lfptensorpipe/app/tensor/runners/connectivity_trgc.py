@@ -20,7 +20,10 @@ from lfptensorpipe.app.preproc_service import (
 )
 from lfptensorpipe.app.runlog_store import indicator_from_log
 from lfptensorpipe.io.pkl_io import load_pkl, save_pkl
-from lfptensorpipe.lfp.connectivity import CONNECTIVITY_PADDING_MODE
+from lfptensorpipe.lfp.connectivity import (
+    CONNECTIVITY_PADDING_MODE,
+    TRGC_NOTCH_HANDLING_SEMANTICS,
+)
 
 from lfptensorpipe.app.shared.atomic_outputs import (
     write_outputs_atomically as _write_output_set_atomically,
@@ -40,9 +43,9 @@ from ..frequency import (
     _cut_frequency_grid_by_intervals,
     _effective_n_jobs_payload,
     _expand_notch_radii,
-    _interpolated_support_radii_seconds,
     load_tensor_filter_inheritance,
     build_tensor_metric_notch_payload,
+    validate_trgc_notch_bounds_on_grid,
 )
 from ..logging import (
     TENSOR_RUN_ID_ENV,
@@ -365,18 +368,14 @@ def _prepare_trgc_backend_inputs(
         notches=runtime_notches,
         notch_radii=runtime_notch_radii,
     )
+    notch_intervals = validate_trgc_notch_bounds_on_grid(freqs_full, notch_intervals)
     freqs_compute = freqs_full
     interpolation_applied = False
     if notch_intervals:
         freqs_compute, removed_mask = _cut_frequency_grid_by_intervals(
             freqs_full, notch_intervals
         )
-        if bool(np.any(removed_mask)):
-            if freqs_compute.size < 2:
-                raise ValueError(
-                    "Notch exclusion removed too many bins; reduce notch radii or widen the frequency range."
-                )
-            interpolation_applied = True
+        interpolation_applied = bool(np.any(removed_mask))
 
     method_norm = _normalize_metric_method(method, metric_label=metric_label)
     spectral_mode_use = "cwt_morlet" if method_norm == "morlet" else "multitaper"
@@ -437,16 +436,35 @@ def _compute_trgc_backend_tensor(
     conn_grid_fn=None,
     interpolate_freq_tensor_fn=None,
 ) -> tuple[np.ndarray, dict[str, Any]]:
+    _ = interpolate_freq_tensor_fn
     if conn_grid_fn is None:
         from lfptensorpipe.lfp.connectivity.grid import grid as conn_grid
     else:
         conn_grid = conn_grid_fn
-    if interpolate_freq_tensor_fn is None:
-        from lfptensorpipe.lfp.interp.freq import (
-            interpolate_tensor_with_metadata_transformed as interpolate_freq_tensor,
-        )
-    else:
-        interpolate_freq_tensor = interpolate_freq_tensor_fn
+
+    grid_call_kwargs: dict[str, Any] = dict(
+        freqs=prepared["freqs_full"],
+        time_resolution_s=float(prepared["time_resolution_s"]),
+        hop_s=float(prepared["hop_s"]),
+        pairs=prepared["pairs_compute"],
+        method=str(backend_method),
+        multivariate=True,
+        ordered_pairs=True,
+        spectral_mode=str(prepared["spectral_mode_use"]),
+        mt_time_bandwidth_product=float(prepared["mt_time_bandwidth_product"]),
+        mt_min_cycles=float(prepared["mt_min_cycles"]),
+        mt_max_cycles=prepared["mt_max_cycles"],
+        min_cycles=prepared["min_cycles"],
+        max_cycles=prepared["max_cycles"],
+        gc_n_lags=int(prepared["gc_n_lags"]),
+        group_by_samples=bool(prepared["group_by_samples"]),
+        round_ms=float(prepared["round_ms"]),
+        picks=prepared["picks"],
+        outer_n_jobs=1,
+        annotation_skip_radius_s=prepared["annotation_skip_radius_s"],
+    )
+    if prepared["interpolation_applied"]:
+        grid_call_kwargs["notch_intervals"] = prepared["notch_intervals"]
 
     with warnings.catch_warnings():
         warnings.filterwarnings(
@@ -457,25 +475,7 @@ def _compute_trgc_backend_tensor(
         )
         backend_tensor, backend_metadata = conn_grid(
             prepared["raw"],
-            freqs=prepared["freqs_compute"],
-            time_resolution_s=float(prepared["time_resolution_s"]),
-            hop_s=float(prepared["hop_s"]),
-            pairs=prepared["pairs_compute"],
-            method=str(backend_method),
-            multivariate=True,
-            ordered_pairs=True,
-            spectral_mode=str(prepared["spectral_mode_use"]),
-            mt_time_bandwidth_product=float(prepared["mt_time_bandwidth_product"]),
-            mt_min_cycles=float(prepared["mt_min_cycles"]),
-            mt_max_cycles=prepared["mt_max_cycles"],
-            min_cycles=prepared["min_cycles"],
-            max_cycles=prepared["max_cycles"],
-            gc_n_lags=int(prepared["gc_n_lags"]),
-            group_by_samples=bool(prepared["group_by_samples"]),
-            round_ms=float(prepared["round_ms"]),
-            picks=prepared["picks"],
-            outer_n_jobs=1,
-            annotation_skip_radius_s=prepared["annotation_skip_radius_s"],
+            **grid_call_kwargs,
         )
     backend_tensor4d = _normalize_backend_tensor(
         backend_tensor,
@@ -484,40 +484,11 @@ def _compute_trgc_backend_tensor(
     )
     full_mask_radii = None
     if prepared["mask_edge_effects"]:
-        compute_mask_radii = _connectivity_consumed_support_radii_seconds(
+        full_mask_radii = _connectivity_consumed_support_radii_seconds(
             backend_metadata,
             sfreq=float(prepared["raw"].info["sfreq"]),
-            n_freqs=int(prepared["freqs_compute"].size),
+            n_freqs=int(prepared["freqs_full"].size),
         )
-        if prepared["interpolation_applied"]:
-            backend_tensor4d, backend_metadata = _apply_dynamic_edge_mask_strict(
-                raw=prepared["raw"],
-                tensor=backend_tensor4d,
-                metadata=backend_metadata,
-                metric_label=prepared["metric_label"],
-                freqs_lookup=[
-                    float(item) for item in prepared["freqs_compute"].tolist()
-                ],
-                radii_s=[float(item) for item in compute_mask_radii.tolist()],
-                warn_fully_masked=False,
-            )
-            full_mask_radii = _interpolated_support_radii_seconds(
-                prepared["freqs_compute"],
-                compute_mask_radii,
-                prepared["freqs_full"],
-            )
-        else:
-            full_mask_radii = compute_mask_radii
-    if prepared["interpolation_applied"]:
-        backend_tensor4d, backend_metadata = interpolate_freq_tensor(
-            backend_tensor4d,
-            backend_metadata,
-            freqs_out=prepared["freqs_full"],
-            axis=-2,
-            method="linear",
-            transform_mode=None,
-        )
-        backend_tensor4d = np.asarray(backend_tensor4d, dtype=float)
     inheritance = prepared["inheritance"]
     backend_metadata = dict(backend_metadata)
     backend_params = backend_metadata.get("params", {})
@@ -528,6 +499,8 @@ def _compute_trgc_backend_tensor(
         if full_mask_radii is not None
         else []
     )
+    if prepared["interpolation_applied"]:
+        backend_params["trgc_notch_handling"] = TRGC_NOTCH_HANDLING_SEMANTICS
     backend_metadata["params"] = backend_params
     backend_metadata.update(
         {
@@ -610,6 +583,11 @@ def _build_trgc_backend_state(
             [float(lo), float(hi)] for lo, hi in prepared["notch_intervals"]
         ],
         "interpolation_applied": bool(prepared["interpolation_applied"]),
+        **(
+            {"trgc_notch_handling": TRGC_NOTCH_HANDLING_SEMANTICS}
+            if prepared["interpolation_applied"]
+            else {}
+        ),
         "n_pairs": len(prepared["pairs_requested"]),
         "n_pairs_compute": len(prepared["pairs_compute"]),
         "n_columns_total": int(grid_params.get("n_columns_total", 0)),
@@ -942,6 +920,20 @@ def run_trgc_finalize_metric(
             )
         if gc_state.get("freqs_full") != gc_tr_state.get("freqs_full"):
             raise ValueError("TRGC frequency metadata mismatch between gc and gc_tr.")
+        if gc_state.get("trgc_notch_handling") != gc_tr_state.get(
+            "trgc_notch_handling"
+        ):
+            raise ValueError(
+                "TRGC notch-handling metadata mismatch between gc and gc_tr; "
+                "re-run both backends before finalizing."
+            )
+        if bool(gc_state.get("interpolation_applied", False)) and (
+            gc_state.get("trgc_notch_handling") != TRGC_NOTCH_HANDLING_SEMANTICS
+        ):
+            raise ValueError(
+                "TRGC backend artifacts predate CSD-domain notch reconstruction; "
+                "re-run both backends before finalizing."
+            )
         if gc_state.get("mask_edge_effects") != bool(
             mask_edge_effects
         ) or gc_tr_state.get("mask_edge_effects") != bool(mask_edge_effects):
@@ -1030,6 +1022,8 @@ def run_trgc_finalize_metric(
         )
         metadata_params.pop("mask_support_radii_s", None)
         metadata_params["mask_support_semantics"] = ESTIMATOR_MASK_SUPPORT_SEMANTICS
+        if bool(gc_state.get("interpolation_applied", False)):
+            metadata_params["trgc_notch_handling"] = TRGC_NOTCH_HANDLING_SEMANTICS
         metadata["params"] = metadata_params
         metadata.update(
             {
@@ -1084,6 +1078,11 @@ def run_trgc_finalize_metric(
             ),
             "notch_intervals_hz": list(gc_state.get("notch_intervals_hz", [])),
             "interpolation_applied": bool(gc_state.get("interpolation_applied", False)),
+            **(
+                {"trgc_notch_handling": TRGC_NOTCH_HANDLING_SEMANTICS}
+                if bool(gc_state.get("interpolation_applied", False))
+                else {}
+            ),
             "mask_support_semantics": ESTIMATOR_MASK_SUPPORT_SEMANTICS,
             "tensor_shape": [int(item) for item in tensor4d.shape],
             "n_pairs": int(gc_state.get("n_pairs", len(requested_pairs))),
@@ -1139,6 +1138,11 @@ def run_trgc_finalize_metric(
                 gc_state.get("inherited_filter_notch_widths", [])
             ),
             "interpolation_applied": bool(gc_state.get("interpolation_applied", False)),
+            **(
+                {"trgc_notch_handling": TRGC_NOTCH_HANDLING_SEMANTICS}
+                if bool(gc_state.get("interpolation_applied", False))
+                else {}
+            ),
             "mask_support_semantics": ESTIMATOR_MASK_SUPPORT_SEMANTICS,
             "n_channels": len(gc_state.get("channels", [])),
             "n_pairs": int(gc_state.get("n_pairs", len(requested_pairs))),

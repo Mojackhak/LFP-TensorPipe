@@ -25,7 +25,10 @@ from lfptensorpipe.lfp.burst.semantics import (
     has_compatible_burst_value_semantics,
     normalize_burst_estimator_signature,
 )
-from lfptensorpipe.lfp.connectivity import CONNECTIVITY_PADDING_MODE
+from lfptensorpipe.lfp.connectivity import (
+    CONNECTIVITY_PADDING_MODE,
+    TRGC_NOTCH_HANDLING_SEMANTICS,
+)
 from lfptensorpipe.lfp.psi import PSI_COHERENCY_ESTIMATION
 from lfptensorpipe.lfp.mask.annotations import ANNOTATION_SCOPE_SEMANTICS
 from lfptensorpipe.utils.transforms import (
@@ -474,6 +477,13 @@ def _metric_log_signature(
             signature["round_ms"] = _as_float(params.get("round_ms"), 50.0)
         if signature["mask_edge_effects"]:
             signature["mask_support_semantics"] = params.get("mask_support_semantics")
+        if _frequency_interpolation_applied(
+            low_freq=float(signature["low_freq"]),
+            high_freq=float(signature["high_freq"]),
+            step_hz=float(signature["step_hz"]),
+            notch_intervals=notch_intervals,
+        ):
+            signature["trgc_notch_handling"] = params.get("trgc_notch_handling")
         return signature
     if metric_key == "psi":
         if params.get("coherency_estimation") != PSI_COHERENCY_ESTIMATION:
@@ -799,6 +809,13 @@ def _current_metric_signature(
             signature["round_ms"] = float(params["round_ms"])
         if signature["mask_edge_effects"]:
             signature["mask_support_semantics"] = ESTIMATOR_MASK_SUPPORT_SEMANTICS
+        if _frequency_interpolation_applied(
+            low_freq=prepared.metric_low,
+            high_freq=prepared.metric_high,
+            step_hz=prepared.metric_step,
+            notch_intervals=notch_intervals,
+        ):
+            signature["trgc_notch_handling"] = TRGC_NOTCH_HANDLING_SEMANTICS
         return signature
     if metric_key == "psi":
         pairs = _normalize_pairs(prepared.metric_pairs, directed=True)

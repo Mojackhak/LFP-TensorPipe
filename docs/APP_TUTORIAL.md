@@ -1500,6 +1500,41 @@ selected metric. The worker then records any real TRGC preparation failure in
 the TRGC metric log while allowing unrelated metrics to continue under the
 normal per-metric failure-isolation contract.
 
+#### TRGC notch handling
+
+State-space Granger causality (`gc` / `gc_tr`) maps frequency bins onto a
+uniform $[0, \pi]$ grid for inverse-FFT autocovariance estimation and
+Whittle–LWR / innovations-form state-space modeling (Barnett & Seth, 2015).
+Removing notch bins before GC estimation warps the frequency axis and corrupts
+clean frequencies within the same group.
+
+When one or more notch intervals intersect the TRGC frequency grid:
+
+- Every intersecting notch interval must stay strictly inside `[low_freq, high_freq]`
+  (with at least one clean anchor bin on both sides of the interval); notches
+  that touch or cross either grid boundary are rejected without extrapolation.
+- Window groups and GC neighbor padding are constructed on the full uniform
+  frequency grid, extending any group boundary that lands inside a notch out to
+  the nearest clean anchor bin.
+- For each window group intersecting a notch, complex time-frequency
+  coefficients and $2 \times 2$ Hermitian cross-spectral density (CSD) matrices
+  are computed only on clean bins, missing notch bins are reconstructed in the
+  CSD domain via Log-Euclidean Hermitian Positive-Definite (HPD) matrix
+  interpolation (Arsigny et al., 2006), and Barnett–Seth (2015) state-space GC
+  is evaluated on the resulting uniform grid for both forward and time-reversed
+  epochs.
+- The persisted TRGC tensor retains the continuous TRGC values computed on the
+  reconstructed uniform CSD grid (without post-hoc linear interpolation of GC
+  outputs).
+- Groups that do not intersect any notch interval use the standard notch-free
+  path unchanged.
+
+CSD-domain reconstruction repairs spectral troughs left by prior notch
+filtering, but cannot undo sidelobe leakage from strong un-removed line noise.
+When TRGC is planned, prefer model-based line-noise removal in Preprocess
+(`CleanLine`, `MNE spectrum_fit`, `Sinusoidal regression`, or `removePLI`) over
+FIR notch filtering whenever possible.
+
 #### Periodic/Aperiodic stored-value semantics
 
 The names `Periodic` and `Aperiodic` follow the standard SpecParam conceptual

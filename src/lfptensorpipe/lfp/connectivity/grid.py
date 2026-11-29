@@ -50,6 +50,10 @@ from ..common.timefreq import (
 )
 from ..runtime.tensor_helpers import build_annotation_skip_time_mask
 from . import CONNECTIVITY_PADDING_MODE
+from .gc_csd import (
+    TRGC_NOTCH_HANDLING_SEMANTICS,
+    compute_pairwise_gc_time_from_epochs,
+)
 from .selection import resolve_pairs
 
 
@@ -353,6 +357,7 @@ def grid(
     return_connectivity_objects: bool = False,
     ordered_pairs: bool = False,
     annotation_skip_radius_s: float | None = None,
+    notch_intervals: Sequence[Tuple[float, float]] | None = None,
     task_group_id: int | None = None,
     task_time_indices: Sequence[int] | None = None,
     return_task_description: bool = False,
@@ -593,6 +598,31 @@ def grid(
     n_times_tfr = int(times_tfr.size)
     con_objs: list[Any] = []
 
+    is_gc_call = bool(is_gc_method) and bool(multivariate)
+    notch_mask = np.zeros(freqs.size, dtype=bool)
+    if notch_intervals:
+        for interval in notch_intervals:
+            lo, hi = float(interval[0]), float(interval[1])
+            if not np.isfinite(lo) or not np.isfinite(hi) or hi < lo:
+                raise ValueError(f"Invalid notch interval: {interval!r}.")
+            notch_mask |= (freqs >= lo) & (freqs <= hi)
+    has_gc_notch = bool(is_gc_call) and bool(np.any(notch_mask))
+    if has_gc_notch:
+        if bool(notch_mask[0]) or bool(notch_mask[-1]):
+            raise ValueError(
+                "TRGC notch intervals must stay strictly inside the frequency grid "
+                "so clean anchor bins exist on both boundaries."
+            )
+        if return_connectivity_objects:
+            raise ValueError(
+                "return_connectivity_objects=True is not supported when TRGC "
+                "notch CSD reconstruction is active."
+            )
+        if len(method_uses) != 1 or method_uses[0] != "gc":
+            raise ValueError(
+                "TRGC notch CSD reconstruction only supports single-method GC calls."
+            )
+
     def _run_one_group(
         *,
         out_idx: np.ndarray,
@@ -602,6 +632,7 @@ def grid(
         valid_mask: np.ndarray,
         freqs_sub: np.ndarray,
         n_cycles_sub: np.ndarray,
+        clean_mask_sub: np.ndarray | None = None,
     ) -> tuple[np.ndarray, dict[str, np.ndarray], Any, np.ndarray]:
         """Compute connectivity for one frequency group."""
         if out_idx.size == 0:
@@ -636,6 +667,37 @@ def grid(
             # We keep the event centers the same so the output time grid remains aligned.
             ep_data = epochs.get_data(copy=True)
             epochs._data = ep_data[..., ::-1]
+
+        if (
+            has_gc_notch
+            and clean_mask_sub is not None
+            and not bool(np.all(clean_mask_sub))
+        ):
+            keep_pos_i = np.asarray(keep_pos, dtype=int)
+            if keep_pos_i.ndim != 1 or keep_pos_i.size != out_idx.size:
+                raise RuntimeError(
+                    "GC padding mapping error: keep_pos must be 1D and match out_idx size. "
+                    f"Got keep_pos shape={keep_pos_i.shape}, out_idx size={out_idx.size}."
+                )
+            values = compute_pairwise_gc_time_from_epochs(
+                epochs.get_data(copy=False),
+                sfreq=sfreq,
+                freqs=freqs_sub,
+                n_cycles=n_cycles_sub,
+                seeds_idx=seeds_idx.ravel(),
+                targets_idx=targets_idx.ravel(),
+                spectral_mode=spectral_mode_use,
+                gc_n_lags=int(gc_n_lags),
+                padding_s=np.nextafter(float(padding_s), np.inf),
+                decim=int(decim_internal),
+                mt_bandwidth=float(mt_time_bandwidth_product),
+                sm_times=float(sm_times),
+                sm_freqs=int(sm_freqs),
+                sm_kernel=str(sm_kernel),
+                clean_mask=clean_mask_sub,
+            )
+            data_keep = {method_inputs[0]: values[:, :, keep_pos_i]}
+            return out_idx, data_keep, None, valid_mask
 
         conn_kwargs: Dict[str, Any] = dict(
             freqs=freqs_sub,
@@ -716,7 +778,6 @@ def grid(
     # We keep frequency-dependent windowing, but if a window-group has too few frequency bins for GC,
     # we *pad* its frequency index range with neighboring bins, compute GC, and then keep only the
     # original bins in the output tensor.
-    is_gc_call = bool(is_gc_method) and bool(multivariate)
     gc_min_freqs_base: int | None = None
     gc_min_freqs_required: int | None = None
     if is_gc_call:
@@ -758,6 +819,16 @@ def grid(
                 out_idx, n_total=freqs.size, min_size=gc_min_freqs_required
             )
             # Map output indices to their positions within the padded call indices.
+            keep_pos = np.searchsorted(call_idx, out_idx)
+
+        if has_gc_notch and bool(np.any(notch_mask[call_idx])):
+            left = int(call_idx[0])
+            right = int(call_idx[-1])
+            while left > 0 and bool(notch_mask[left]):
+                left -= 1
+            while right < freqs.size - 1 and bool(notch_mask[right]):
+                right += 1
+            call_idx = np.arange(left, right + 1, dtype=int)
             keep_pos = np.searchsorted(call_idx, out_idx)
 
         analysis_half_s = float(np.max(half_per_freq[call_idx]))
@@ -962,6 +1033,11 @@ def grid(
                 gc_min_freqs_base=gc_min_freqs_base,
                 gc_min_freqs_required=gc_min_freqs_required,
                 gc_freq_padding=("neighbors" if is_gc_call else None),
+                **(
+                    {"trgc_notch_handling": TRGC_NOTCH_HANDLING_SEMANTICS}
+                    if has_gc_notch
+                    else {}
+                ),
                 **pair_meta,
             ),
         )
@@ -1004,6 +1080,7 @@ def grid(
             valid_mask=valid_mask,
             freqs_sub=freqs[call_idx],
             n_cycles_sub=n_cycles[call_idx],
+            clean_mask_sub=(~notch_mask[call_idx] if has_gc_notch else None),
         )
         for (
             _group_id,

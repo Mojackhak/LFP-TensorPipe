@@ -313,6 +313,74 @@ def validate_periodic_aperiodic_notch_bounds(params: dict[str, Any]) -> None:
             )
 
 
+def validate_trgc_notch_bounds_on_grid(
+    freqs_full: np.ndarray,
+    notch_intervals: list[tuple[float, float]],
+) -> list[tuple[float, float]]:
+    """Require every intersecting TRGC notch interval to stay strictly interior."""
+    grid = np.asarray(freqs_full, dtype=float).ravel()
+    if grid.size < 2 or not notch_intervals:
+        return []
+    canonical = _canonicalize_notch_intervals_on_grid(grid, notch_intervals)
+    for interval_low, interval_high in canonical:
+        interval_indices = np.flatnonzero(
+            (grid >= float(interval_low)) & (grid <= float(interval_high))
+        )
+        if interval_indices.size == 0:
+            continue
+        if int(interval_indices[0]) == 0 or int(interval_indices[-1]) == grid.size - 1:
+            raise ValueError(
+                "TRGC notch interval "
+                f"[{interval_low:g}, {interval_high:g}] Hz touches or crosses "
+                f"the TRGC frequency-grid boundary [{grid[0]:g}, {grid[-1]:g}] Hz. "
+                "Each intersecting interval must stay strictly inside "
+                "[low_freq, high_freq] so clean anchor bins exist on both sides."
+            )
+    return canonical
+
+
+def validate_trgc_notch_bounds(params: dict[str, Any]) -> None:
+    """Require reconstructable TRGC notch intervals on the uniform frequency grid."""
+    notches, notch_radii = normalize_tensor_metric_notch_params(
+        params.get("notches"),
+        params.get("notch_radii"),
+    )
+    if not notches:
+        return
+
+    try:
+        low_freq = float(params.get("low_freq_hz"))
+        high_freq = float(params.get("high_freq_hz"))
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            "TRGC requires finite numeric low_freq_hz and high_freq_hz to validate notch intervals."
+        ) from exc
+    if not np.isfinite(low_freq) or not np.isfinite(high_freq) or high_freq <= low_freq:
+        raise ValueError(
+            "TRGC frequency range must be finite with high_freq_hz > low_freq_hz."
+        )
+
+    try:
+        step_hz = float(params.get("freq_step_hz"))
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            "TRGC requires a positive frequency step to validate notch intervals."
+        ) from exc
+    if not np.isfinite(step_hz) or step_hz <= 0.0:
+        raise ValueError(
+            "TRGC requires a positive frequency step to validate notch intervals."
+        )
+
+    freqs_full = _build_frequency_grid_runtime(low_freq, high_freq, step_hz)
+    intervals = _compute_notch_intervals_runtime(
+        low_freq=low_freq,
+        high_freq=high_freq,
+        notches=notches,
+        notch_radii=notch_radii,
+    )
+    validate_trgc_notch_bounds_on_grid(freqs_full, intervals)
+
+
 def load_tensor_filter_metric_notch_params(
     context: RecordContext,
 ) -> dict[str, Any] | None:

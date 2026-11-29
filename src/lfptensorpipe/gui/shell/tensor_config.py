@@ -26,6 +26,7 @@ from lfptensorpipe.app.tensor.cpu_budget import (
 )
 from lfptensorpipe.app.tensor.frequency import (
     validate_periodic_aperiodic_notch_bounds,
+    validate_trgc_notch_bounds,
 )
 from lfptensorpipe.app.tensor.orchestration_plan_validation import (
     prepare_metric_plan_inputs,
@@ -542,6 +543,7 @@ class MainWindowTensorConfigMixin:
         validate_periodic_aperiodic_notch_bounds(
             normalized_metric_params["periodic_aperiodic"]
         )
+        validate_trgc_notch_bounds(normalized_metric_params["trgc"])
 
         return (
             {
