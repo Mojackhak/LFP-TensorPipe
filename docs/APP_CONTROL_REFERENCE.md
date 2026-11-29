@@ -162,6 +162,10 @@ GUI controls use one visible-value contract across every stage:
   shown with a red control background or border. Resource states such as
   loading or no available annotations/channels are shown as unavailable rather
   than as user-input errors.
+- Validation colors follow the current value in both directions. Correcting an
+  invalid value restores the control's normal appearance, including its table
+  headers, lists and scrollbars. The control's own styling is preserved across
+  corrections. Making the value invalid again restores the error mark.
 - Invalid draft values do not block navigation, method changes, Cancel,
   Restore Default, or ordinary record-scoped Save. Record UI state preserves
   those values exactly and recomputes validation when reloaded. Uncommitted
