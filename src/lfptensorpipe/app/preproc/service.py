@@ -541,8 +541,10 @@ def apply_ecg_step(
     return ok, message
 
 
-def load_annotations_csv_rows(csv_path: Path) -> tuple[bool, list[dict[str, Any]], str]:
-    return _load_annotations_csv_rows_impl(csv_path)
+def load_annotations_csv_rows(
+    csv_path: Path, *, force_manual: bool = False
+) -> tuple[bool, list[dict[str, Any]], str]:
+    return _load_annotations_csv_rows_impl(csv_path, force_manual=force_manual)
 
 
 def _normalize_annotation_rows(

@@ -2,9 +2,32 @@
 
 from dataclasses import dataclass, field
 from datetime import datetime
-
+import re
 
 MEDTRONIC_STIM_SOURCE = "Medtronic.BrainSenseLfp"
+VIDEO_ANNOTATION_SOURCE = "LFPTensorPipe.VideoAnnotation"
+_VIDEO_ID = re.compile(r"[A-Za-z0-9_-]+", re.ASCII)
+
+
+def video_identifier(value: str) -> str:
+    """Validate an ID used as a local video revision or event name."""
+    if not isinstance(value, str) or not _VIDEO_ID.fullmatch(value):
+        raise ValueError(f"Invalid video identifier {value!r}")
+    return value
+
+
+def split_video_reference(ref: str) -> tuple[str, str]:
+    if not isinstance(ref, str) or ref.count("/") != 1:
+        raise ValueError(f"Invalid video event reference {ref!r}")
+    revision, event = ref.split("/")
+    return video_identifier(revision), video_identifier(event)
+
+
+def video_row_provenance(row: dict) -> dict[str, str]:
+    """Project optional provenance from an annotation row."""
+    if row.get("source") == "video":
+        return {"source": "video", "source_ref": row.get("source_ref", "")}
+    return {}
 
 
 @dataclass(frozen=True, slots=True)
