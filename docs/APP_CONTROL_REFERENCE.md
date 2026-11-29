@@ -292,10 +292,10 @@ order mark, and the packet header's first field is case-insensitive.
 Both layouts read voltage fields directly from their decimal text. For example,
 `0.00000000000000001` and `1e-17` µV both yield `1e-23` V before FIF storage.
 
-In both SceneRay layouts, a missing channel reading in a received row is
-stored as 0 µV and marked `BAD_gap` on that channel for the missing samples.
-A recorded zero remains valid. Re-import the original CSV to recover timing
-or missing-channel annotations in an affected older recording.
+In both SceneRay layouts, `BAD_gap` applies to all channels and marks only
+missing intervals reconstructed from packet indices or the sample clock.
+Blank voltage cells in received rows are stored as 0 µV. Re-importing the
+original CSV applies the current gap annotation rules to the recording.
 
 Legacy CSV, PINS, and Sceneray neural-signal inputs reject positive and negative
 infinity during `Parse`, before canonical Raw construction. Infinity is not
