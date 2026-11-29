@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from lfptensorpipe.app import validate_record_name
 
+from .common import set_control_validation_error
+
 
 def _set_result_placeholder(dialog) -> None:
     dialog._result_label.setText("No parse result yet.")
@@ -75,8 +77,14 @@ def _update_confirm_button_state(dialog) -> None:
 
 
 def _invalidate_parse_state(dialog) -> None:
-    if dialog._parsed is not None and dialog._parsed.provenance:
-        dialog._previous_acquisition = (dialog._parsed.source_path, dialog._parsed.provenance)
+    if dialog._parsed is not None:
+        if dialog._parsed.provenance:
+            dialog._previous_acquisition = (
+                dialog._parsed.source_path,
+                dialog._parsed.provenance,
+            )
+        set_control_validation_error(dialog._sync_configure_button, None)
+        set_control_validation_error(dialog._reset_configure_button, None)
     dialog._parsed = None
     dialog._medtronic_source = None
     dialog._recording_combo.clear()

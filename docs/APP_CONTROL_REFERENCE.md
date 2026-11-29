@@ -207,7 +207,10 @@ required pre-import transforms before the record is committed.
 The preferred opening size is 520 × 340 logical pixels. The layout increases
 the window's minimum size to fit the current font and visible input rows.
 The Sync and Reset reference `Configure...` buttons keep their standard size
-when enabled or disabled. When the dialog opens, the bottom of `Parse Result`
+when enabled or disabled. Changing a parse input disables both buttons and
+clears their previous configuration errors. After parsing, each enabled option
+shows an error until it has a valid saved configuration.
+When the dialog opens, the bottom of `Parse Result`
 aligns with the bottom of `Reset reference`. After parsing, the result panel
 can use the full available height.
 
