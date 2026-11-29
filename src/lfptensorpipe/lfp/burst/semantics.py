@@ -26,14 +26,23 @@ BURST_VALUE_SEMANTICS: Mapping[str, Any] = {
 }
 
 
-def burst_value_semantics() -> dict[str, Any]:
+class BurstNotchBoundaryError(ValueError):
+    """A requested spectral fill has no two-sided in-band support."""
+
+
+def burst_value_semantics(notch_interp_method: str = "none") -> dict[str, Any]:
     """Return a serialization-safe copy of the current Burst value contract."""
-    return dict(BURST_VALUE_SEMANTICS)
+    return {**BURST_VALUE_SEMANTICS, "notch_interpolation": notch_interp_method}
 
 
 def has_current_burst_value_semantics(value: object) -> bool:
     """Return whether a serialized value declares the current Burst contract."""
-    return isinstance(value, Mapping) and dict(value) == dict(BURST_VALUE_SEMANTICS)
+    if not isinstance(value, Mapping):
+        return False
+    method = value.get("notch_interpolation")
+    return method in ("none", "linear", "pchip") and dict(
+        value
+    ) == burst_value_semantics(method)
 
 
 def _positive_finite(value: Any, *, field: str) -> float:

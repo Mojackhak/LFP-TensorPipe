@@ -26,7 +26,16 @@ from mne.time_frequency import tfr_array_morlet, tfr_array_multitaper
 from mne.time_frequency.multitaper import dpss_windows
 from scipy.signal import fftconvolve
 
+from lfptensorpipe.lfp.interp.freq import interior_gaps
+from lfptensorpipe.lfp.interp.methods import interp_pchip_1d
+
 TRGC_NOTCH_HANDLING_SEMANTICS = "csd_log_euclidean_hpd"
+
+TRGC_NOTCH_HANDLING = {
+    "linear": TRGC_NOTCH_HANDLING_SEMANTICS,
+    "pchip": "csd_log_euclidean_pchip_hpd",
+    "coherency_unwrap": "csd_coherency_unwrap_hpd",
+}
 
 _HPD_EIGENVALUE_EPS = 1e-12
 
@@ -57,21 +66,76 @@ def _hermitian_2x2_exp(matrices: np.ndarray) -> np.ndarray:
     return exp_m
 
 
-def _contiguous_true_runs(mask: np.ndarray) -> list[tuple[int, int]]:
-    """Return inclusive (start, end) index pairs for contiguous True runs."""
-    idx = np.flatnonzero(np.asarray(mask, dtype=bool))
-    if idx.size == 0:
-        return []
-    breaks = np.flatnonzero(np.diff(idx) != 1) + 1
-    runs = np.split(idx, breaks)
-    return [(int(run[0]), int(run[-1])) for run in runs if run.size > 0]
+def _coherency_gap(anchors, freqs, donors, left, right, weights, eps):
+    diagonal = np.diagonal(anchors, axis1=-2, axis2=-1).real
+    if not np.all(np.isfinite(anchors)) or np.any(diagonal <= 0):
+        raise ValueError(
+            "Coherency reconstruction requires finite CSD donors with positive auto-power."
+        )
+    safe = _hermitian_2x2_exp(_hermitian_2x2_log(anchors, eps=eps))
+    xx, yy = safe[..., 0, 0].real, safe[..., 1, 1].real
+    kappa = safe[..., 0, 1] / (np.sqrt(xx) * np.sqrt(yy))
+    rho = np.minimum(np.abs(kappa), 1.0 - eps)
+    phase = np.angle(kappa)
+    i = int(np.searchsorted(donors, left))
+    j = i + 1
+    span = freqs[right] - freqs[left]
+
+    def principal(delta):
+        return np.angle(np.exp(1j * delta))
+
+    d0 = principal(phase[..., j] - phase[..., i])
+    turn = np.zeros_like(d0)
+    ambiguous = np.zeros(d0.shape, dtype=bool)
+    assigned = np.zeros(d0.shape, dtype=bool)
+    for a, b in ((i - 1, i), (j, j + 1)):
+        if a < 0 or b >= len(donors):
+            continue
+        step = freqs[donors[b]] - freqs[donors[a]]
+        prediction = principal(phase[..., b] - phase[..., a]) * span / step
+        q = (prediction - d0) / (2 * np.pi)
+        nearest = np.rint(q)
+        tied = np.isclose(
+            np.abs(q - nearest), 0.5, rtol=0.0, atol=8 * np.finfo(float).eps
+        )
+        usable = (rho[..., a] > 0) & (rho[..., b] > 0)
+        ambiguous |= usable & (tied | (assigned & (turn != nearest)))
+        turn = np.where(usable, nearest, turn)
+        assigned |= usable
+    delta = d0 + 2 * np.pi * np.where(ambiguous, 0, turn)
+    both = (rho[..., i] > 0) & (rho[..., j] > 0)
+    origin = np.where(rho[..., i] > 0, phase[..., i], phase[..., j])
+    angle = origin[..., None] + np.where(both, delta, 0.0)[..., None] * weights
+
+    def lerp(values):
+        return (
+            values[..., i, None]
+            + (values[..., j, None] - values[..., i, None]) * weights
+        )
+
+    ax, ay = np.exp(lerp(np.log(xx))), np.exp(lerp(np.log(yy)))
+    xy = np.tanh(lerp(np.arctanh(rho))) * np.sqrt(ax) * np.sqrt(ay) * np.exp(1j * angle)
+    result = np.empty((*xy.shape, 2, 2), complex)
+    result[..., 0, 0], result[..., 1, 1] = ax, ay
+    result[..., 0, 1], result[..., 1, 0] = xy, xy.conj()
+    return result
 
 
 def reconstruct_csd_log_euclidean_hpd(
+    csd_clean, freqs_full, clean_mask, *, eps=_HPD_EIGENVALUE_EPS
+):
+    """Reconstruct notch bins by the original log-Euclidean linear geodesic."""
+    return reconstruct_csd_hpd(
+        csd_clean, freqs_full, clean_mask, method="linear", eps=eps
+    )
+
+
+def reconstruct_csd_hpd(
     csd_clean: np.ndarray,
     freqs_full: np.ndarray,
     clean_mask: np.ndarray,
     *,
+    method: str,
     eps: float = _HPD_EIGENVALUE_EPS,
 ) -> np.ndarray:
     """Reconstruct missing strictly-interior notch bins in 2x2 CSD matrices.
@@ -85,6 +149,9 @@ def reconstruct_csd_log_euclidean_hpd(
     clean_mask : ndarray of bool, shape (n_full,)
         Boolean mask where ``True`` marks retained clean bins and ``False``
         marks missing notch bins to reconstruct. Both endpoints must be clean.
+    method : str
+        Log-Euclidean linear, Log-Euclidean PCHIP, or coherency phase reconstruction
+        selected by the canonical linear, pchip, or coherency_unwrap identifier.
     eps : float
         Relative lower floor applied to eigenvalues before taking the matrix log.
 
@@ -92,8 +159,7 @@ def reconstruct_csd_log_euclidean_hpd(
     -------
     csd_full : ndarray, shape (*batch, n_full, 2, 2)
         Reconstructed complex Hermitian CSD matrices on ``freqs_full`` with
-        clean bins copied verbatim and notch bins reconstructed via Log-Euclidean
-        HPD geodesic interpolation.
+        clean bins copied verbatim and each missing bin reconstructed by the selected HPD method.
     """
     freqs_arr = np.asarray(freqs_full, dtype=float).ravel()
     mask_arr = np.asarray(clean_mask, dtype=bool).ravel()
@@ -113,6 +179,8 @@ def reconstruct_csd_log_euclidean_hpd(
             f"Expected csd_clean shape (*batch, {n_clean}, 2, 2), got {csd_arr.shape}."
         )
 
+    if method not in TRGC_NOTCH_HANDLING:
+        raise ValueError(f"Unsupported TRGC notch interpolation method: {method}")
     if n_clean == freqs_arr.size:
         return csd_arr.copy()
 
@@ -120,8 +188,8 @@ def reconstruct_csd_log_euclidean_hpd(
     csd_full = np.empty((*batch_shape, freqs_arr.size, 2, 2), dtype=np.complex128)
     csd_full[..., mask_arr, :, :] = csd_arr
 
-    missing_runs = _contiguous_true_runs(~mask_arr)
-    for start, end in missing_runs:
+    for start, stop, donors in interior_gaps(mask_arr):
+        end = stop - 1
         left_idx = start - 1
         right_idx = end + 1
         f_left = float(freqs_arr[left_idx])
@@ -131,6 +199,35 @@ def reconstruct_csd_log_euclidean_hpd(
             raise ValueError("freqs_full must be strictly increasing.")
 
         weights = (freqs_arr[start : end + 1] - f_left) / span
+        if method == "coherency_unwrap":
+            csd_full[..., start:stop, :, :] = _coherency_gap(
+                csd_full[..., donors, :, :],
+                freqs_arr,
+                donors,
+                left_idx,
+                right_idx,
+                weights,
+                eps,
+            )
+            continue
+        if method == "pchip":
+            logs = _hermitian_2x2_log(csd_full[..., donors, :, :], eps=eps)
+            entries = np.stack(
+                (
+                    logs[..., 0, 0].real,
+                    logs[..., 1, 1].real,
+                    logs[..., 0, 1].real,
+                    logs[..., 0, 1].imag,
+                ),
+                axis=-2,
+            )
+            vals = interp_pchip_1d(freqs_arr[donors], entries, freqs_arr[start:stop])
+            log_gap = np.empty((*batch_shape, stop - start, 2, 2), complex)
+            log_gap[..., 0, 0], log_gap[..., 1, 1] = vals[..., 0, :], vals[..., 1, :]
+            log_gap[..., 0, 1] = vals[..., 2, :] + 1j * vals[..., 3, :]
+            log_gap[..., 1, 0] = log_gap[..., 0, 1].conj()
+            csd_full[..., start:stop, :, :] = _hermitian_2x2_exp(log_gap)
+            continue
         log_left = _hermitian_2x2_log(csd_full[..., left_idx, :, :], eps=eps)
         log_right = _hermitian_2x2_log(csd_full[..., right_idx, :, :], eps=eps)
 
@@ -378,6 +475,7 @@ def compute_pairwise_gc_time_from_epochs(
     sm_freqs: int = 1,
     sm_kernel: str = "hanning",
     clean_mask: np.ndarray | None = None,
+    notch_interp_method: str = "linear",
 ) -> np.ndarray:
     """Compute time-resolved pairwise spectral GC with optional CSD notch reconstruction.
 
@@ -557,11 +655,16 @@ def compute_pairwise_gc_time_from_epochs(
         csd_clean[:, :, 0, 1] = s_ab
         csd_clean[:, :, 1, 0] = np.conj(s_ab)
 
-        csd_uniform = (
-            reconstruct_csd_log_euclidean_hpd(csd_clean, freqs_arr, mask_arr)
-            if has_missing
-            else csd_clean
-        )
+        csd_uniform = csd_clean
+        if has_missing:
+            try:
+                csd_uniform = reconstruct_csd_hpd(
+                    csd_clean, freqs_arr, mask_arr, method=notch_interp_method
+                )
+            except ValueError as exc:
+                raise ValueError(
+                    f"TRGC pair {(a_ch, b_ch)}, group {freqs_arr[0]:g}–{freqs_arr[-1]:g} Hz: {exc}"
+                ) from exc
         gc_a_to_b, gc_b_to_a = state_space_gc_from_csd(csd_uniform, n_lags=int(gc_n_lags))
         gc_by_directed[(a_ch, b_ch)] = gc_a_to_b
         gc_by_directed[(b_ch, a_ch)] = gc_b_to_a
@@ -576,5 +679,6 @@ __all__ = [
     "TRGC_NOTCH_HANDLING_SEMANTICS",
     "compute_pairwise_gc_time_from_epochs",
     "reconstruct_csd_log_euclidean_hpd",
+    "reconstruct_csd_hpd",
     "state_space_gc_from_csd",
 ]

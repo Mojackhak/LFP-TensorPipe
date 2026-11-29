@@ -255,7 +255,17 @@ def _merge_gap_runs(
 
 
 def _repair_candidate(
-    x, invalid, protected, points, kind, settings, start, stop, record_key, channel
+    x,
+    invalid,
+    protected,
+    points,
+    kind,
+    settings,
+    start,
+    stop,
+    record_key,
+    channel,
+    finite_masked,
 ):
     method = settings["method"]
     count = settings.get("context_samples", 1)
@@ -266,22 +276,24 @@ def _repair_candidate(
         return left, right, None, "protected_target"
     if left < 0 or right > x.size:
         return left, right, None, "missing_endpoint"
-    if (
-        invalid[left:start].any()
-        or invalid[stop:right].any()
-        or not np.isfinite(x[left:start]).all()
-        or not np.isfinite(x[stop:right]).all()
-    ):
-        return left, right, None, "invalid_support"
-    if any(left < point < right for point in points):
-        return left, right, None, "point_boundary"
-    if kind == "peaks" and (x[start] - x[start - 1]) * (x[stop] - x[stop - 1]) >= 0:
-        return left, right, None, "not_transient"
+
+    def unavailable(lo, hi):
+        support = invalid[lo:hi]
+        return support if finite_masked else support | ~np.isfinite(x[lo:hi])
+
     if method in ("linear", "pchip"):
+        if unavailable(left, start).any() or unavailable(stop, right).any():
+            return left, right, None, "invalid_support"
+        if any(left < point < right for point in points):
+            return left, right, None, "point_boundary"
+        if kind == "peaks" and (x[start] - x[start - 1]) * (x[stop] - x[stop - 1]) >= 0:
+            return left, right, None, "not_transient"
         anchors = np.r_[left:start, stop:right]
         interp = interp_linear_1d if method == "linear" else interp_pchip_1d
         return left, right, interp(anchors, x[anchors], np.arange(start, stop)), None
 
+    if any(left < point < right for point in points):
+        return left, right, None, "point_boundary"
     size = stop - start
     target = (
         size + 2 if method == "empirical_residual" else int(np.clip(4 * size, 32, 256))
@@ -295,12 +307,14 @@ def _repair_candidate(
         if stop < point < right:
             right = point
             clipped_by_point = True
-    bad_left = np.flatnonzero(invalid[left:start] | ~np.isfinite(x[left:start]))
-    bad_right = np.flatnonzero(invalid[stop:right] | ~np.isfinite(x[stop:right]))
+    bad_left = np.flatnonzero(unavailable(left, start))
+    bad_right = np.flatnonzero(unavailable(stop, right))
     if bad_left.size:
         left += int(bad_left[-1]) + 1
     if bad_right.size:
         right = stop + int(bad_right[0])
+    if left == start or right == stop:
+        return left, right, None, "invalid_support"
     reason = "point_boundary" if clipped_by_point else "invalid_support"
     rng = np.random.default_rng(
         interpolation_seed(record_key, "signal_repair", method, channel, start, stop)
@@ -499,6 +513,7 @@ def repair_signal(raw: mne.io.BaseRaw, params: dict[str, Any], *, record_key: st
                     stop,
                     record_key,
                     ch,
+                    peaks_enabled,
                 )
                 for ch in target_channels
             ]
@@ -625,6 +640,7 @@ def repair_signal(raw: mne.io.BaseRaw, params: dict[str, Any], *, record_key: st
                     stop,
                     record_key,
                     channel,
+                    peaks_enabled,
                 )
                 record = {
                     "channel": channel,

@@ -119,7 +119,7 @@ def normalize_burst_threshold_payload(value: Any) -> dict[str, Any]:
         raise ValueError(
             "Burst threshold value_semantics must declare threshold-normalized magnitude."
         )
-    value_semantics = burst_value_semantics()
+    value_semantics = dict(raw_semantics)
     estimator = normalize_burst_estimator_signature(value.get("estimator"))
     if value.get("kind") != BURST_THRESHOLD_KIND:
         raise ValueError(
@@ -149,6 +149,16 @@ def normalize_burst_threshold_payload(value: Any) -> dict[str, Any]:
             "frequency_grid_hz" in band_value and estimator["method"] != "hilbert"
         )
         expected_keys = _BAND_KEYS | {"frequency_grid_hz"} if has_grid else _BAND_KEYS
+        band_method = band_value.get("notch_interp_method", "none")
+        if "notch_interp_method" in band_value:
+            expected_keys = expected_keys | {"notch_interp_method"}
+        if band_method not in ("none", "linear", "pchip") or (
+            band_method != "none"
+            and (not has_grid or band_method != value_semantics["notch_interpolation"])
+        ):
+            raise ValueError(
+                f"{field}.notch_interp_method is incompatible with the spectral estimator."
+            )
         _require_exact_keys(band_value, expected=expected_keys, field=field)
         name = _normalize_label(band_value.get("name"), field=f"{field}.name")
         segments = _normalize_segments(
@@ -156,6 +166,8 @@ def normalize_burst_threshold_payload(value: Any) -> dict[str, Any]:
             field=f"{field}.segments_hz",
         )
         band = {"name": name, "segments_hz": segments}
+        if band_method != "none":
+            band["notch_interp_method"] = band_method
         if has_grid:
             grid = band_value["frequency_grid_hz"]
             if not isinstance(grid, list) or not grid:
@@ -173,6 +185,10 @@ def normalize_burst_threshold_payload(value: Any) -> dict[str, Any]:
             band["frequency_grid_hz"] = frequencies
         bands.append(band)
         band_names.append(name)
+    if value_semantics["notch_interpolation"] != "none" and not any(
+        "notch_interp_method" in row for row in bands
+    ):
+        raise ValueError("Burst notch interpolation requires an interpolated band.")
     if len(set(band_names)) != len(band_names):
         raise ValueError("bands must contain unique case-sensitive names.")
 
@@ -254,6 +270,7 @@ def build_burst_threshold_payload(
     values: Any,
     estimator: Mapping[str, Any],
     frequency_grid_hz_by_band: Mapping[str, Sequence[float]] | None = None,
+    notch_methods_by_band: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Build a canonical threshold payload from a completed Burst run."""
     estimator = normalize_burst_estimator_signature(estimator)
@@ -269,6 +286,9 @@ def build_burst_threshold_payload(
     ]
     if estimator["method"] != "hilbert":
         for row in band_rows:
+            method = (notch_methods_by_band or {}).get(row["name"], "none")
+            if method != "none":
+                row["notch_interp_method"] = method
             row["frequency_grid_hz"] = (
                 list(frequency_grid_hz_by_band[row["name"]])
                 if frequency_grid_hz_by_band is not None
@@ -279,7 +299,16 @@ def build_burst_threshold_payload(
     array = np.asarray(values, dtype=float)
     payload = {
         "kind": BURST_THRESHOLD_KIND,
-        "value_semantics": burst_value_semantics(),
+        "value_semantics": burst_value_semantics(
+            next(
+                (
+                    row["notch_interp_method"]
+                    for row in band_rows
+                    if "notch_interp_method" in row
+                ),
+                "none",
+            )
+        ),
         "estimator": estimator,
         "channels": [str(item) for item in channels],
         "bands": band_rows,
@@ -295,6 +324,7 @@ def select_burst_threshold_subset(
     bands: Mapping[str, Any],
     estimator: Mapping[str, Any],
     frequency_grid_hz_by_band: Mapping[str, Sequence[float]] | None = None,
+    notch_methods_by_band: Mapping[str, str] | None = None,
 ) -> tuple[np.ndarray, dict[str, Any]]:
     """Select and reorder a compatible payload to the requested runtime subset."""
     normalized = normalize_burst_threshold_payload(payload)
@@ -352,10 +382,17 @@ def select_burst_threshold_subset(
         values=selected,
         estimator=expected_estimator,
         frequency_grid_hz_by_band=frequency_grid_hz_by_band,
+        notch_methods_by_band=notch_methods_by_band,
     )
     if expected_estimator["method"] != "hilbert":
         for row in subset["bands"]:
             source = normalized["bands"][payload_band_index[row["name"]]]
+            if source.get("notch_interp_method", "none") != row.get(
+                "notch_interp_method", "none"
+            ):
+                raise ValueError(
+                    f"Incompatible Burst thresholds (notch interpolation mismatch: {row['name']})."
+                )
             if (
                 recorded_burst_band_grid(source, expected_estimator["freq_step_hz"])
                 != row["frequency_grid_hz"]

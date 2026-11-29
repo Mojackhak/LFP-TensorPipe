@@ -257,6 +257,7 @@ def interpolated_support_radii_seconds(
     freqs_compute: np.ndarray,
     radii_compute_s: np.ndarray,
     freqs_full: np.ndarray,
+    method: str = "linear",
 ) -> np.ndarray:
     """Propagate retained-frequency support to notch-reconstructed cells."""
     compute = np.asarray(freqs_compute, dtype=float).ravel()
@@ -290,11 +291,38 @@ def interpolated_support_radii_seconds(
     result = np.full(full.size, float(np.max(radii)), dtype=float)
     for compute_index, full_index in enumerate(compute_positions):
         result[full_index] = radii[compute_index]
-    for left_index, right_index in zip(compute_positions, compute_positions[1:]):
-        if right_index - left_index <= 1:
-            continue
-        donor_radius = max(result[left_index], result[right_index])
-        result[left_index + 1 : right_index] = donor_radius
+    from lfptensorpipe.lfp.interp.freq import (
+        interior_gaps,
+        equal_width_donors,
+        spectral_ar_context,
+    )
+
+    keep = np.zeros(full.size, dtype=bool)
+    keep[compute_positions] = True
+    for start, stop, donors in interior_gaps(keep):
+        if method == "linear":
+            donors = [start - 1, stop]
+        elif method == "empirical_residual":
+            bounds = equal_width_donors(keep, start, stop)
+            if not bounds:
+                raise ValueError(
+                    "Empirical residual support requires an equal-width donor segment."
+                )
+            donors = np.r_[
+                start - 1,
+                stop,
+                np.concatenate([np.arange(a, b + 1) for a, b in bounds]),
+            ]
+        elif method == "ar_conditional":
+            context = spectral_ar_context(keep, start, stop)
+            if context < 4:
+                raise ValueError(
+                    "AR support requires four consecutive measured bins on each side."
+                )
+            donors = np.r_[start - context : start, stop : stop + context]
+        elif method != "pchip":
+            raise ValueError(f"Unknown scalar notch interpolation method: {method}")
+        result[start:stop] = np.max(result[donors])
     return result
 
 

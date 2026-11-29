@@ -22,6 +22,8 @@ from typing import Any, Dict, Literal
 
 import numpy as np
 from scipy.signal import savgol_filter
+
+from .methods import interp_linear_1d, interp_pchip_1d
 from lfptensorpipe.utils.transforms import (
     TransformMode,
     TransformPolicy,
@@ -30,7 +32,7 @@ from lfptensorpipe.utils.transforms import (
     get_transform_pair,
 )
 
-InterpMethod = Literal["linear", "savgol"]
+InterpMethod = Literal["linear", "savgol", "pchip"]
 OnMismatch = Literal["raise", "interpolate"]
 
 
@@ -176,6 +178,86 @@ def _normalize_savgol_params(
     return w, p
 
 
+def interior_gaps(keep):
+    """Yield each bracketed missing run and its consecutive measured PCHIP donors."""
+    kept = np.flatnonzero(keep)
+    for index in np.flatnonzero(np.diff(kept) > 1):
+        left, right = kept[index : index + 2]
+        donors = [left, right]
+        if left > 0 and keep[left - 1]:
+            donors.insert(0, left - 1)
+        if right + 1 < len(keep) and keep[right + 1]:
+            donors.append(right + 1)
+        yield int(left + 1), int(right), np.asarray(donors)
+
+
+def equal_width_donors(keep, start, stop):
+    """Inclusive endpoint pairs for the immediately adjacent clean donor segments."""
+    width = stop - start + 2
+    return tuple(
+        (left, left + width - 1)
+        for left in (start - width, stop)
+        if left >= 0 and left + width <= len(keep) and keep[left : left + width].all()
+    )
+
+
+def spectral_ar_context(keep, start, stop):
+    """Equal consecutive model-grid support available for a spectral AR gap."""
+    target = min(16, max(6, 2 * (stop - start)))
+    left = keep[max(0, start - target) : start][::-1]
+    right = keep[stop : stop + target]
+    # Accumulated AND counts the consecutive True prefix of each flank.
+    return int(
+        min(
+            np.logical_and.accumulate(left).sum(),
+            np.logical_and.accumulate(right).sum(),
+        )
+    )
+
+
+def fill_fixed_frequency_gaps(
+    values, coords, keep, *, axis, method, transform_mode="none"
+):
+    """Insert missing bins, copying measured bins and propagating invalid donors."""
+    measured = np.moveaxis(values, axis, -1)
+    output = np.full(
+        (*measured.shape[:-1], len(coords)),
+        np.nan,
+        dtype=np.result_type(measured.dtype, float),
+    )
+    rows = output.reshape(-1, len(coords))
+    rows[:, keep] = measured.reshape(len(rows), measured.shape[-1])
+    forward, inverse = get_transform_pair(transform_mode)
+    if method not in ("linear", "pchip"):
+        raise ValueError(f"Unsupported scalar gap method: {method}")
+    interp = interp_pchip_1d if method == "pchip" else interp_linear_1d
+    for start, stop, donors in interior_gaps(keep):
+        if method == "linear":
+            donors = np.array([start - 1, stop])
+        samples = forward(rows[:, donors])
+        finite = np.isfinite(samples).all(axis=1)
+        if finite.any():
+            rows[finite, start:stop] = inverse(
+                interp(coords[donors], samples[finite], coords[start:stop])
+            )
+    return np.moveaxis(output, -1, axis)
+
+
+def _pchip_subset(data, freqs_out, mapping, axis, transform_mode):
+    if not mapping["is_subset"]:
+        raise ValueError("PCHIP notch interpolation requires a subset frequency grid.")
+    keep = np.ones(len(freqs_out), dtype=bool)
+    keep[mapping["missing_out_idx"]] = False
+    return fill_fixed_frequency_gaps(
+        data,
+        np.asarray(freqs_out),
+        keep,
+        axis=axis,
+        method="pchip",
+        transform_mode=transform_mode,
+    )
+
+
 def interpolate_freq_axis(
     tensor: np.ndarray,
     *,
@@ -194,6 +276,7 @@ def interpolate_freq_axis(
       - method="linear": piecewise-linear interpolation onto freqs_out only
         within each series' finite input-frequency interval. Outputs outside
         that closed interval remain NaN.
+      - method="pchip": reconstruct interior subset gaps with fixed finite donors.
       - method="savgol": linear interpolation first; then apply Savitzky-Golay
         smoothing ONLY to bins that are missing in freqs_in and lie within the
         same finite input-frequency interval (requires subset match).
@@ -228,6 +311,12 @@ def interpolate_freq_axis(
             "freqs_in must be a subset of freqs_out within the matching tolerance. "
             "Set on_mismatch='interpolate' to resample onto a different grid."
         )
+    if method == "pchip":
+        data = np.asarray(tensor)
+        filled = _pchip_subset(data, x_out, info, axis_i, "none")
+        return (
+            filled.astype(data.dtype, copy=False) if data.dtype.kind == "f" else filled
+        )
     if method == "savgol" and not is_subset:
         warnings.warn(
             "freqs_in is not a subset of freqs_out; falling back to pure linear interpolation "
@@ -255,10 +344,10 @@ def interpolate_freq_axis(
             continue
         x_finite = x_in[finite]
         bounded = (x_out >= x_finite[0]) & (x_out <= x_finite[-1])
-        y_out[i, bounded] = np.interp(
-            x_out[bounded],
+        y_out[i, bounded] = interp_linear_1d(
             x_finite,
             yi[finite],
+            x_out[bounded],
         )
 
     if method_eff == "savgol":
@@ -289,7 +378,7 @@ def interpolate_freq_axis(
                 replace_positions = np.searchsorted(bounded_idx, replace_idx)
                 y_out[i, replace_idx] = y_sg[replace_positions]
     elif method_eff != "linear":
-        raise ValueError("method must be 'linear' or 'savgol'.")
+        raise ValueError("method must be 'linear', 'pchip', or 'savgol'.")
 
     out = y_out.reshape(*orig_shape[:-1], x_out.size)
     out = np.moveaxis(out, -1, axis_i)
@@ -320,7 +409,7 @@ def interpolate_freq_axis_transformed(
         freqs_in: Frequency grid corresponding to tensor on `axis`.
         freqs_out: Target full frequency grid.
         axis: Frequency axis index (can be negative, e.g., -2).
-        method: "linear" or "savgol" (see interpolate_freq_axis).
+        method: "linear", "pchip", or "savgol" (see interpolate_freq_axis).
         transform_mode: Transform mode applied BEFORE interpolation and inverted AFTER.
         savgol_window/polyorder: used only if method="savgol".
         freq_match_tol_hz/on_mismatch: passed through to interpolate_freq_axis.
@@ -339,6 +428,12 @@ def interpolate_freq_axis_transformed(
             savgol_polyorder=savgol_polyorder,
             freq_match_tol_hz=freq_match_tol_hz,
             on_mismatch=on_mismatch,
+        )
+
+    if method == "pchip":
+        mapping = diff_freq_grids(freqs_in, freqs_out, tol_hz=freq_match_tol_hz)
+        return _pchip_subset(
+            np.asarray(tensor, dtype=float), freqs_out, mapping, axis, transform_mode
         )
 
     forward, inverse = get_transform_pair(transform_mode)
@@ -404,6 +499,31 @@ def interpolate_tensor_with_metadata_transformed(
         on_mismatch=on_mismatch,
     )
 
+    meta_i = _interpolation_metadata(
+        metadata,
+        freqs_in,
+        freqs_out,
+        axis,
+        method,
+        transform_mode,
+        freq_match_tol_hz,
+        savgol_window,
+        savgol_polyorder,
+    )
+    return tensor_i, meta_i
+
+
+def _interpolation_metadata(
+    metadata,
+    freqs_in,
+    freqs_out,
+    axis,
+    method,
+    transform_mode,
+    freq_match_tol_hz=None,
+    savgol_window=11,
+    savgol_polyorder=2,
+):
     meta_i: Dict[str, Any] = copy.deepcopy(metadata)
     meta_i.setdefault("axes", {})
     meta_i["axes"]["freq"] = np.asarray(freqs_out, dtype=float)
@@ -442,7 +562,7 @@ def interpolate_tensor_with_metadata_transformed(
         meta_i["params"]["savgol_window"] = int(savgol_window)
         meta_i["params"]["savgol_polyorder"] = int(savgol_polyorder)
 
-    return tensor_i, meta_i
+    return meta_i
 
 
 def interpolate_tensor_with_metadata_policy(
