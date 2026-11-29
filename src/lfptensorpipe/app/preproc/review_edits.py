@@ -203,14 +203,24 @@ def without_repair_roundtrips(edits, raw, intervals):
         return edits
     sfreq = raw.info["sfreq"]
     def sample_key(onset, duration, desc, channels):
-        return desc, tuple(channels), round(onset * sfreq), round((onset + duration) * sfreq)
+        return (
+            desc,
+            tuple(sorted(channels)),
+            round(onset * sfreq),
+            round((onset + duration) * sfreq),
+        )
 
     managed = set()
     for item in intervals:
         if "accepted" not in item:
             continue
         label = "INTERPOLATED_gap" if item["kind"] == "gaps" else "INTERPOLATED_peak"
-        managed.add((label, (item["channel"],), item["start_sample"], item["stop_sample"]))
+        if item.get("channel") is None and "channels" in item:
+            channels = tuple(sorted(item["channels"]))
+            scope = () if len(channels) == len(raw.ch_names) else channels
+        else:
+            scope = (item["channel"],)
+        managed.add((label, scope, item["start_sample"], item["stop_sample"]))
         for onset, duration, desc, channels, *_ in item["gap_annotations"]:
             managed.add(sample_key(onset - raw.first_time, duration, desc, channels))
 

@@ -21,6 +21,7 @@ def default_signal_repair_params() -> dict[str, Any]:
         "gaps": {
             "enabled": False,
             "method": "linear",
+            "per_channel": False,
             "max_samples": 1,
             "context_samples": 2,
         },
@@ -61,6 +62,11 @@ def normalize_signal_repair_params(params: dict[str, Any]) -> dict[str, Any]:
         if method not in ("linear", "pchip"):
             raise ValueError(f"Unknown {kind} interpolation method: {method}")
         selected = {"enabled": True, "method": method}
+        if kind == "gaps":
+            per_channel = values["per_channel"]
+            if not isinstance(per_channel, bool):
+                raise ValueError("gaps.per_channel must be boolean.")
+            selected["per_channel"] = per_channel
         detector = values.get("detection_method", "amplitude_mad")
         if kind == "peaks":
             if detector not in ("amplitude_mad", "local_discontinuity", "local_zscore"):
@@ -240,6 +246,16 @@ def _merge_gap_runs(
     return runs
 
 
+def _interpolate_values(
+    x: np.ndarray, left: int, start: int, stop: int, right: int, method: str
+) -> np.ndarray:
+    anchors = np.r_[np.arange(left, start), np.arange(stop, right)]
+    targets = np.arange(start, stop)
+    if method == "linear":
+        return np.interp(targets, anchors, x[anchors])
+    return PchipInterpolator(anchors, x[anchors], extrapolate=False)(targets)
+
+
 def repair_signal(raw: mne.io.BaseRaw, params: dict[str, Any]):
     """Return a repaired copy and factual diagnostics; never mutate the input."""
     effective = normalize_signal_repair_params(params)
@@ -258,6 +274,9 @@ def repair_signal(raw: mne.io.BaseRaw, params: dict[str, Any]):
         if channel not in bad_channels and channel_type in signal_types
     }
     gaps_enabled = effective["gaps"]["enabled"]
+    gaps_per_channel = (
+        bool(effective["gaps"]["per_channel"]) if gaps_enabled else False
+    )
     peaks_enabled = effective["peaks"]["enabled"]
     raw_annotations = raw.annotations
     source_extras = getattr(raw_annotations, "extras", None)
@@ -265,12 +284,13 @@ def repair_signal(raw: mne.io.BaseRaw, params: dict[str, Any]):
     gaps_by_channel: dict[str, list[tuple[int, int, int]]] = {
         channel: [] for channel in eligible
     }
-    channels_by_gap = {}
+    channels_by_gap: dict[int, tuple[str, ...]] = {}
     for index, (label, scope) in enumerate(zip(labels, raw_annotations.ch_names)):
         if label == "bad_gap":
-            affected = eligible.keys() & scope if scope else eligible
+            affected = tuple(ch for ch in eligible if not scope or ch in scope)
             if affected:
                 channels_by_gap[index] = affected
+    projected_gaps: list[tuple[int, int, int, tuple[str, ...]]] = []
     if channels_by_gap:
         indices = list(channels_by_gap)
         onsets = raw_annotations.onset[indices] - raw.first_time
@@ -278,7 +298,9 @@ def repair_signal(raw: mne.io.BaseRaw, params: dict[str, Any]):
         bounds = raw.time_as_index(times, use_rounding=True).clip(0, raw.n_times)
         for index, (start, stop) in sorted(zip(indices, bounds), key=lambda x: x[1][0]):
             gap = (int(start), int(stop), index)
-            for channel in channels_by_gap[index]:
+            affected = channels_by_gap[index]
+            projected_gaps.append((int(start), int(stop), index, affected))
+            for channel in affected:
                 gaps_by_channel[channel].append(gap)
 
     active_channels = tuple(
@@ -302,10 +324,189 @@ def repair_signal(raw: mne.io.BaseRaw, params: dict[str, Any]):
     repaired_gap_channels: dict[int, set[str]] = {}
     annotations = []
     intervals = []
+
+    grouped_gap_runs: list[tuple[int, int, list[int], list[str]]] = []
+    grouped_runs_by_channel: dict[str, list[tuple[int, int]]] = {
+        channel: [] for channel in active_channels
+    }
+    if gaps_enabled and not gaps_per_channel:
+        grouped_sets: list[tuple[int, int, list[int], set[str]]] = []
+        for start, stop, index, affected in projected_gaps:
+            if start == stop:
+                intervals.append(
+                    {
+                        "channel": None,
+                        "channels": list(affected),
+                        "kind": "gaps",
+                        "start_sample": start,
+                        "stop_sample": stop,
+                        "method": effective["gaps"]["method"],
+                        "source": "raw:BAD_gap",
+                        "status": "skipped",
+                        "reason": "empty_sample_support",
+                    }
+                )
+                continue
+            if grouped_sets and start <= grouped_sets[-1][1]:
+                run_start, run_stop, members, ch_set = grouped_sets[-1]
+                members.append(index)
+                ch_set.update(affected)
+                grouped_sets[-1] = (run_start, max(run_stop, stop), members, ch_set)
+            else:
+                grouped_sets.append((start, stop, [index], set(affected)))
+        for start, stop, members, ch_set in grouped_sets:
+            target_channels = [ch for ch in eligible if ch in ch_set]
+            grouped_gap_runs.append((start, stop, members, target_channels))
+            for ch in target_channels:
+                grouped_runs_by_channel[ch].append((start, stop))
+
+    invalid_by_channel: dict[str, np.ndarray] = {}
+    points_by_channel: dict[str, list[int]] = {}
+    gap_runs_by_channel: dict[str, list[tuple[int, int, list[int]]]] = {}
+    peak_runs_by_channel: dict[str, list[tuple[int, int, tuple[()]]]] = {}
     for channel, channel_index in eligible.items():
+        if channel not in mask_rows:
+            continue
         gaps = gaps_by_channel[channel]
-        if gaps_enabled:
-            for start, stop, _ in gaps:
+        x = output._data[channel_index]
+        row = mask_rows[channel]
+        invalid = protected[row].copy()
+        gap_runs = _merge_gap_runs(gaps)
+        gap_runs_by_channel[channel] = gap_runs
+        for start, stop, _ in gap_runs:
+            invalid[start:stop] = True
+        for start, stop in grouped_runs_by_channel[channel]:
+            invalid[start:stop] = True
+        points = sorted(
+            set(protected_points[row]).union(
+                start
+                for start, _, index in gaps
+                if raw_annotations.duration[index] == 0 and 0 < start < raw.n_times
+            )
+        )
+        points_by_channel[channel] = points
+        peak_runs: list[tuple[int, int, tuple[()]]] = []
+        if peaks_enabled:
+            valid = ~invalid
+            np.isfinite(x, out=valid, where=valid)
+            invalid = ~valid
+            detector = (
+                _discontinuity_candidates
+                if effective["peaks"]["detection_method"] == "local_discontinuity"
+                else _peak_candidates
+            )
+            peaks = detector(x, invalid, sfreq, effective["peaks"], points)
+            invalid |= peaks
+            peak_runs = [(int(start), int(stop), ()) for start, stop in _runs(peaks)]
+        invalid_by_channel[channel] = invalid
+        peak_runs_by_channel[channel] = peak_runs
+
+    if gaps_enabled and not gaps_per_channel:
+        settings = effective["gaps"]
+        count = 1 if settings["method"] == "linear" else settings["context_samples"]
+        for start, stop, gap_indices, target_channels in grouped_gap_runs:
+            left, right = start - count, stop + count
+            record = {
+                "channel": None,
+                "channels": target_channels,
+                "kind": "gaps",
+                "start_sample": start,
+                "stop_sample": stop,
+                "method": settings["method"],
+                "source": "raw:BAD_gap",
+                "support_start_sample": left,
+                "support_stop_sample": right,
+            }
+            reason = None
+            if stop - start > settings["max_samples"]:
+                reason = "too_long"
+            elif any(
+                protected[mask_rows[ch], start:stop].any() for ch in target_channels
+            ):
+                reason = "protected_target"
+            elif left < 0 or right > raw.n_times:
+                reason = "missing_endpoint"
+            elif any(
+                invalid_by_channel[ch][left:start].any()
+                or invalid_by_channel[ch][stop:right].any()
+                or (
+                    not peaks_enabled
+                    and (
+                        not np.isfinite(output._data[eligible[ch], left:start]).all()
+                        or not np.isfinite(output._data[eligible[ch], stop:right]).all()
+                    )
+                )
+                for ch in target_channels
+            ):
+                reason = "invalid_support"
+            elif any(
+                left < point < right
+                for ch in target_channels
+                for point in points_by_channel[ch]
+            ):
+                reason = "point_boundary"
+            if reason is not None:
+                intervals.append({**record, "status": "skipped", "reason": reason})
+                continue
+            original_samples = []
+            interpolated_samples = []
+            for ch in target_channels:
+                x = output._data[eligible[ch]]
+                values = _interpolate_values(
+                    x, left, start, stop, right, settings["method"]
+                )
+                # Anchors exclude every candidate, and repair targets are disjoint.
+                original_samples.append(x[start:stop].tolist())
+                interpolated_samples.append(values.tolist())
+                x[start:stop] = values
+            target_tuple = tuple(target_channels)
+            annot_scope = () if len(target_tuple) == len(channels) else target_tuple
+            annotations.append(
+                (
+                    raw.first_time + start / sfreq,
+                    (stop - start) / sfreq,
+                    "INTERPOLATED_gap",
+                    annot_scope,
+                    None,
+                )
+            )
+            target_set = set(target_channels)
+            gap_annotations = []
+            for index in gap_indices:
+                source_scope = raw_annotations.ch_names[index]
+                covered = [
+                    ch for ch in (source_scope or channels) if ch in target_set
+                ]
+                repaired_gap_channels.setdefault(index, set()).update(covered)
+                restore_scope = (
+                    []
+                    if not source_scope and len(covered) == len(channels)
+                    else covered
+                )
+                original = [
+                    float(raw_annotations.onset[index]),
+                    float(raw_annotations.duration[index]),
+                    str(raw_annotations.description[index]),
+                    restore_scope,
+                ]
+                if source_extras is not None and source_extras[index]:
+                    original.append(dict(source_extras[index]))
+                gap_annotations.append(original)
+            intervals.append(
+                {
+                    **record,
+                    "status": "repaired",
+                    "reason": None,
+                    "accepted": True,
+                    "original_samples": original_samples,
+                    "interpolated_samples": interpolated_samples,
+                    "gap_annotations": gap_annotations,
+                }
+            )
+
+    for channel, channel_index in eligible.items():
+        if gaps_enabled and gaps_per_channel:
+            for start, stop, _ in gaps_by_channel[channel]:
                 if start != stop:
                     continue
                 intervals.append(
@@ -325,33 +526,11 @@ def repair_signal(raw: mne.io.BaseRaw, params: dict[str, Any]):
         x = output._data[channel_index]
         row = mask_rows[channel]
         protected_target = protected[row]
-        invalid = protected_target.copy()
-        gap_runs = _merge_gap_runs(gaps)
-        for start, stop, _ in gap_runs:
-            invalid[start:stop] = True
-        points = sorted(
-            set(protected_points[row]).union(
-                start
-                for start, _, index in gaps
-                if raw_annotations.duration[index] == 0 and 0 < start < raw.n_times
-            )
-        )
-        peak_runs = ()
-        if peaks_enabled:
-            valid = ~invalid
-            np.isfinite(x, out=valid, where=valid)
-            invalid = ~valid
-            detector = (
-                _discontinuity_candidates
-                if effective["peaks"]["detection_method"] == "local_discontinuity"
-                else _peak_candidates
-            )
-            peaks = detector(x, invalid, sfreq, effective["peaks"], points)
-            invalid |= peaks
-            peak_runs = ((int(start), int(stop), ()) for start, stop in _runs(peaks))
+        invalid = invalid_by_channel[channel]
+        points = points_by_channel[channel]
         for kind, runs in (
-            ("gaps", gap_runs if gaps_enabled else ()),
-            ("peaks", peak_runs),
+            ("gaps", gap_runs_by_channel[channel] if gaps_per_channel else ()),
+            ("peaks", peak_runs_by_channel[channel]),
         ):
             settings = effective[kind]
             for start, stop, gap_indices in runs:
@@ -410,14 +589,9 @@ def repair_signal(raw: mne.io.BaseRaw, params: dict[str, Any]):
                 if reason is not None:
                     intervals.append({**record, "status": "skipped", "reason": reason})
                     continue
-                anchors = np.r_[np.arange(left, start), np.arange(stop, right)]
-                targets = np.arange(start, stop)
-                if settings["method"] == "linear":
-                    values = np.interp(targets, anchors, x[anchors])
-                else:
-                    values = PchipInterpolator(anchors, x[anchors], extrapolate=False)(
-                        targets
-                    )
+                values = _interpolate_values(
+                    x, left, start, stop, right, settings["method"]
+                )
                 # Anchors exclude every candidate, and repair targets are disjoint.
                 original_samples = x[start:stop].tolist()
                 x[start:stop] = values

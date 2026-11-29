@@ -5,6 +5,7 @@ from __future__ import annotations
 from copy import deepcopy
 
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QDialog,
     QDoubleSpinBox,
@@ -75,10 +76,24 @@ class SignalRepairAdvanceDialog(QDialog):
             method.setObjectName(f"repair_{kind}_method")
             form.addRow("Interpolation method", method)
             widgets["method"] = method
+            if kind == "gaps":
+                per_channel = QCheckBox()
+                per_channel.setChecked(bool(values["per_channel"]))
+                per_channel.setObjectName("repair_gaps_per_channel")
+                per_channel.setToolTip(
+                    "Unchecked interpolates and reviews each gap across all eligible "
+                    "channels together; checked evaluates and reviews each channel independently."
+                )
+                form.addRow("Interpolate per channel", per_channel)
+                widgets["per_channel"] = per_channel
             maximum = QSpinBox()
             maximum.setRange(1, 2147483647)
             maximum.setValue(values["max_samples"])
             maximum.setObjectName(f"repair_{kind}_max_samples")
+            if kind == "gaps":
+                maximum.setToolTip(
+                    "Maximum consecutive lost samples per channel (excluding anchors)."
+                )
             form.addRow(
                 "Max gap samples" if kind == "gaps" else "Max peak samples", maximum
             )
@@ -198,7 +213,11 @@ class SignalRepairAdvanceDialog(QDialog):
                 params[kind][key] = (
                     control.currentData()
                     if isinstance(control, QComboBox)
-                    else control.value()
+                    else (
+                        control.isChecked()
+                        if isinstance(control, QCheckBox)
+                        else control.value()
+                    )
                 )
         return params
 
@@ -209,11 +228,14 @@ class SignalRepairAdvanceDialog(QDialog):
         self._default_params = params
 
     def _restore_default(self):
+        defaults = default_signal_repair_params()
         for kind, widgets in self._groups.items():
             for key, control in widgets.items():
-                value = self._default_params[kind][key]
+                value = self._default_params[kind].get(key, defaults[kind][key])
                 if isinstance(control, QComboBox):
                     control.setCurrentIndex(control.findData(value))
+                elif isinstance(control, QCheckBox):
+                    control.setChecked(bool(value))
                 else:
                     control.setValue(value)
 
