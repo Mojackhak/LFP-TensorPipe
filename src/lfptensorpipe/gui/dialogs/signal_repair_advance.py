@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from lfptensorpipe.lfp.interp.registry import METHOD_LABELS, allowed_methods
 from lfptensorpipe.preproc.signal_repair import default_signal_repair_params
 
 
@@ -70,8 +71,8 @@ class SignalRepairAdvanceDialog(QDialog):
                 form.addRow("Detection method", detection)
                 widgets["detection_method"] = detection
             method = QComboBox()
-            method.addItem("Linear", "linear")
-            method.addItem("PCHIP", "pchip")
+            for key in allowed_methods(kind):
+                method.addItem(METHOD_LABELS[key], key)
             method.setCurrentIndex(method.findData(values["method"]))
             method.setObjectName(f"repair_{kind}_method")
             form.addRow("Interpolation method", method)
