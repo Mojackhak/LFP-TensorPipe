@@ -36,6 +36,7 @@ dependencies = [
   "nex",
   "PyYAML",
   "PySide6",
+  "av>=16",
 ]
 
 [project.scripts]
