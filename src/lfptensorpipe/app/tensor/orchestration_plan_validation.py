@@ -14,6 +14,7 @@ from lfptensorpipe.lfp.burst.semantics import (
 from .frequency import (
     build_tensor_metric_notch_payload,
     validate_periodic_aperiodic_notch_bounds,
+    validate_trgc_notch_bounds,
 )
 from .orchestration_plan_models import MetricPlanInputs
 from .params import DEFAULT_TENSOR_BANDS
@@ -788,6 +789,9 @@ def validate_metric_storage_params(
             normalized | {"freq_range_hz": list(freq_range)}
         )
 
+    if metric_key == "trgc":
+        validate_trgc_notch_bounds(normalized)
+
     if metric_key in {"psi", "burst"}:
         raw_bands = metric_params.get("bands", _MISSING)
         if raw_bands is _MISSING:
@@ -863,6 +867,8 @@ def prepare_metric_plan_inputs(
             metric_step=metric_step,
             metric_params=normalized_params,
         )
+    if metric_key == "trgc":
+        validate_trgc_notch_bounds(normalized_params)
 
     return MetricPlanInputs(
         metric_key=metric_key,

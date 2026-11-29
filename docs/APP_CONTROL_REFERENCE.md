@@ -1845,8 +1845,8 @@ fields retain their drafts but do not affect computation.
 | `GC lags` | Sets how many past samples are used in the autoregressive part of the TRGC model. More lags can model slower interactions, but they also increase model complexity and data requirements. | TRGC model order. | TRGC dialog only. |
 | `Group by samples` | Groups TRGC frequencies by exact window length in samples instead of by a rounded millisecond grid. Use it when you need grouping tied tightly to the recording sample rate. | TRGC grouping strategy. | TRGC dialog only. |
 | `Round ms` | Sets the millisecond grid used to group TRGC window lengths when `Group by samples` is off. Smaller values preserve finer distinctions but can create more groups and noisier summaries. | TRGC grouping strategy. | TRGC dialog only; disabled when `Group by samples` is enabled. |
-| `Notches` | Adds metric-local notch exclusions before TRGC is computed. | Metric-local runtime filtering. | Supported tensor metrics only. |
-| `Notch radius (Hz)` | Sets the half-width on each side of a metric-local notch center. | Metric-local runtime filtering. | Use one positive value for every center or one value per center. |
+| `Notches` | Configures metric-local notch intervals for TRGC CSD-domain reconstruction. | TRGC uniform-grid CSD reconstruction and validation. | Supported tensor metrics only; intersecting intervals must stay strictly inside `[low_freq, high_freq]`. |
+| `Notch radius (Hz)` | Sets the half-width on each side of a metric-local notch center. | TRGC uniform-grid CSD reconstruction and validation. | Use one positive value for every center or one value per center; intervals touching grid boundaries are rejected. |
 | `Save` | Saves the dialog values to the current session. | Current TRGC advanced settings. | Preserves invalid values as a red draft; computation and valid-only persistence remain blocked. |
 | `Set as Default` | Saves the current advanced settings as defaults. | Future TRGC defaults. | Blocks on invalid values. |
 | `Restore Defaults` | Restores saved defaults. | Current dialog values. | Always available. |
@@ -1871,6 +1871,14 @@ fields retain their drafts but do not affect computation.
   metric, records a genuine TRGC preparation failure in the TRGC metric log,
   and continues unrelated metrics according to the existing per-metric failure
   isolation behavior.
+- Intersecting notch intervals must remain strictly inside the TRGC frequency
+  grid `[low_freq, high_freq]` (no boundary-touching notches or extrapolation).
+  When a notch intersects a TRGC window group, clean-bin CSD matrices are
+  reconstructed across the notch via Log-Euclidean HPD interpolation onto the
+  uniform grid before state-space GC estimation, and the resulting continuous
+  TRGC values are retained. Prefer model-based line-noise removal in Preprocess
+  (`CleanLine`, `MNE spectrum_fit`, `Sinusoidal regression`, or `removePLI`)
+  over FIR notch filtering for highest TRGC fidelity.
 
 ### 7.11 PSI Advance
 

@@ -54,6 +54,7 @@ from .frequency import (
     load_tensor_filter_inheritance,
     load_tensor_filter_metric_notch_params,
     validate_periodic_aperiodic_notch_bounds,
+    validate_trgc_notch_bounds,
 )
 from .orchestration import run_build_tensor
 from .logging import (

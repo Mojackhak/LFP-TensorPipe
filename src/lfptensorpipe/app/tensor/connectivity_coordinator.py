@@ -431,7 +431,7 @@ def _prepare_trgc(
     prepared = _prepare_trgc_backend_inputs(context, **runner_kwargs)
     raw = prepared["raw"]
     grid_kwargs = {
-        "freqs": [float(item) for item in prepared["freqs_compute"].tolist()],
+        "freqs": [float(item) for item in prepared["freqs_full"].tolist()],
         "time_resolution_s": float(prepared["time_resolution_s"]),
         "hop_s": float(prepared["hop_s"]),
         "pairs": [tuple(item) for item in prepared["pairs_compute"]],
@@ -448,6 +448,16 @@ def _prepare_trgc(
         "round_ms": float(prepared["round_ms"]),
         "picks": list(prepared["picks"]),
         "annotation_skip_radius_s": prepared["annotation_skip_radius_s"],
+        **(
+            {
+                "notch_intervals": [
+                    (float(low), float(high))
+                    for low, high in prepared["notch_intervals"]
+                ]
+            }
+            if prepared["interpolation_applied"]
+            else {}
+        ),
     }
     descriptions: dict[str, Any] = {}
     metadata: dict[str, Any] = {}
