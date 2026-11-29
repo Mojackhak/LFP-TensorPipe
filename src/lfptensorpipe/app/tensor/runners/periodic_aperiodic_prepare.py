@@ -110,6 +110,7 @@ def prepare_periodic_aperiodic_runtime(
             "freq_step_hz": float(options.step_hz),
             "freq_range_hz": options.freq_range_hz,
             "notches": runtime_notches,
+            "notch_interp_method": options.notch_interp_method,
             "notch_radii": runtime_notch_radii,
         }
     )

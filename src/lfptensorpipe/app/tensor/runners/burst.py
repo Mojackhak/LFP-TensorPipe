@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from lfptensorpipe.lfp.interp.registry import notch_method
+from lfptensorpipe.lfp.burst.semantics import BurstNotchBoundaryError
+
 from ..task_progress import publish_metric
 
 from typing import Any
@@ -53,7 +56,8 @@ def _build_runtime_bands(
     notch_intervals: list[tuple[float, float]],
     spectral_step: float | None = None,
     spectral_notches: list[tuple[float, float]] | None = None,
-) -> tuple[dict[str, Any], dict[str, list[float]] | None]:
+    notch_interp_method: str = "none",
+) -> tuple[dict[str, Any], dict[str, list[float]] | None, dict[str, str]]:
     runtime_bands: dict[str, tuple[float, float]] = {}
     for band in bands:
         name = str(band.get("name", "")).strip()
@@ -73,19 +77,34 @@ def _build_runtime_bands(
         drop_empty=True,
     )
     if spectral_step is None:
-        return segments, None
+        return segments, None, {}
     grids: dict[str, list[float]] = {}
-    for name in segments:
+    methods = {}
+    intervals = spectral_notches if spectral_notches is not None else notch_intervals
+    names = segments if notch_interp_method == "none" else runtime_bands
+    for name in names:
         low, high = runtime_bands[name]
+        if notch_interp_method != "none" and any(
+            lo <= low <= hi or lo <= high <= hi for lo, hi in intervals
+        ):
+            raise BurstNotchBoundaryError(
+                f"Burst notch interval touches or crosses band '{name}' boundary [{low:g}, {high:g}] Hz."
+            )
         full = regular_frequency_grid(low, high, spectral_step)
-        retained, _ = cut_frequency_grid_by_intervals(
+        retained, removed = cut_frequency_grid_by_intervals(
             full[(full >= low) & (full <= high)],
-            spectral_notches if spectral_notches is not None else notch_intervals,
+            intervals,
         )
+        if notch_interp_method != "none" and removed.any():
+            if removed[0] or removed[-1]:
+                raise BurstNotchBoundaryError(
+                    f"Burst notch requires measured anchor bins on both sides in band '{name}'."
+                )
+            methods[name] = notch_interp_method
         if not retained.size:
             raise ValueError(f"Burst band '{name}' has no retained frequency bins.")
         grids[name] = retained.tolist()
-    return segments, grids
+    return segments, grids, methods
 
 
 def _serialize_runtime_bands(
@@ -142,6 +161,7 @@ def run_burst_metric(
     thresholds_source_path: str | None = None,
     notches: Any = None,
     notch_radii: Any = 2.0,
+    notch_interp_method: str = "none",
     n_jobs: int = 1,
     outer_n_jobs: int = 1,
     read_raw_fif_fn=None,
@@ -186,6 +206,9 @@ def run_burst_metric(
     thresholds_artifact_path = metric_dir / "thresholds.json"
     threshold_mode = "provided" if thresholds is not None else "computed"
     method_eff = normalize_burst_method(method)
+    notch_method(
+        "burst", {"method": method_eff, "notch_interp_method": notch_interp_method}
+    )
     estimator_signature = burst_estimator_signature(
         method=method_eff,
         hilbert_filter_method=hilbert_filter_method,
@@ -296,11 +319,12 @@ def run_burst_metric(
         if not picks:
             raise ValueError(f"{metric_label} requires at least 1 valid channel.")
 
-        burst_bands, spectral_grids = _build_runtime_bands(
+        burst_bands, spectral_grids, band_methods = _build_runtime_bands(
             bands=bands,
             low_freq=float(low_freq),
             high_freq=float(high_freq),
             notch_intervals=notch_intervals,
+            notch_interp_method=notch_interp_method,
             spectral_step=float(step_hz) if method_eff != "hilbert" else None,
             spectral_notches=(
                 decimal_notch_intervals(runtime_notches, runtime_notch_radii)
@@ -308,6 +332,7 @@ def run_burst_metric(
                 else None
             ),
         )
+        effective_method = notch_interp_method if band_methods else "none"
         if not burst_bands:
             raise ValueError(
                 "No valid burst band intersects current frequency range. "
@@ -324,6 +349,7 @@ def run_burst_metric(
                     bands=burst_bands,
                     estimator=estimator_signature,
                     frequency_grid_hz_by_band=spectral_grids,
+                    notch_methods_by_band=band_methods,
                 )
             )
         effective_percentile = (
@@ -343,6 +369,7 @@ def run_burst_metric(
             method=method_eff,
             hilbert_filter_method=str(hilbert_filter_method),
             freq_step_hz=float(step_hz),
+            **({"notch_interp_method": notch_interp_method} if band_methods else {}),
             **(
                 {"frequency_grid_hz_by_band": spectral_grids}
                 if spectral_grids is not None
@@ -370,8 +397,9 @@ def run_burst_metric(
         metadata = attach_transform_policy(metadata, transform_policy)
         metadata.update(
             {
-                "value_semantics": burst_value_semantics(),
+                "value_semantics": burst_value_semantics(effective_method),
                 "notches": [float(item) for item in runtime_notches],
+                "notch_interp_method": notch_interp_method,
                 "notch_radii": [float(item) for item in runtime_notch_radii],
                 "notch_intervals_hz": [
                     [float(low), float(high)] for low, high in notch_intervals
@@ -404,6 +432,7 @@ def run_burst_metric(
             values=written_thresholds,
             estimator=estimator_signature,
             frequency_grid_hz_by_band=spectral_grids,
+            notch_methods_by_band=band_methods,
         )
         if (
             selected_thresholds_payload is not None
@@ -441,6 +470,7 @@ def run_burst_metric(
             "thresholds_artifact_path": str(thresholds_artifact_path),
             "thresholds_used": thresholds_used,
             "notches": [float(item) for item in runtime_notches],
+            "notch_interp_method": notch_interp_method,
             "notch_radii": [float(item) for item in runtime_notch_radii],
             "inherited_filter_notches": [float(item) for item in inheritance.notches],
             "inherited_filter_notch_widths": [
@@ -449,8 +479,8 @@ def run_burst_metric(
             "notch_intervals_hz": [
                 [float(lo), float(hi)] for lo, hi in notch_intervals
             ],
-            "interpolation_applied": False,
-            "value_semantics": burst_value_semantics(),
+            "interpolation_applied": bool(band_methods),
+            "value_semantics": burst_value_semantics(effective_method),
             VALUE_TRANSFORM_POLICY_KEY: transform_policy_metadata(transform_policy),
             "tensor_shape": [int(item) for item in tensor4d.shape],
             **_effective_n_jobs_payload(
@@ -482,14 +512,15 @@ def run_burst_metric(
             "thresholds_artifact_path": str(thresholds_artifact_path),
             "thresholds_used": thresholds_used,
             "notches": [float(item) for item in runtime_notches],
+            "notch_interp_method": notch_interp_method,
             "notch_radii": [float(item) for item in runtime_notch_radii],
             "inherited_filter_notches": [float(item) for item in inheritance.notches],
             "inherited_filter_notch_widths": [
                 float(item) for item in inheritance.notch_widths
             ],
             "bands_used": _serialize_runtime_bands(burst_bands),
-            "interpolation_applied": False,
-            "value_semantics": burst_value_semantics(),
+            "interpolation_applied": bool(band_methods),
+            "value_semantics": burst_value_semantics(effective_method),
             VALUE_TRANSFORM_POLICY_KEY: transform_policy_metadata(transform_policy),
             "n_channels": len(picks),
             "selected_channels": picks,
@@ -583,6 +614,7 @@ def run_burst_metric(
                 "thresholds_source_path": normalized_source_path,
                 "thresholds_artifact_path": str(thresholds_artifact_path),
                 "notches": [float(item) for item in runtime_notches],
+                "notch_interp_method": notch_interp_method,
                 "notch_radii": [float(item) for item in runtime_notch_radii],
                 "inherited_filter_notches": [
                     float(item) for item in inheritance.notches

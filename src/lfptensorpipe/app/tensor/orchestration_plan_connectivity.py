@@ -84,6 +84,7 @@ def plan_undirected(
             **_spectral_runner_kwargs(metric_params),
             "notches": metric_params["notches"],
             "notch_radii": metric_params["notch_radii"],
+            "notch_interp_method": metric_params.get("notch_interp_method", "linear"),
         },
     )
 
@@ -125,6 +126,9 @@ def plan_trgc(
                 "group_by_samples": bool(metric_params["group_by_samples"]),
                 "notches": metric_params["notches"],
                 "notch_radii": metric_params["notch_radii"],
+                "notch_interp_method": metric_params.get(
+                    "notch_interp_method", "linear"
+                ),
             },
             log_metric_key="trgc",
         )
@@ -185,6 +189,7 @@ def plan_psi(
             **_spectral_runner_kwargs(metric_params),
             "notches": metric_params["notches"],
             "notch_radii": metric_params["notch_radii"],
+            "notch_interp_method": metric_params.get("notch_interp_method", "none"),
         },
     )
 

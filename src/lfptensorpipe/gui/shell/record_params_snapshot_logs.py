@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from lfptensorpipe.lfp.interp.registry import allowed_methods
+
 from copy import deepcopy
 
 
@@ -215,6 +217,9 @@ class MainWindowRecordParamsSnapshotLogsMixin:
             selected_tensor_metrics.append(metric_key)
             current_params = dict(
                 _nested_get(snapshot, ("tensor", "metric_params", metric_key)) or {}
+            )
+            current_params["notch_interp_method"] = metric_params.get(
+                "notch_interp_method", allowed_methods(metric_key)[0]
             )
             if "low_freq" in metric_params:
                 current_params["low_freq_hz"] = self._safe_float(

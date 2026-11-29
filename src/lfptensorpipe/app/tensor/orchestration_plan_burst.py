@@ -56,6 +56,7 @@ def plan_burst(
         "thresholds": metric_params.get("thresholds"),
         "notches": metric_params["notches"],
         "notch_radii": metric_params["notch_radii"],
+        "notch_interp_method": metric_params.get("notch_interp_method", "none"),
         "thresholds_source_path": (
             str(metric_params.get("thresholds_source_path"))
             if metric_params.get("thresholds_source_path") is not None

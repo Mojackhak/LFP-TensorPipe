@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from lfptensorpipe.lfp.interp.registry import notch_method
+
 from lfptensorpipe.app.tensor.orchestration_plan_validation import (
     validate_metric_storage_params,
 )
@@ -62,6 +64,7 @@ def _default_tensor_metric_params(
         "time_resolution_s": 0.5,
         "hop_s": 0.025,
         **default_tensor_metric_notch_params(),
+        "notch_interp_method": notch_method(metric_key, {}),
     }
     if metric_key == "raw_power":
         return {
@@ -118,6 +121,7 @@ def _default_tensor_metric_params(
     if metric_key == "psi":
         return {
             **default_tensor_metric_notch_params(),
+            "notch_interp_method": notch_method(metric_key, {}),
             "freq_step_hz": float(step_hz),
             "bands": [
                 dict(item) for item in self._load_tensor_metric_bands_defaults("psi")
@@ -141,6 +145,7 @@ def _default_tensor_metric_params(
             "baseline_keep": None,
             "boundary_isolated_filter": True,
             "method": "hilbert",
+            "notch_interp_method": notch_method(metric_key, {}),
             "hilbert_filter_method": "iir",
             "freq_step_hz": 1.0,
             "morlet_n_cycles": 6.0,
@@ -187,24 +192,35 @@ def _load_tensor_metric_default_params(
             normalized_node["notch_radii"] = legacy_notch_radii
         accepted: dict[str, Any] = {}
         repaired: list[str] = []
-        ordered_keys = [key for key in built_in if key in normalized_node]
-        ordered_keys.extend(key for key in normalized_node if key not in built_in)
-        for key in ordered_keys:
-            value = normalized_node[key]
-            candidate = _deep_merge_dict(base, {**accepted, key: value})
-            try:
-                validate_metric_storage_params(
-                    metric_key=metric_key,
-                    metric_label=metric_key,
-                    metric_params=candidate,
-                )
-            except (TypeError, ValueError):
-                if key in built_in:
-                    repaired.append(key)
-                    continue
-                accepted[key] = value
-            else:
-                accepted[key] = value
+        # The saved estimator, notch method and frequency range form one draft.
+        # Validate that combination before trying to repair individual fields.
+        try:
+            validate_metric_storage_params(
+                metric_key=metric_key,
+                metric_label=metric_key,
+                metric_params=_deep_merge_dict(base, normalized_node),
+            )
+        except (TypeError, ValueError):
+            ordered_keys = [key for key in built_in if key in normalized_node]
+            ordered_keys.extend(key for key in normalized_node if key not in built_in)
+            for key in ordered_keys:
+                value = normalized_node[key]
+                candidate = _deep_merge_dict(base, {**accepted, key: value})
+                try:
+                    validate_metric_storage_params(
+                        metric_key=metric_key,
+                        metric_label=metric_key,
+                        metric_params=candidate,
+                    )
+                except (TypeError, ValueError):
+                    if key in built_in:
+                        repaired.append(key)
+                        continue
+                    accepted[key] = value
+                else:
+                    accepted[key] = value
+        else:
+            accepted = normalized_node
         explicit_node = accepted
         base = _deep_merge_dict(base, accepted)
         if repaired:

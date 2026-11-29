@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from lfptensorpipe.lfp.interp.registry import notch_method
+
 from ..task_progress import publish_metric
 
 from typing import Any
@@ -38,6 +40,7 @@ def run_raw_power_metric(
     mt_max_cycles: float | None = None,
     notches: Any = None,
     notch_radii: Any = 2.0,
+    notch_interp_method: str = "linear",
     n_jobs: int = 1,
     outer_n_jobs: int = 1,
     read_raw_fif_fn=None,
@@ -92,6 +95,7 @@ def run_raw_power_metric(
     config_path = tensor_metric_config_path(resolver, metric_key, create=True)
     log_path = tensor_metric_log_path(resolver, metric_key, create=True)
     inheritance = load_tensor_filter_inheritance(context)
+    notch_method("raw_power", {"notch_interp_method": notch_interp_method})
     runtime_notch_payload = svc.build_tensor_metric_notch_payload(notches, notch_radii)
     runtime_notches = tuple(float(item) for item in runtime_notch_payload["notches"])
     runtime_notch_radii = svc._expand_notch_radii(
@@ -213,6 +217,7 @@ def run_raw_power_metric(
                     freqs_compute,
                     compute_mask_radii,
                     freqs_full,
+                    notch_interp_method,
                 )
             else:
                 final_mask_radii = compute_mask_radii
@@ -222,7 +227,7 @@ def run_raw_power_metric(
                 metadata,
                 freqs_out=freqs_full,
                 axis=-2,
-                method="linear",
+                method=notch_interp_method,
                 policy=transform_policy,
             )
             tensor = np.asarray(tensor, dtype=float)
@@ -255,6 +260,7 @@ def run_raw_power_metric(
         metadata.update(
             {
                 "notches": [float(item) for item in runtime_notches],
+                "notch_interp_method": notch_interp_method,
                 "notch_radii": [float(item) for item in runtime_notch_radii],
                 "notch_intervals_hz": [
                     [float(low), float(high)] for low, high in notch_intervals
@@ -290,6 +296,7 @@ def run_raw_power_metric(
             "freqs_compute": [float(item) for item in freqs_compute.tolist()],
             "freqs_full": [float(item) for item in freqs_full.tolist()],
             "notches": [float(item) for item in runtime_notches],
+            "notch_interp_method": notch_interp_method,
             "notch_radii": [float(item) for item in runtime_notch_radii],
             "inherited_filter_notches": [float(item) for item in inheritance.notches],
             "inherited_filter_notch_widths": [
@@ -327,6 +334,7 @@ def run_raw_power_metric(
             ),
             "mask_edge_effects": bool(mask_edge_effects),
             "notches": [float(item) for item in runtime_notches],
+            "notch_interp_method": notch_interp_method,
             "notch_radii": [float(item) for item in runtime_notch_radii],
             "inherited_filter_notches": [float(item) for item in inheritance.notches],
             "inherited_filter_notch_widths": [
@@ -395,6 +403,7 @@ def run_raw_power_metric(
                 ),
                 "mask_edge_effects": bool(mask_edge_effects),
                 "notches": [float(item) for item in runtime_notches],
+                "notch_interp_method": notch_interp_method,
                 "notch_radii": [float(item) for item in runtime_notch_radii],
                 "inherited_filter_notches": [
                     float(item) for item in inheritance.notches

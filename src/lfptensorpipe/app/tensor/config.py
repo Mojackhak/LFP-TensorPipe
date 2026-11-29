@@ -8,6 +8,7 @@ from typing import Any
 from lfptensorpipe.app.shared.page_config import json_value
 from lfptensorpipe.io.burst_thresholds import normalize_burst_threshold_payload
 
+from lfptensorpipe.lfp.interp.registry import notch_method
 from .frequency import build_tensor_metric_notch_payload
 from .params import TENSOR_METRICS_BY_KEY
 from .selectors import (
@@ -59,6 +60,7 @@ TENSOR_CONFIG_FIELDS_BY_METRIC: dict[str, tuple[str, ...]] = {
         "mt_max_cycles",
         "notches",
         "notch_radii",
+        "notch_interp_method",
         "selected_channels",
     ),
     "periodic_aperiodic": (
@@ -86,6 +88,7 @@ TENSOR_CONFIG_FIELDS_BY_METRIC: dict[str, tuple[str, ...]] = {
         "fit_qc_threshold",
         "notches",
         "notch_radii",
+        "notch_interp_method",
         "selected_channels",
     ),
     "coherence": (
@@ -102,6 +105,7 @@ TENSOR_CONFIG_FIELDS_BY_METRIC: dict[str, tuple[str, ...]] = {
         "max_cycles",
         "notches",
         "notch_radii",
+        "notch_interp_method",
         "selected_pairs",
     ),
     "imcoh_abs": (
@@ -118,6 +122,7 @@ TENSOR_CONFIG_FIELDS_BY_METRIC: dict[str, tuple[str, ...]] = {
         "max_cycles",
         "notches",
         "notch_radii",
+        "notch_interp_method",
         "selected_pairs",
     ),
     "plv": (
@@ -134,6 +139,7 @@ TENSOR_CONFIG_FIELDS_BY_METRIC: dict[str, tuple[str, ...]] = {
         "max_cycles",
         "notches",
         "notch_radii",
+        "notch_interp_method",
         "selected_pairs",
     ),
     "ciplv": (
@@ -150,6 +156,7 @@ TENSOR_CONFIG_FIELDS_BY_METRIC: dict[str, tuple[str, ...]] = {
         "max_cycles",
         "notches",
         "notch_radii",
+        "notch_interp_method",
         "selected_pairs",
     ),
     "pli": (
@@ -166,6 +173,7 @@ TENSOR_CONFIG_FIELDS_BY_METRIC: dict[str, tuple[str, ...]] = {
         "max_cycles",
         "notches",
         "notch_radii",
+        "notch_interp_method",
         "selected_pairs",
     ),
     "wpli": (
@@ -182,6 +190,7 @@ TENSOR_CONFIG_FIELDS_BY_METRIC: dict[str, tuple[str, ...]] = {
         "max_cycles",
         "notches",
         "notch_radii",
+        "notch_interp_method",
         "selected_pairs",
     ),
     "trgc": (
@@ -201,6 +210,7 @@ TENSOR_CONFIG_FIELDS_BY_METRIC: dict[str, tuple[str, ...]] = {
         "round_ms",
         "notches",
         "notch_radii",
+        "notch_interp_method",
         "selected_pairs",
     ),
     "psi": (
@@ -216,6 +226,7 @@ TENSOR_CONFIG_FIELDS_BY_METRIC: dict[str, tuple[str, ...]] = {
         "max_cycles",
         "notches",
         "notch_radii",
+        "notch_interp_method",
         "selected_pairs",
     ),
     "burst": (
@@ -235,6 +246,7 @@ TENSOR_CONFIG_FIELDS_BY_METRIC: dict[str, tuple[str, ...]] = {
         "thresholds",
         "notches",
         "notch_radii",
+        "notch_interp_method",
         "selected_channels",
     ),
 }
@@ -487,4 +499,5 @@ def normalize_tensor_config_metric_params(
         )
     if strict and warnings:
         raise ValueError(" ".join(warnings))
+    out["notch_interp_method"] = notch_method(metric_key, out)
     return out, warnings

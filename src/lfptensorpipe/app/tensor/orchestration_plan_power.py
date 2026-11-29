@@ -32,6 +32,7 @@ def plan_raw_power(
         "hop_s": float(metric_params["hop_s"]),
         "notches": metric_params["notches"],
         "notch_radii": metric_params["notch_radii"],
+        "notch_interp_method": metric_params.get("notch_interp_method", "linear"),
     }
     if method == "morlet":
         runner_kwargs.update(
@@ -100,6 +101,9 @@ def plan_periodic_aperiodic(
         "fit_qc_threshold": float(metric_params["fit_qc_threshold"]),
         "notches": metric_params["notches"],
         "notch_radii": metric_params["notch_radii"],
+        "notch_interp_method": metric_params.get(
+            "notch_interp_method", "empirical_residual"
+        ),
     }
     if method == "morlet":
         runner_kwargs.update(
