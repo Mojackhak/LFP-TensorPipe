@@ -1288,7 +1288,7 @@ Alignment/Features dependents stale. Other records remain unaffected.
 
 **Notes**
 
-- `Low freq` and `High freq` only crop the PSD figure. They do not retroactively change the preprocess output.
+- `Low freq` and `High freq` select the frequency range of the PSD calculation.
 - `n_fft` controls Welch window support and spectral sampling. It is inactive for Multitaper and Morlet.
 
 #### 6.7.2 TFR Advance
@@ -1355,8 +1355,7 @@ There is no automatic notch exclusion or interpolation across missing frequency
 values. PSD density uses microvolt squared per Hz; Morlet mean power and TFR
 use estimator power in microvolt squared. All-NaN plots report that no data can
 be estimated. With exclusion off, estimation is continuous and annotations appear
-as shadows. These settings recompute only the requested QC plot, leaving saved
-Preprocess, Tensor, Alignment, and Features results unchanged.
+as shadows.
 
 #### 6.7.4 Visualization channels
 
@@ -1369,6 +1368,47 @@ Preprocess, Tensor, Alignment, and Features results unchanged.
 | `Clear` | Clears the current selection. | Current channel subset. | Always available. |
 | `Save` | Saves the selected channel subset back to Preprocess. | Visualization channel draft. | May retain an empty red record draft; PSD/TFR plotting remains blocked until at least one channel is selected. |
 | `Cancel` | Closes the dialog without saving. | No channel-subset update. | Always available. |
+
+#### 6.7.5 Spectral QC snapshots
+
+`Plot` saves per-channel linear power, including NaN values and diagnostics for
+insufficient support. A snapshot has common frequency and time coordinates in
+`axes.npz`, one `.npz` file per computed channel, and provenance in
+`metadata.json`. PSD snapshots store a frequency axis. TFR snapshots store
+both axes and the effective output time step. Snapshots persist across restarts.
+
+```text
+<project_root>/derivatives/lfptensorpipe/<subject>/<record>/preproc/<step>/qc/spectral/
+  psd/<snapshot_id>/
+  tfr/<snapshot_id>/
+```
+
+`Plot` reuses available snapshots for the selected source and effective
+calculation settings. Changing `Average` or selecting or reordering already
+computed channels uses the stored power. A channel that has no readable file
+is computed and added to the same snapshot. Unreadable shared metadata or axes
+make the whole snapshot a miss for the current selection. An all-NaN result is
+reusable. Channel averages and the TFR annotation shadows are drawn from the
+current channel selection for each plot.
+
+Snapshot identity uses the selected step's accepted result generation when
+available, file size and modification time for the primary and split FIF files,
+and normalized parameters used by the selected spectral method. Inactive fields
+and equivalent formatting such as `0` and `-0.0` preserve a match. A different
+set of active settings looks up its own snapshot. Replacing the source FIF
+invalidates the matching snapshots for that source. Source identity is checked
+again before publishing results so a source change during calculation prompts
+a new plot.
+
+Each record and step retains up to three PSD snapshots and two TFR snapshots.
+TFR also has a combined 2 GiB limit per record and step. A successfully saved
+new configuration evicts the earliest-created snapshots as needed. Reading or
+adding channels to an existing snapshot preserves its creation time. A new
+snapshot that exceeds the TFR budget, or added channels that would exceed it
+without a new configuration, are displayed without saving that addition.
+Cache write failures also use the computed data for display and report the
+save issue in the status bar. These are local QC artifacts and downstream
+processing reads the corresponding Preprocess output directly.
 
 ## 7. Build Tensor
 
