@@ -12,6 +12,7 @@ from lfptensorpipe.gui.shell.common import (
     normalize_preproc_viz_psd_params,
     normalize_preproc_viz_tfr_params,
 )
+from lfptensorpipe.gui.state.normalizers import preproc_viz_compute_params
 
 _TFR_BAD_EDGE_LABELS = ("bad", "edge")
 _TFR_BAD_EDGE_SHADOW_COLOR = "#F2000E"
@@ -119,7 +120,11 @@ def _on_preproc_viz_tfr_plot(self) -> None:
 def _plot_spectral_qc(self, mode):
     import numpy as np
     from matplotlib.colors import LogNorm
-    from lfptensorpipe.preproc.spectral_qc import compute_spectral_qc, finite_mean
+    from lfptensorpipe.app.preproc.spectral_snapshots import (
+        load_or_compute_spectral_qc,
+        spectral_qc_source_state,
+    )
+    from lfptensorpipe.preproc.spectral_qc import finite_mean
 
     normalize = (
         normalize_preproc_viz_psd_params
@@ -144,8 +149,16 @@ def _plot_spectral_qc(self, mode):
     raw = None
     try:
         _, raw_path = source
+        opened_source = spectral_qc_source_state(raw_path)
         raw = self._read_raw_fif(raw_path, preload=False, verbose="ERROR")
-        result = compute_spectral_qc(raw, picks, params, mode)
+        result, reused, save_notice = load_or_compute_spectral_qc(
+            raw_path,
+            raw,
+            opened_source,
+            picks,
+            preproc_viz_compute_params(params, mode),
+            mode,
+        )
         freqs, power = result["frequencies"], result["power"] * 1e12
         labels = picks
         if params["average"]:
@@ -251,9 +264,15 @@ def _plot_spectral_qc(self, mode):
                 self._track_plot_figure(fig)
                 fig.tight_layout()
                 fig.show()
-        self.statusBar().showMessage(
-            f"{title}: {len(result['dropped'])} segments had insufficient support; missing values remain NaN."
+        message = (
+            f"{title}: {len(result['dropped'])} segments had insufficient support; "
+            "missing values remain NaN."
         )
+        if reused:
+            message += f" Reused cached power for {reused}/{len(picks)} channels."
+        if save_notice:
+            message += f" {save_notice}"
+        self.statusBar().showMessage(message)
     except Exception as exc:
         self._show_warning(title, f"Plot failed: {exc}")
     finally:

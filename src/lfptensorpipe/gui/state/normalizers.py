@@ -160,6 +160,42 @@ def default_preproc_viz_tfr_params() -> dict[str, Any]:
     )
 
 
+def _active_viz_numbers(mode, method, mt_psd_mode, *, auto_hop):
+    keys = ["fmin", "fmax", "tmin", "tmax"]
+    if method == "welch":
+        keys += ["n_fft", "welch_overlap_percent"]
+    else:
+        keys.append("n_freqs")
+    if method == "morlet":
+        keys.append("cycles")
+    if method == "multitaper":
+        keys.append("bandwidth")
+        if mode == "tfr" or mt_psd_mode == "windowed":
+            keys += ["window_length_s", "mt_overlap_percent"]
+    if mode == "tfr" and (method != "multitaper" or auto_hop):
+        keys.append("decim")
+    return keys
+
+
+def preproc_viz_compute_params(params: dict[str, Any], mode: str) -> dict[str, Any]:
+    """Select the effective calculation settings from normalized plot settings."""
+    method = params["method"]
+    numeric_keys = _active_viz_numbers(
+        mode,
+        method,
+        params.get("mt_psd_mode"),
+        auto_hop=params.get("mt_overlap_percent") is None,
+    )
+    effective = {key: 0.0 if params[key] == 0 else params[key] for key in numeric_keys}
+    effective.update(method=method, exclude_bad=params["exclude_bad"])
+    if method != "welch":
+        effective["spacing"] = params["spacing"]
+    if method == "multitaper" and mode == "psd":
+        effective["mt_psd_mode"] = params["mt_psd_mode"]
+    effective["tmin"] = effective["tmin"] or 0.0
+    return effective
+
+
 def _normalize_viz(params, mode):
     defaults = (
         default_preproc_viz_psd_params()
@@ -180,24 +216,18 @@ def _normalize_viz(params, mode):
         for key in ("average", "exclude_bad"):
             if not isinstance(merged[key], bool):
                 raise ValueError(f"{key} must be true or false.")
-        active = ["fmin", "fmax", "tmin", "tmax"]
-        if mode == "psd" and merged["method"] == "welch":
-            active += ["n_fft", "welch_overlap_percent"]
-        else:
-            active += ["n_freqs"]
-            if merged["spacing"] not in ("linear", "log"):
-                raise ValueError("spacing must be linear or log.")
-        if merged["method"] == "morlet":
-            active += ["cycles"]
-        if merged["method"] == "multitaper":
-            active += ["bandwidth"]
-            if mode == "psd" and merged["mt_psd_mode"] not in ("whole", "windowed"):
-                raise ValueError("mt_psd_mode must be whole or windowed.")
-            if mode == "tfr" or merged["mt_psd_mode"] == "windowed":
-                active += ["window_length_s", "mt_overlap_percent"]
+        method = merged["method"]
+        mt_psd_mode = merged.get("mt_psd_mode")
+        if method != "welch" and merged["spacing"] not in ("linear", "log"):
+            raise ValueError("spacing must be linear or log.")
+        if (
+            method == "multitaper"
+            and mode == "psd"
+            and mt_psd_mode not in ("whole", "windowed")
+        ):
+            raise ValueError("mt_psd_mode must be whole or windowed.")
         auto_hop = merged.get("mt_overlap_percent") in (None, "")
-        if mode == "tfr" and (merged["method"] != "multitaper" or auto_hop):
-            active += ["decim"]
+        active = _active_viz_numbers(mode, method, mt_psd_mode, auto_hop=auto_hop)
         for key in active:
             raw = merged[key]
             if mode == "tfr" and key == "mt_overlap_percent" and auto_hop:

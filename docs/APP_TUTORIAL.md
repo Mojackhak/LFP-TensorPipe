@@ -854,9 +854,11 @@ After applying the gait annotations, click `Finish -> Apply`.
 
 ### 5.7 PSD and TFR QC
 
-These QC views let you inspect the cleaned signal in the frequency domain
-without changing any saved preprocess artifact. In this demo, they are the last
-quality check before moving on to tensor building.
+These QC views let you inspect the signal in the frequency domain. `Plot` saves
+a [spectral QC snapshot](APP_CONTROL_REFERENCE.md#675-spectral-qc-snapshots) with
+the computed channels. Plot again with the same source and calculation settings
+to reuse them. Selecting a channel that has yet to be computed adds it to the
+snapshot. In this demo, PSD and TFR are the last checks before tensor building.
 
 The below figure shows PSD QC on the `0. Raw`.
 
@@ -878,8 +880,8 @@ Use:
 | `decim` | `4` |
 
 The TFR plot overlays red shadows over the MNE-rounded sample support of
-positive-duration annotations whose descriptions begin with `BAD`
-or `EDGE`, ignoring letter case. Global annotations affect every selection. A
+positive-duration annotations whose descriptions contain `BAD` or `EDGE`,
+ignoring letter case. Global annotations affect every selection. A
 channel-specific annotation is shown only when it affects a selected channel;
 when several channels are selected and their power is averaged, the displayed
 shadow is the sample-support union across those channels. Zero-duration point
