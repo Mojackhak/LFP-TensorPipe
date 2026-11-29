@@ -447,7 +447,7 @@ then open `Advance`. Each enabled group has independent settings:
 
 | Setting | How to use it |
 | --- | --- |
-| `Interpolation method` | Choose Linear to join the immediate anchors, or PCHIP for a shape-preserving cubic curve through surrounding context. Factory default: Linear. |
+| `Interpolation method` | Choose Linear to join the immediate anchors, or PCHIP for a shape-preserving curve. For gaps, Empirical residual copies local deviations from a clean neighboring segment and AR conditional samples a bridge from a model fitted to both clean flanks. Factory default: Linear. |
 | `Max gap samples` / `Max peak samples` | Maximum consecutive samples to replace. Factory default: 1. Duration converts this to milliseconds, excluding anchors. Longer candidates remain unchanged. |
 | `Context samples per side` | Visible for PCHIP; provide at least 2 usable samples on each side. Factory default: 2. |
 

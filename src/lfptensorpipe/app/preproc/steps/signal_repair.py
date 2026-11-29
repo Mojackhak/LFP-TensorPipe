@@ -49,7 +49,9 @@ def apply_signal_repair_step(
     raw = mne.io.read_raw_fif(str(src), preload=True, verbose="ERROR")
     output = None
     try:
-        output, report = repair_signal(raw, params)
+        output, report = repair_signal(
+            raw, params, record_key=f"{context.subject}\0{context.record}"
+        )
         if decisions is not None:
             from lfptensorpipe.preproc.repair_review import replay_repair
 

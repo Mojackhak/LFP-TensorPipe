@@ -715,7 +715,7 @@ and sample limits; disabled groups do not affect processing.
 
 | Parameter | Factory default | Meaning and active condition |
 | --- | --- | --- |
-| `Interpolation method` | `Linear` | Linear joins the nearest usable sample on each side. PCHIP uses a shape-preserving piecewise cubic interpolant through surrounding context. Available independently for gaps and peaks. |
+| `Interpolation method` | `Linear` | Linear joins the nearest usable sample on each side. PCHIP uses a shape-preserving piecewise cubic interpolant through surrounding context. Both groups offer these two methods. Gaps also offer Empirical residual and AR conditional. |
 | `Interpolate per channel` | Unchecked (`False`) | Gap interpolation only. Unchecked interpolates and reviews each gap synchronously across all eligible signal channels together (skipping the entire gap if any target channel overlaps another BAD/EDGE segment or lacks valid anchors). Checked evaluates, interpolates, and reviews gaps independently per channel. |
 | `Max gap samples` | `1` | Maximum consecutive lost gap samples per channel to replace; integer at least 1. Longer spans remain unrepaired. |
 | `Max peak samples` | `1` | Maximum consecutive detected peak samples to replace; integer at least 1 for Amplitude MAD and Local z-score. Fixed at 1 and read-only for Local discontinuity. |
@@ -768,6 +768,15 @@ For Amplitude MAD and Local z-score:
 | `Z-score threshold` | `3` | Positive, dimensionless standard-deviation threshold for Local z-score. |
 
 The Local z-score screenshot uses a record-specific threshold of 5:
+
+Empirical residual adds the deviations from a clean neighboring segment to the
+line between the gap endpoints. For a gap of M samples, one side needs M + 2
+consecutive clean samples. AR conditional estimates a local trend and an
+autoregressive model from equal-length flanks with at least four clean samples
+on each side. Both methods reproduce the same samples for the same record,
+channel, gap and settings. In grouped mode, all target channels must qualify.
+Review restores the saved samples. CLI replay regenerates them from Raw and
+applies the exported interval decisions.
 
 ![Signal Repair Advance with Local z-score and Linear interpolation.](assets/app-control-reference/controlref-advance-signal-repair-dialog.png)
 

@@ -6,7 +6,15 @@ from typing import Any
 
 import mne
 import numpy as np
-from scipy.interpolate import PchipInterpolator
+from lfptensorpipe.lfp.interp.methods import (
+    InvalidARSupport,
+    interp_ar_conditional_1d,
+    interp_empirical_residual_1d,
+    interp_linear_1d,
+    interp_pchip_1d,
+    interpolation_seed,
+)
+from lfptensorpipe.lfp.interp.registry import allowed_methods
 
 from lfptensorpipe.lfp.mask.annotations import (
     annotation_sample_support_by_channel,
@@ -59,7 +67,7 @@ def normalize_signal_repair_params(params: dict[str, Any]) -> dict[str, Any]:
             effective[kind] = {"enabled": False}
             continue
         method = values["method"]
-        if method not in ("linear", "pchip"):
+        if method not in allowed_methods(kind):
             raise ValueError(f"Unknown {kind} interpolation method: {method}")
         selected = {"enabled": True, "method": method}
         if kind == "gaps":
@@ -246,17 +254,94 @@ def _merge_gap_runs(
     return runs
 
 
-def _interpolate_values(
-    x: np.ndarray, left: int, start: int, stop: int, right: int, method: str
-) -> np.ndarray:
-    anchors = np.r_[np.arange(left, start), np.arange(stop, right)]
-    targets = np.arange(start, stop)
-    if method == "linear":
-        return np.interp(targets, anchors, x[anchors])
-    return PchipInterpolator(anchors, x[anchors], extrapolate=False)(targets)
+def _repair_candidate(
+    x, invalid, protected, points, kind, settings, start, stop, record_key, channel
+):
+    method = settings["method"]
+    count = settings.get("context_samples", 1)
+    left, right = start - count, stop + count
+    if stop - start > settings["max_samples"]:
+        return left, right, None, "too_long"
+    if kind == "gaps" and protected[start:stop].any():
+        return left, right, None, "protected_target"
+    if left < 0 or right > x.size:
+        return left, right, None, "missing_endpoint"
+    if (
+        invalid[left:start].any()
+        or invalid[stop:right].any()
+        or not np.isfinite(x[left:start]).all()
+        or not np.isfinite(x[stop:right]).all()
+    ):
+        return left, right, None, "invalid_support"
+    if any(left < point < right for point in points):
+        return left, right, None, "point_boundary"
+    if kind == "peaks" and (x[start] - x[start - 1]) * (x[stop] - x[stop - 1]) >= 0:
+        return left, right, None, "not_transient"
+    if method in ("linear", "pchip"):
+        anchors = np.r_[left:start, stop:right]
+        interp = interp_linear_1d if method == "linear" else interp_pchip_1d
+        return left, right, interp(anchors, x[anchors], np.arange(start, stop)), None
+
+    size = stop - start
+    target = (
+        size + 2 if method == "empirical_residual" else int(np.clip(4 * size, 32, 256))
+    )
+    left, right = max(0, start - target), min(x.size, stop + target)
+    clipped_by_point = False
+    for point in points:
+        if left < point <= start - 1:
+            left = point
+            clipped_by_point = True
+        if stop < point < right:
+            right = point
+            clipped_by_point = True
+    bad_left = np.flatnonzero(invalid[left:start] | ~np.isfinite(x[left:start]))
+    bad_right = np.flatnonzero(invalid[stop:right] | ~np.isfinite(x[stop:right]))
+    if bad_left.size:
+        left += int(bad_left[-1]) + 1
+    if bad_right.size:
+        right = stop + int(bad_right[0])
+    reason = "point_boundary" if clipped_by_point else "invalid_support"
+    rng = np.random.default_rng(
+        interpolation_seed(record_key, "signal_repair", method, channel, start, stop)
+    )
+    if method == "ar_conditional":
+        context = min(start - left, right - stop)
+        left, right = start - context, stop + context
+        if context < 4:
+            return left, right, None, reason
+        try:
+            values = interp_ar_conditional_1d(
+                np.arange(left, right),
+                x[left:right],
+                context,
+                context + size,
+                context,
+                16,
+                rng,
+            )
+        except InvalidARSupport:
+            return left, right, None, "invalid_support"
+    else:
+        donors = []
+        if start - left == target:
+            donors.append((0, start - left - 1))
+        if right - stop == target:
+            donors.append((stop - left, right - left - 1))
+        if not donors:
+            return left, right, None, reason
+        values = interp_empirical_residual_1d(
+            np.arange(left, right),
+            x[left:right],
+            start - left,
+            stop - left,
+            donors,
+            rng,
+        )
+    return left, right, values, None
 
 
-def repair_signal(raw: mne.io.BaseRaw, params: dict[str, Any]):
+def repair_signal(raw: mne.io.BaseRaw, params: dict[str, Any], *, record_key: str = ""):
     """Return a repaired copy and factual diagnostics; never mutate the input."""
     effective = normalize_signal_repair_params(params)
     if not any(group["enabled"] for group in effective.values()):
@@ -274,9 +359,7 @@ def repair_signal(raw: mne.io.BaseRaw, params: dict[str, Any]):
         if channel not in bad_channels and channel_type in signal_types
     }
     gaps_enabled = effective["gaps"]["enabled"]
-    gaps_per_channel = (
-        bool(effective["gaps"]["per_channel"]) if gaps_enabled else False
-    )
+    gaps_per_channel = bool(effective["gaps"]["per_channel"]) if gaps_enabled else False
     peaks_enabled = effective["peaks"]["enabled"]
     raw_annotations = raw.annotations
     source_extras = getattr(raw_annotations, "extras", None)
@@ -403,9 +486,24 @@ def repair_signal(raw: mne.io.BaseRaw, params: dict[str, Any]):
 
     if gaps_enabled and not gaps_per_channel:
         settings = effective["gaps"]
-        count = 1 if settings["method"] == "linear" else settings["context_samples"]
         for start, stop, gap_indices, target_channels in grouped_gap_runs:
-            left, right = start - count, stop + count
+            candidates = [
+                _repair_candidate(
+                    output._data[eligible[ch]],
+                    invalid_by_channel[ch],
+                    protected[mask_rows[ch]],
+                    points_by_channel[ch],
+                    "gaps",
+                    settings,
+                    start,
+                    stop,
+                    record_key,
+                    ch,
+                )
+                for ch in target_channels
+            ]
+            left = min(item[0] for item in candidates)
+            right = max(item[1] for item in candidates)
             record = {
                 "channel": None,
                 "channels": target_channels,
@@ -417,44 +515,28 @@ def repair_signal(raw: mne.io.BaseRaw, params: dict[str, Any]):
                 "support_start_sample": left,
                 "support_stop_sample": right,
             }
-            reason = None
-            if stop - start > settings["max_samples"]:
-                reason = "too_long"
-            elif any(
-                protected[mask_rows[ch], start:stop].any() for ch in target_channels
-            ):
-                reason = "protected_target"
-            elif left < 0 or right > raw.n_times:
-                reason = "missing_endpoint"
-            elif any(
-                invalid_by_channel[ch][left:start].any()
-                or invalid_by_channel[ch][stop:right].any()
-                or (
-                    not peaks_enabled
-                    and (
-                        not np.isfinite(output._data[eligible[ch], left:start]).all()
-                        or not np.isfinite(output._data[eligible[ch], stop:right]).all()
+            reasons = {candidate[3] for candidate in candidates}
+            reason = next(
+                (
+                    key
+                    for key in (
+                        "too_long",
+                        "protected_target",
+                        "missing_endpoint",
+                        "invalid_support",
+                        "point_boundary",
                     )
-                )
-                for ch in target_channels
-            ):
-                reason = "invalid_support"
-            elif any(
-                left < point < right
-                for ch in target_channels
-                for point in points_by_channel[ch]
-            ):
-                reason = "point_boundary"
+                    if key in reasons
+                ),
+                None,
+            )
             if reason is not None:
                 intervals.append({**record, "status": "skipped", "reason": reason})
                 continue
             original_samples = []
             interpolated_samples = []
-            for ch in target_channels:
+            for ch, (_, _, values, _) in zip(target_channels, candidates, strict=True):
                 x = output._data[eligible[ch]]
-                values = _interpolate_values(
-                    x, left, start, stop, right, settings["method"]
-                )
                 # Anchors exclude every candidate, and repair targets are disjoint.
                 original_samples.append(x[start:stop].tolist())
                 interpolated_samples.append(values.tolist())
@@ -474,9 +556,7 @@ def repair_signal(raw: mne.io.BaseRaw, params: dict[str, Any]):
             gap_annotations = []
             for index in gap_indices:
                 source_scope = raw_annotations.ch_names[index]
-                covered = [
-                    ch for ch in (source_scope or channels) if ch in target_set
-                ]
+                covered = [ch for ch in (source_scope or channels) if ch in target_set]
                 repaired_gap_channels.setdefault(index, set()).update(covered)
                 restore_scope = (
                     []
@@ -534,10 +614,18 @@ def repair_signal(raw: mne.io.BaseRaw, params: dict[str, Any]):
         ):
             settings = effective[kind]
             for start, stop, gap_indices in runs:
-                count = (
-                    1 if settings["method"] == "linear" else settings["context_samples"]
+                left, right, values, reason = _repair_candidate(
+                    x,
+                    invalid,
+                    protected_target,
+                    points,
+                    kind,
+                    settings,
+                    start,
+                    stop,
+                    record_key,
+                    channel,
                 )
-                left, right = start - count, stop + count
                 record = {
                     "channel": channel,
                     "kind": kind,
@@ -560,38 +648,9 @@ def repair_signal(raw: mne.io.BaseRaw, params: dict[str, Any]):
                     "support_start_sample": left,
                     "support_stop_sample": right,
                 }
-                reason = None
-                if stop - start > settings["max_samples"]:
-                    reason = "too_long"
-                elif kind == "gaps" and protected_target[start:stop].any():
-                    reason = "protected_target"
-                elif left < 0 or right > raw.n_times:
-                    reason = "missing_endpoint"
-                elif (
-                    invalid[left:start].any()
-                    or invalid[stop:right].any()
-                    or (
-                        not peaks_enabled
-                        and (
-                            not np.isfinite(x[left:start]).all()
-                            or not np.isfinite(x[stop:right]).all()
-                        )
-                    )
-                ):
-                    reason = "invalid_support"
-                elif any(left < point < right for point in points):
-                    reason = "point_boundary"
-                elif (
-                    kind == "peaks"
-                    and (x[start] - x[start - 1]) * (x[stop] - x[stop - 1]) >= 0
-                ):
-                    reason = "not_transient"
                 if reason is not None:
                     intervals.append({**record, "status": "skipped", "reason": reason})
                     continue
-                values = _interpolate_values(
-                    x, left, start, stop, right, settings["method"]
-                )
                 # Anchors exclude every candidate, and repair targets are disjoint.
                 original_samples = x[start:stop].tolist()
                 x[start:stop] = values
