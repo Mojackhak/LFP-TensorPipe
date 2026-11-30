@@ -1012,6 +1012,11 @@ The configured harmonic frequencies must still be below Nyquist.
 | `Harmonic count` | `2` | Positive integer; generates fundamental × 1 through fundamental × count. All centers must remain below Nyquist. |
 | `Amplitude/phase settling time (s)` | `1` | Positive adaptation time for the reconstructed harmonic components. |
 
+The Python call `remove_pli(data, sfreq, params, return_components=True)`
+returns the native cleaned signal and an array of removed waveforms with shape
+`(harmonic_count, *data.shape)` in input units. Subtracting their sum from the
+input reproduces the native output. The default call returns the cleaned signal.
+
 ![removePLI basic model settings.](assets/app-control-reference/controlref-advance-filter-removepli.png)
 
 Expand More model parameters for frequency tracking:
