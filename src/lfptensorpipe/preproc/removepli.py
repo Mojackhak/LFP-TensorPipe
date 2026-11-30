@@ -29,8 +29,12 @@ from scipy.signal import butter, sosfilt
 
 
 @np.errstate(divide="ignore")
-def remove_pli(data, sfreq, params):
-    """Run the original adaptive harmonic estimator independently per channel."""
+def remove_pli(data, sfreq, params, *, return_components=False):
+    """Clean floating-point signals with time last, optionally returning removed harmonics.
+
+    With return_components, the second result has shape (harmonics, *data.shape)
+    and uses the input units. Its sum is the native subtraction.
+    """
     fundamental = params["fundamental_frequency_hz"]
     count = params["harmonic_count"]
     bandwidth = params["frequency_tracking_bandwidth"]
@@ -44,6 +48,7 @@ def remove_pli(data, sfreq, params):
     )
     flat = np.asarray(data).reshape(-1, data.shape[-1])
     result = np.empty_like(flat)
+    removed = np.empty((count, *flat.shape)) if return_components else None
     for channel, signal in enumerate(flat):
         mean = signal.mean()
         x = (signal - mean) * 1000
@@ -109,7 +114,10 @@ def remove_pli(data, sfreq, params):
                         gain = 1.0
                 up[harmonic] *= gain
                 u[harmonic] *= gain
-                error -= a[harmonic] * u[harmonic] + b[harmonic] * up[harmonic]
+                component = a[harmonic] * u[harmonic] + b[harmonic] * up[harmonic]
+                error -= component
+                if removed is not None:
+                    removed[harmonic, channel, index] = component / 1000
                 r1[harmonic] = amplitude_forgetting * r1[harmonic] + u[harmonic] ** 2
                 r4[harmonic] = amplitude_forgetting * r4[harmonic] + up[harmonic] ** 2
                 if r1[harmonic] > 0:
@@ -119,4 +127,7 @@ def remove_pli(data, sfreq, params):
             result[channel, index] = error / 1000 + mean
     if not np.isfinite(result).all():
         raise ValueError("removePLI estimator produced nonfinite samples.")
-    return result.reshape(data.shape)
+    cleaned = result.reshape(data.shape)
+    if removed is not None:
+        return cleaned, removed.reshape((count, *data.shape))
+    return cleaned
