@@ -1,0 +1,101 @@
+visualization:
+  id: sync-validation
+  kind: sync_validation
+
+paths:
+  benchmark_root: /Volumes/VAL/pd/summary/benchmarks/sync_validation
+  outputs_manifest: /Volumes/VAL/pd/summary/benchmarks/sync_validation/manifest/outputs.csv
+  output_root: /Volumes/VAL/pd/summary/benchmarks/sync_validation/figures
+  manifest_root: /Volumes/VAL/pd/summary/benchmarks/sync_validation/figures/manifest
+
+figures:
+  - id: drift_heatmap_main
+    kind: drift_heatmap
+    scope: paper
+    panel_var: Scenario
+    facet_var: Mode
+
+  - id: e2e_traces
+    kind: e2e_traces
+    scope: paper
+    panel_var: LagCase
+    facet_var: SignalView
+
+  - id: contract_matrix
+    kind: contract_matrix
+    scope: paper
+    panel_var: NominalSfreq
+    facet_var: Pathway
+
+  - id: estimator_comparison_heatmap
+    kind: estimator_comparison_heatmap
+    scope: tutorial
+    panel_var: Estimator
+    facet_var: Mode
+
+style:
+  palette: ["#F2000E", "#0E6AAF", "#0CA228", "#E87000", "#884392"]
+  status_palette:
+    Pass: "#1B9E77"
+    Fail: "#E66101"
+  bad_padding_shadow: "#F2000E26"
+  heatmap:
+    cmap: viridis
+    log_eps_ms: 0.01
+    colorbar_ticks_ms: [1, 5, 10, 50, 100, 500, 2000]
+    contour_levels_ms: [5, 20, 100]
+    contour_color: white
+    contour_linewidth_pt: 0.55
+    colorbar_width_mm: 3.0
+    colorbar_pad_mm: 2.0
+    cbar_label_offset_mm: 8.0
+  font:
+    family: Arial
+    axis_pt: 7
+    strip_pt: 7
+    tick_pt: 6
+    legend_pt: 6
+    annot_pt: 5.5
+  line_width_pt:
+    default: 0.60
+    mean: 1.00
+    reference: 0.60
+  geometry_mm:
+    panel_width: 30.0
+    panel_height: 25.0
+    panel_gap: [3.0, 3.0]
+    strip_top_height: 4.5
+    strip_right_width: 4.5
+    strip_pad: 2.0
+    x_label_offset: 5.0
+    y_label_offset: 7.0
+  strips:
+    top_background: "#E3DCCF"
+    right_background: "#D7E3E0"
+    text_color: black
+    font_weight: bold
+  axes:
+    grid: false
+    show_top_right_spines: false
+  legend:
+    show: true
+    location: outside_right
+    frame: true
+    frame_alpha: 0.90
+  transparent: true
+  dpi: 600
+
+outputs:
+  format: pdf
+  formal_png: false
+  filename_template: "validation-{VisualizationID}_figure-{FigureID}.{Format}"
+
+manifests:
+  figures: figures.csv
+  coverage: coverage.csv
+
+execution:
+  on_error: fail
+  retry: false
+  cache: false
+  resume: false
