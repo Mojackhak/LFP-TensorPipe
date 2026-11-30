@@ -8,6 +8,7 @@ import numpy as np
 
 CLEANLINE_SEARCH = "bounded_continuous_multitaper_f"
 CLEANLINE_WINDOW_SUPPORT = "complete_discrete_kernel"
+REMOVEPLI_BACKGROUND_WINDOW_S = 4.0
 
 MODEL_LABELS = {
     "mne_spectrum_fit": "MNE spectrum_fit",
@@ -15,9 +16,15 @@ MODEL_LABELS = {
     "cleanline": "CleanLine",
     "removepli": "removePLI",
 }
+ADAPTIVE_REPORT_KEYS = tuple(f"{method}_adaptive" for method in MODEL_LABELS)
 
 
 def default_notch_model() -> dict[str, Any]:
+    background = {
+        "limit_over_subtraction": False,
+        "background_radius_hz": 10.0,
+        "background_bandwidth_hz": 1.0,
+    }
     return {
         "enabled": False,
         "method": "cleanline",
@@ -25,13 +32,12 @@ def default_notch_model() -> dict[str, Any]:
             "sinusoidal_regression": {
                 "window_length_s": 4.0,
                 "window_overlap_percent": 50.0,
+                **background,
             },
             "mne_spectrum_fit": {
                 "window_length_s": 4.0,
                 "fit_width_hz": 1.0,
-                "limit_over_subtraction": False,
-                "background_radius_hz": 10.0,
-                "background_bandwidth_hz": 1.0,
+                **background,
                 "multitaper_bandwidth_hz": None,
             },
             "cleanline": {
@@ -43,14 +49,13 @@ def default_notch_model() -> dict[str, Any]:
                 "per_channel_thresholds_enabled": False,
                 "significance_thresholds_by_channel": {},
                 "multitaper_bandwidth_hz": 2.0,
-                "limit_over_subtraction": False,
-                "background_radius_hz": 10.0,
-                "background_bandwidth_hz": 1.0,
+                **background,
             },
             "removepli": {
                 "fundamental_frequency_hz": 50.0,
                 "harmonic_count": 2,
                 "amplitude_phase_settling_time_s": 1.0,
+                **background,
                 "frequency_tracking_bandwidth": {
                     "initial_hz": 50.0,
                     "final_hz": 0.2,
@@ -165,12 +170,10 @@ def normalize_notch_model(value: Any) -> dict[str, Any]:
                 defaults[field] = None
             else:
                 defaults[field] = _model_number(raw, f"{key}.{field}")
-    if enabled and method in {"cleanline", "mne_spectrum_fit"}:
-        active = result["params_by_method"][method]
-        if (
-            active["limit_over_subtraction"]
-            and active["window_length_s"] * active["background_bandwidth_hz"] < 3
-        ):
+    active = result["params_by_method"][method]
+    if enabled and active["limit_over_subtraction"]:
+        window_s = active.get("window_length_s", REMOVEPLI_BACKGROUND_WINDOW_S)
+        if window_s * active["background_bandwidth_hz"] < 3:
             raise ValueError(
                 f"notch_model.{method}.background_bandwidth_hz requires window length times bandwidth >= 3 for at least two tapers."
             )
@@ -190,10 +193,7 @@ def merge_notch_model_log(draft, logged):
         recorded = logged.get(
             "params", logged.get("params_by_method", {}).get(method, {})
         )
-        if method in {"cleanline", "mne_spectrum_fit"}:
-            values["limit_over_subtraction"] = recorded.get(
-                "limit_over_subtraction", False
-            )
+        values["limit_over_subtraction"] = recorded.get("limit_over_subtraction", False)
         if method == "cleanline":
             values["per_channel_thresholds_enabled"] = recorded.get(
                 "per_channel_thresholds_enabled", False
@@ -255,16 +255,15 @@ def effective_notch_model(model: dict[str, Any]) -> dict[str, Any]:
         and not params["limit_over_subtraction"]
     ):
         params.pop("search_radius_hz", None)
-    if model["method"] in {"cleanline", "mne_spectrum_fit"}:
-        if not params["limit_over_subtraction"]:
-            for key in (
-                "limit_over_subtraction",
-                "background_radius_hz",
-                "background_bandwidth_hz",
-            ):
-                params.pop(key, None)
-        else:
-            params["coefficient_bounds"] = {"lower": 0.0, "upper": None}
+    if params.get("limit_over_subtraction", False):
+        params["coefficient_bounds"] = {"lower": 0.0, "upper": None}
+    else:
+        for key in (
+            "limit_over_subtraction",
+            "background_radius_hz",
+            "background_bandwidth_hz",
+        ):
+            params.pop(key, None)
     if model["method"] == "cleanline":
         if params["frequency_search_enabled"]:
             params["frequency_estimator"] = CLEANLINE_SEARCH
@@ -314,7 +313,7 @@ def model_uses_whole_segment(model: dict[str, Any] | None) -> bool:
     params = model.get("params")
     if params is None:
         params = model.get("params_by_method", {}).get(method, {})
-    return method == "mne_spectrum_fit" and bool(params.get("limit_over_subtraction"))
+    return bool(params.get("limit_over_subtraction"))
 
 
 def model_support_samples(model: dict[str, Any], sfreq: float, n_times: int) -> int:
@@ -366,6 +365,14 @@ def _mne_fitted_bands(n_times, width, sfreq, frequencies, fit_width):
     return fitted, [[pair] for pair in boundaries]
 
 
+def _window_starts(length, width, hop):
+    """Include a full end-aligned window when the regular grid misses the tail."""
+    starts = list(range(0, length - width + 1, hop))
+    if starts[-1] != length - width:
+        starts.append(length - width)
+    return starts
+
+
 def _adaptive_mne(
     data, sfreq, frequencies, params, width, diagnostics, background_bounds
 ):
@@ -394,9 +401,7 @@ def _adaptive_mne(
     )
     flat = data.reshape(-1, data.shape[-1])
     components = components.reshape(len(frequencies), len(flat), data.shape[-1])
-    starts = list(range(0, data.shape[-1] - width + 1, (width + 1) // 2))
-    if starts[-1] != data.shape[-1] - width:
-        starts.append(data.shape[-1] - width)
+    starts = _window_starts(data.shape[-1], width, (width + 1) // 2)
     result = np.empty_like(flat)
     for channel, signal in enumerate(flat):
         result[channel], reports = fit_subtraction(
@@ -439,8 +444,25 @@ def subtract_notch_model(
     if np.any(~np.isfinite(freqs)) or np.any((freqs <= 0) | (freqs >= sfreq / 2)):
         raise ValueError("Model notch frequencies must be positive and below Nyquist.")
     if model["method"] == "removepli":
-        from .removepli import remove_pli
+        from .removepli import remove_pli, scale_removed_harmonics
 
+        if params.get("limit_over_subtraction", False):
+            _, removed = remove_pli(x, sfreq, params, return_components=True)
+            width = min(
+                x.shape[-1], int(np.ceil(REMOVEPLI_BACKGROUND_WINDOW_S * sfreq))
+            )
+            starts = _window_starts(x.shape[-1], width, max(1, round(width / 2)))
+            return scale_removed_harmonics(
+                x,
+                removed,
+                freqs,
+                sfreq,
+                width,
+                starts,
+                params,
+                diagnostics,
+                background_bounds,
+            )
         return remove_pli(x, sfreq, params)
     samples = params["window_length_s"] * sfreq
     width = (
@@ -503,10 +525,17 @@ def subtract_notch_model(
         raise ValueError("Window cannot identify all requested sinusoidal components.")
     inverse = np.linalg.pinv(design)
     flat = x.reshape(-1, x.shape[-1])
-    starts = list(range(0, x.shape[-1] - width + 1, hop))
-    if starts[-1] != x.shape[-1] - width:
-        starts.append(x.shape[-1] - width)
-    estimate = np.zeros_like(flat)
+    starts = _window_starts(x.shape[-1], width, hop)
+    adaptive = params.get("limit_over_subtraction", False)
+    if adaptive:
+        bandwidth = params["background_bandwidth_hz"]
+        if np.any(np.diff(np.sort(freqs)) <= bandwidth):
+            raise ValueError(
+                "Adaptive sinusoidal regression evaluation bands must not overlap."
+            )
+        estimate = np.zeros((len(freqs), *flat.shape))
+    else:
+        estimate = np.zeros_like(flat)
     weights = np.zeros(x.shape[-1])
     for index, start in enumerate(starts):
         taper = np.hanning(width + 2)[1:-1] if hop < width else np.ones(width)
@@ -514,7 +543,46 @@ def subtract_notch_model(
             taper[: max(1, width // 2)] = 1
         if index == len(starts) - 1:
             taper[width // 2 :] = 1
-        fitted = (flat[:, start : start + width] @ inverse.T)[:, 1:] @ harmonics.T
-        estimate[:, start : start + width] += fitted * taper
+        coefficients = (flat[:, start : start + width] @ inverse.T)[:, 1:]
+        if adaptive:
+            # The design stores all sine columns followed by all cosine columns.
+            fitted = np.einsum(
+                "cbf,sbf->fcs",
+                coefficients.reshape(len(flat), 2, len(freqs)),
+                harmonics.reshape(width, 2, len(freqs)),
+            )
+        else:
+            fitted = coefficients @ harmonics.T
+        estimate[..., start : start + width] += fitted * taper
         weights[start : start + width] += taper
-    return (flat - estimate / weights).reshape(x.shape)
+    estimate /= weights
+    if not adaptive:
+        return (flat - estimate).reshape(x.shape)
+
+    from .cleanline_adaptive import fit_subtraction
+
+    peaks = [{float(center)} for center in freqs]
+    bands = [
+        [[float(center - bandwidth / 2), float(center + bandwidth / 2)]]
+        for center in freqs
+    ]
+    result = np.empty_like(flat)
+    for channel, signal in enumerate(flat):
+        result[channel], rows = fit_subtraction(
+            signal,
+            estimate[:, channel],
+            peaks,
+            freqs,
+            sfreq,
+            width,
+            starts,
+            params,
+            background_bounds,
+            excluded_intervals=bands,
+        )
+        if diagnostics is not None:
+            diagnostics.extend(
+                {"method": "sinusoidal_regression", "channel_index": channel, **row}
+                for row in rows
+            )
+    return result.reshape(x.shape)

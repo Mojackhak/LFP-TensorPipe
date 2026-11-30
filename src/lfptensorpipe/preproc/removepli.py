@@ -23,9 +23,12 @@ Python adaptation (2026): Ankang Hu. Added V/mV conversion and mean restoration.
 """
 
 import math
+from itertools import combinations
 
 import numpy as np
 from scipy.signal import butter, sosfilt
+
+FUNDAMENTAL_RADIUS_HZ = 2.0
 
 
 @np.errstate(divide="ignore")
@@ -39,12 +42,19 @@ def remove_pli(data, sfreq, params, *, return_components=False):
     count = params["harmonic_count"]
     bandwidth = params["frequency_tracking_bandwidth"]
     settling = params["frequency_tracking_settling_time"]
-    if fundamental <= 2 or fundamental + 2 >= sfreq / 2:
+    if (
+        fundamental <= FUNDAMENTAL_RADIUS_HZ
+        or fundamental + FUNDAMENTAL_RADIUS_HZ >= sfreq / 2
+    ):
         raise ValueError("removePLI fundamental +/-2 Hz must lie within Nyquist.")
     if bandwidth["final_hz"] >= sfreq / 2:
         raise ValueError("removePLI final tracking bandwidth must be below Nyquist.")
     sos = butter(
-        2, [fundamental - 2, fundamental + 2], fs=sfreq, btype="bandpass", output="sos"
+        2,
+        [fundamental - FUNDAMENTAL_RADIUS_HZ, fundamental + FUNDAMENTAL_RADIUS_HZ],
+        fs=sfreq,
+        btype="bandpass",
+        output="sos",
     )
     flat = np.asarray(data).reshape(-1, data.shape[-1])
     result = np.empty_like(flat)
@@ -131,3 +141,125 @@ def remove_pli(data, sfreq, params, *, return_components=False):
     if removed is not None:
         return cleaned, removed.reshape((count, *data.shape))
     return cleaned
+
+
+def _harmonic_fit_bands(components, frequencies, sfreq, width, starts, bandwidth):
+    """Attribute peaks of the removed waveforms before choosing background donors."""
+    from .cleanline_adaptive import peak_intervals
+
+    count = len(frequencies)
+    grid = np.fft.rfftfreq(width, 1 / sfreq)
+    bins = (grid > 0) & (grid < sfreq / 2)
+    grid = grid[bins]
+    radii = FUNDAMENTAL_RADIUS_HZ * np.arange(1, count + 1)
+    owned = abs(grid - frequencies[:, None]) <= radii[:, None]
+    midpoints = (frequencies[:-1] + frequencies[1:]) / 2
+    owned[:-1] &= grid < midpoints[:, None]
+    owned[1:] &= grid > midpoints[:, None]
+
+    taper = np.hanning(width)
+    total_power = np.zeros_like(owned, dtype=float)
+    peaks = [set() for _ in frequencies]
+    for start in starts:
+        block = components[:, start : start + width]
+        spectra = np.fft.rfft((block - block.mean(axis=1, keepdims=True)) * taper)
+        power = abs(spectra[:, bins]) ** 2
+        total_power += power
+        for k, index in enumerate(power.argmax(axis=1)):
+            if owned[k, index] and power[k, index] > 0:
+                peaks[k].add(float(grid[index]))
+
+    dominant = []
+    reasons = [None] * count
+    intervals = []
+    for k, index in enumerate(total_power.argmax(axis=1)):
+        peak = float(grid[index]) if total_power[k, index] > 0 else None
+        dominant.append(peak)
+        if peak is None or not owned[k, index] or not peaks[k]:
+            reasons[k] = (
+                "The removed waveform has no peak attributable to this harmonic across the segment and its windows."
+            )
+            peaks[k].clear()
+        # Keep the nominal band out of other targets' background even if unresolved.
+        intervals.append(peak_intervals(peaks[k] or [frequencies[k]], bandwidth / 2))
+
+    for i, j in combinations((k for k in range(count) if peaks[k]), 2):
+        if any(a <= d and c <= b for a, b in intervals[i] for c, d in intervals[j]):
+            reasons[i] = reasons[j] = "Attributed harmonic evaluation bands overlap."
+    for k, reason in enumerate(reasons):
+        if reason:
+            peaks[k].clear()
+    return peaks, intervals, dominant, reasons
+
+
+def scale_removed_harmonics(
+    data,
+    removed,
+    frequencies,
+    sfreq,
+    width,
+    starts,
+    params,
+    diagnostics,
+    background_bounds,
+):
+    """Fit the shared segment coefficients after the native recursion has finished."""
+    from .cleanline_adaptive import fit_subtraction, subtraction_report
+
+    flat = data.reshape(-1, data.shape[-1])
+    bandwidth = params["background_bandwidth_hz"]
+    if width < 3 or width / sfreq * bandwidth < 3:
+        if diagnostics is not None:
+            diagnostics.extend(
+                {
+                    "method": "removepli",
+                    "channel_index": channel,
+                    "harmonic_order": k,
+                    "window_samples": width,
+                    "component_peak_hz": None,
+                    **subtraction_report(
+                        center,
+                        [],
+                        [],
+                        status="background_unavailable",
+                        reason="Segment is too short for two background tapers.",
+                    ),
+                }
+                for channel in range(len(flat))
+                for k, center in enumerate(frequencies, start=1)
+            )
+        return data.copy()
+    components = removed.reshape(len(frequencies), *flat.shape)
+    result = np.empty_like(flat)
+    for channel, signal in enumerate(flat):
+        peaks, intervals, dominant, reasons = _harmonic_fit_bands(
+            components[:, channel], frequencies, sfreq, width, starts, bandwidth
+        )
+        result[channel], rows = fit_subtraction(
+            signal,
+            components[:, channel],
+            peaks,
+            frequencies,
+            sfreq,
+            width,
+            starts,
+            params,
+            background_bounds,
+            excluded_intervals=intervals,
+        )
+        if diagnostics is not None:
+            for row, reason in zip(rows, reasons):
+                if reason:
+                    row.update(status="harmonic_unresolved", reason=reason)
+            diagnostics.extend(
+                {
+                    "method": "removepli",
+                    "channel_index": channel,
+                    "harmonic_order": k + 1,
+                    "component_peak_hz": dominant[k],
+                    "window_samples": width,
+                    **row,
+                }
+                for k, row in enumerate(rows)
+            )
+    return result.reshape(data.shape)
