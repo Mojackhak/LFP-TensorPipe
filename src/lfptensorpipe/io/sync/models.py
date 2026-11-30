@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal
+
+SyncEstimator = Literal["ols", "median", "reweighted_lts"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,6 +53,7 @@ class SyncEstimate:
     r2: float | None = None
     intercept_samples: float | None = None
     deltas_before_sync_s: tuple[float, ...] = ()
+    estimator: str = ""
 
 
 @dataclass(frozen=True, slots=True)

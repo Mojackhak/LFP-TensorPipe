@@ -431,6 +431,17 @@ Sampling-rate correction requires at least two paired times and a nonzero
 time span on both clocks. Lag-only synchronization can still use a single
 pair or coincident times.
 
+Both GUI modes (`Correct sfreq` unchecked and checked) use deterministic
+**Reweighted-LTS** (`reweighted_lts`) by default so isolated mispaired markers
+do not bias the lag or sampling-rate estimate (falling back to `median` in
+lag-only mode and `ols` in `Correct sfreq` mode when fewer than four pairs are
+provided). Fit diagnostics (`rmse_ms` and `r2`) are always evaluated over all
+paired markers so mispaired outliers remain visible in QC, and the resolved
+estimator name is recorded in `sync/config.yml` and `lfptensorpipe_log.json`.
+Programmatic callers using `estimate_sync_from_pairs(..., estimator=...)` may
+explicitly select `"ols"`, `"median"` (median delta or Theil–Sen), or
+`"reweighted_lts"`.
+
 ### 3.3 Reset Reference
 
 This dialog defines an ordered list of output channels. A signal channel alone

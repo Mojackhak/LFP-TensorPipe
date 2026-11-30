@@ -15,6 +15,7 @@ from lfptensorpipe.io.sync import (
     ImportSyncState,
     PersistedSyncArtifacts,
     SyncEstimate,
+    SyncEstimator,
     build_synced_raw,
     estimate_sync_from_pairs,
     save_sync_detection_figure,
@@ -36,6 +37,7 @@ def estimate_import_sync(
     pairs,
     sfreq_before_hz: float,
     correct_sfreq: bool,
+    estimator: SyncEstimator | None = None,
 ) -> SyncEstimate:
     """Estimate import sync parameters from explicit marker pairs."""
     return estimate_sync_from_pairs(
@@ -44,6 +46,7 @@ def estimate_import_sync(
         pairs=pairs,
         sfreq_before_hz=sfreq_before_hz,
         correct_sfreq=correct_sfreq,
+        estimator=estimator,
     )
 
 
@@ -151,6 +154,7 @@ def _config_payload(
             for pair in sync_state.pairs
         ],
         "correct_sfreq": estimate.correct_sfreq,
+        "estimator": estimate.estimator,
         "lag_s": estimate.lag_s,
         "requested_lag_s": estimate.lag_s,
         "effective_lag_s": effective_lag_s,
@@ -261,6 +265,7 @@ def persist_import_sync_artifacts(
             completed=True,
             params={
                 "pair_count": len(sync_state.pairs),
+                "estimator": sync_state.estimate.estimator,
                 "lag_s": sync_state.estimate.lag_s,
                 "requested_lag_s": sync_state.estimate.lag_s,
                 "effective_lag_s": effective_lag_s,
