@@ -173,6 +173,44 @@ In the preview:
 
 Click `Save` in the sync dialog before returning to the import window.
 
+#### 3.1.1 Default Estimator (`Reweighted-LTS`) and Method Comparison
+
+The GUI automatically uses deterministic **Reweighted-LTS** (`reweighted_lts`)
+for both `Correct sfreq` unchecked (lag-only) and `Correct sfreq` checked
+(lag + sampling-rate correction). When fewer than four marker pairs are
+supplied (such as the two-pair demo above), lag-only mode falls back to
+`median` and `Correct sfreq` falls back to `ols`. Fit residuals (`rmse_ms` and
+`r2`) are always reported across all original pairs so any mispaired marker
+remains visible during QC.
+
+To verify the default choice under realistic outlier contamination, we compared
+three estimators (`ols`, `median` / Theil–Sen, and `reweighted_lts`) across a
+`100 × 100` linear grid of recording duration (`30–600 s`) and clock drift
+(`0–5000 ppm`) at `500 Hz`, `90%` marker span, `N = 8` pairs, Gaussian jitter
+`σ = 2 ms`, and one random outlier pair per replicate (`Uniform(100, 250) ms`,
+`200` common-random-number replicates per cell). White iso-error contours mark
+the `5 ms`, `20 ms`, and `100 ms` worst-case alignment error thresholds:
+
+![Sync estimator comparison across recording duration and clock drift.](assets/app-tutorial/sync-estimator-comparison-heatmap.png)
+
+| Mode | Estimator | 0 ppm median max error (ms) | ≤100 ppm median max error (ms) | Full-plane median max error (ms) | Grid cells ≤ 5 ms |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `Offset only` | `ols` (mean) | 21.99 | 22.22 | 323.33 | 0.0% |
+| `Offset only` | `median` | 0.72 | 1.11 | 303.28 | 1.4% |
+| `Offset only` | `reweighted_lts` | 0.57 | 1.03 | 323.33 | 1.4% |
+| `Offset + Drift` | `ols` (1st-order OLS) | 57.14 | 57.07 | 56.63 | 0.0% |
+| `Offset + Drift` | `median` (Theil–Sen) | 2.08 | 2.11 | 2.14 | 100.0% |
+| `Offset + Drift` | `reweighted_lts` | 1.78 | 1.77 | 1.73 | 100.0% |
+
+With `Correct sfreq` enabled, `ols` fails across the entire plane under a
+single outlier (`56.63 ms` median max error), whereas `reweighted_lts` stays at
+`1.73 ms` (`100%` of cells `≤ 5 ms`, outperforming Theil–Sen by ~19% while
+matching OLS efficiency on clean Gaussian data). In lag-only mode within its
+low-drift regime (`≤ 100 ppm`), `reweighted_lts` also achieves the lowest
+alignment error (`0.57 ms` at `0 ppm`, `1.03 ms` at `≤ 100 ppm`). Programmatic
+users who need another estimator can pass `estimator="ols"`, `"median"`, or
+`"reweighted_lts"` directly to `estimate_sync_from_pairs`.
+
 ### 3.2 Configure `Reset Reference`
 
 This step remaps the imported vendor channels into the bipolar derivations used
