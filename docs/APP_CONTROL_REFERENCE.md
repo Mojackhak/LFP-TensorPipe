@@ -858,7 +858,7 @@ parameter fields and Skip choices.
 | `peak-to-peak threshold (min, max)` | Defines the amplitude range in volts (factory default: 1e-6, 1e-3 V, equivalent to 1–1000 µV) treated as acceptable during bad-span detection. Tighter thresholds flag more segments as artifacts, while wider thresholds are more permissive. Leave the whole field blank to disable only fixed peak-to-peak rejection; AutoReject remains active. | Filter-related artifact detection behavior. | Must be blank or two finite values satisfying `0 <= min < max`; a partially filled pair is invalid. |
 | `autoreject correct factor` | Scales the automatically estimated rejection thresholds (factory default: 1.5). Use it when the default AutoReject behavior is systematically too strict or too permissive for the current recording. | Filter-related artifact detection behavior. | Must be finite and positive. |
 | `isolate BAD boundaries` | Selects how the accepted Filter result is produced when the review Preview is finalized. Checked by default: every valid interval between global or channel-specific BAD/EDGE boundaries is filtered independently. Unchecked: the reviewed recording is filtered continuously, exactly like whole-Raw filtering. | Accepted Filter numeric values. | Must be checked or unchecked; changing it makes an existing Filter result stale. |
-| `mark filter edges` | With BAD-boundary isolation and a finite-support filter, marks the support at every valid-segment edge as system-owned `EDGE_filter`. Unchecked by default accepts MNE padding results without adding these annotations. | Accepted Filter annotations only; it does not change the filtered numeric values. | Available for FIR, sinusoidal regression and ordinary MNE spectrum_fit with isolation enabled. CleanLine, removePLI and background-scaled MNE use the whole valid segment and disable this control. New recipes requesting an unavailable mark are rejected. |
+| `mark filter edges` | With BAD-boundary isolation and a finite-support filter, marks the support at every valid-segment edge as system-owned `EDGE_filter`. Unchecked by default accepts MNE padding results without adding these annotations. | Accepted Filter annotations only. | Available with isolation for FIR and for ordinary sinusoidal regression and MNE spectrum_fit. CleanLine, removePLI and all background-scaled models use the whole processing segment. |
 | `Save` | Saves current advanced values to the session. | Current filter session parameters. | May retain invalid values as a red record draft; Filter Apply and valid-only persistence remain blocked. |
 | `Set as Default` | Saves current advanced and basic filter values as defaults. | Future default filter settings. | Blocks on invalid values. |
 | `Restore Defaults` | Loads saved filter defaults into the draft. | Save applies the restored basic and advanced fields to the record. Cancel discards the draft. | Always available. |
@@ -913,6 +913,8 @@ within each processing window and blends overlapping estimates.
 | --- | --- | --- |
 | `Window length (s)` | `4` | Positive estimation-window duration. |
 | `Window overlap (%)` | `50` | Overlap between adjacent windows; at least 0 and less than 100. |
+| `Limit over-subtraction` | Off | Scales each target's jointly fitted sine/cosine waveform after overlap reconstruction. |
+| `Background radius (Hz)` / `Background bandwidth (Hz)` | `10` / `1` | Sideband search radius and full background multitaper bandwidth. The evaluation band extends half this bandwidth on each side of the requested frequency. |
 
 ![Sinusoidal regression settings.](assets/app-control-reference/controlref-advance-filter-sinusoidal.png)
 
@@ -1011,6 +1013,17 @@ The configured harmonic frequencies must still be below Nyquist.
 | `Fundamental frequency (Hz)` | `50` | Positive base frequency. Its ±2 Hz estimator band must fit within the available frequency range. |
 | `Harmonic count` | `2` | Positive integer; generates fundamental × 1 through fundamental × count. All centers must remain below Nyquist. |
 | `Amplitude/phase settling time (s)` | `1` | Positive adaptation time for the reconstructed harmonic components. |
+| `Limit over-subtraction` | Off | Scales the waveform actually subtracted by each harmonic after tracking. |
+| `Background radius (Hz)` / `Background bandwidth (Hz)` | `10` / `1` | Sideband search radius and full background multitaper bandwidth. The background windows are 4 s with 50% overlap. A shorter segment uses its available length. |
+
+For harmonic order `k`, Filter locates positive-frequency peaks in the removed
+waveform using Hann-windowed spectra. The peak of the summed window powers must
+fall within `k × (fundamental ± 2 Hz)` and belong uniquely to the nominal
+harmonic, with adjacent centers divided at their midpoint. Attributable window
+peaks each contribute an evaluation interval extending half the background
+bandwidth on both sides. Filter logs the union of these intervals. Ambiguous
+harmonics receive coefficient zero and status `harmonic_unresolved`.
+Insufficient window or sideband support gives `background_unavailable`.
 
 The Python call `remove_pli(data, sfreq, params, return_components=True)`
 returns the native cleaned signal and an array of removed waveforms with shape
@@ -1034,7 +1047,7 @@ Expand More model parameters for frequency tracking:
 
 ##### Background-scaled subtraction
 
-CleanLine and MNE spectrum_fit provide `Limit over-subtraction`, off by default.
+All four line-noise models provide `Limit over-subtraction`, off by default.
 This background-scaling step is an LFP-TensorPipe extension to the cited line
 estimators. Each method has independent `Background radius (Hz)` and `Background bandwidth
 (Hz)` values, initially 10 and 1. Background bandwidth controls a separate
@@ -1047,7 +1060,18 @@ noise band; it does not enforce a hard frequency-by-frequency power floor.
 Background points must lie inside the configured passband and outside fitted or
 detected noise bands. Insufficient background support leaves the component
 unsubtracted and is reported. Overlapping target exclusions that cannot be
-assigned independently are rejected.
+assigned independently are rejected for fixed regression targets and the MNE
+and CleanLine estimators. For removePLI, intersecting attributed harmonic bands
+receive `harmonic_unresolved` on the affected channel and segment.
+
+Preview, finalization and CLI replay record the fit rows in
+`params.<method>_adaptive`. Each row identifies the channel, processing segment
+and nominal target, the evaluation intervals, coefficient, status and reason.
+The evaluation intervals are empty for an unresolved harmonic. Its nominal
+band can still be excluded from the background for other targets. Finalization
+replaces the preview fit rows in both the log and the saved configuration
+summary with fits from the reviewed segments.
+Inactive background parameters are excluded from Filter freshness comparisons.
 
 Use Plot to inspect remaining peaks and depressions. A smoother PSD alone does
 not demonstrate recovery of the underlying signal or phase. Reports include the

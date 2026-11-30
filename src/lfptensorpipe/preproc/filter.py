@@ -978,6 +978,7 @@ def mark_lfp_bad_segments(
             "reduce Epoch duration."
         )
     from .notch import (
+        ADAPTIVE_REPORT_KEYS,
         normalize_notch_model,
         effective_notch_model,
         model_notch_frequencies,
@@ -1256,7 +1257,7 @@ def mark_lfp_bad_segments(
         "min_good_len_sec": cfg.min_good_len_sec,
         "merge_gap_sec": cfg.merge_gap_sec,
     }
-    for key in ("cleanline_adaptive", "mne_spectrum_fit_adaptive"):
+    for key in ADAPTIVE_REPORT_KEYS:
         if key in model_report:
             summary[key] = model_report[key]
     summary["bad_samples_policy"] = model_report.get("bad_samples_policy", "continuous")

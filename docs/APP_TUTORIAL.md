@@ -673,10 +673,10 @@ own draft. Open More model parameters where available.
 
 | Model | Main settings and factory defaults | Additional Advance settings |
 | --- | --- | --- |
-| `Sinusoidal regression` | Window length `4 s`, overlap `50%`; fits the configured Notches. | No additional model fields. |
+| `Sinusoidal regression` | Window length `4 s`, overlap `50%`, fits the configured Notches. | Limit over-subtraction off, background radius `10 Hz`, background bandwidth `1 Hz`. |
 | `MNE spectrum_fit` | Window length `4 s`, full Fit width `1 Hz`; zero width selects the nearest Fourier bin. | Multitaper bandwidth blank for Auto. Limit over-subtraction off; background radius `10 Hz`, background bandwidth `1 Hz`. |
 | `CleanLine` | Window length `4 s`, overlap `50%`, Frequency search on, Search radius `0.5 Hz`. | Significance threshold `0.01`; Per-channel thresholds off (Configure assigns overrides); fitting Multitaper bandwidth `2 Hz`; Limit over-subtraction off with background radius `10 Hz` and bandwidth `1 Hz`. |
-| `removePLI` | Fundamental frequency `50 Hz`, harmonic count `2`, amplitude/phase settling time `1 s`. Generates its own Notches. | Initial/final tracking bandwidth `50/0.2 Hz`, bandwidth transition `1 s`; initial/final frequency settling time `0.1/4 s`, settling-time transition `1 s`. |
+| `removePLI` | Fundamental frequency `50 Hz`, harmonic count `2`, amplitude/phase settling time `1 s`. Generates its own Notches. | Limit over-subtraction off, background radius `10 Hz`, background bandwidth `1 Hz`. Tracking bandwidth starts at `50 Hz` and settles to `0.2 Hz`. Frequency settling time changes from `0.1 s` to `4 s`. Both transitions take `1 s`. |
 
 Window methods require at least one notch center and a complete estimation
 window in each valid processing segment. removePLI requires every generated
@@ -697,7 +697,10 @@ that inherit the global threshold. An active override for an absent channel must
 be cleared. Search radius controls frequency search and noise-band exclusion
 when Limit over-subtraction is enabled.
 
-CleanLine and MNE spectrum_fit have independent Limit over-subtraction controls.
+All four models have independent Limit over-subtraction controls. Regression
+uses its fitting windows to scale each reconstructed target. removePLI scales
+each attributable harmonic after tracking, using background windows up to 4 s
+long and reporting unresolved harmonics with coefficient zero.
 For background-scaled CleanLine, the Filter run log includes the detected and
 eligible window counts and paired input/output peak and trough measurements
 for each channel, target and processing segment.

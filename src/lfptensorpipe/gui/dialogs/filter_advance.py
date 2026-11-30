@@ -137,7 +137,7 @@ class FilterAdvanceDialog(QDialog):
                     )
                 elif key == "background_bandwidth_hz":
                     edit.setToolTip(
-                        "Full multitaper bandwidth for background PSD, independent of fitting bandwidth. Uses the existing window length, CleanLine overlap or approximately 50% MNE overlap."
+                        "Full multitaper bandwidth for the background PSD. Regression and CleanLine use their fitting windows. MNE uses approximately 50% overlap. removePLI uses up to 4 s with 50% overlap."
                     )
                 elif key == "fit_width_hz":
                     edit.setToolTip(
@@ -375,13 +375,12 @@ class FilterAdvanceDialog(QDialog):
 
     def _sync_mark_filter_edges_enabled(self, isolated: bool) -> None:
         method = self._model_method.currentData()
+        limit = self._model_edits.get(method, {}).get("limit_over_subtraction")
         model = {
             "enabled": self._model_enabled.isChecked(),
             "method": method,
             "params": {
-                "limit_over_subtraction": self._model_edits["mne_spectrum_fit"][
-                    "limit_over_subtraction"
-                ].isChecked()
+                "limit_over_subtraction": limit is not None and limit.isChecked()
             },
         }
         whole = model_uses_whole_segment(model)
@@ -414,8 +413,7 @@ class FilterAdvanceDialog(QDialog):
             cleanline["frequency_search_enabled"].isChecked()
             or cleanline["limit_over_subtraction"].isChecked()
         )
-        for method in ("cleanline", "mne_spectrum_fit"):
-            edits = self._model_edits[method]
+        for edits in self._model_edits.values():
             for key in ("background_radius_hz", "background_bandwidth_hz"):
                 edits[key].setEnabled(edits["limit_over_subtraction"].isChecked())
         self._sync_mark_filter_edges_enabled(

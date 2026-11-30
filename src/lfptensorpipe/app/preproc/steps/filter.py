@@ -12,6 +12,7 @@ from typing import Any, Callable
 import yaml
 
 from lfptensorpipe.preproc.notch import (
+    ADAPTIVE_REPORT_KEYS,
     CLEANLINE_SEARCH,
     CLEANLINE_WINDOW_SUPPORT,
     default_notch_model,
@@ -443,6 +444,9 @@ def apply_filter_step(
             cfg,
             reject_plot_path=runtime_reject_plot_path,
         )
+        adaptive_reports = {
+            key: summary[key] for key in ADAPTIVE_REPORT_KEYS if key in summary
+        }
         with AtomicOutputSet(
             [preview, preview_config_path, preview_log_path],
             cleanup_stale_residues=True,
@@ -470,20 +474,7 @@ def apply_filter_step(
                         if "bad_reference" in summary
                         else {}
                     ),
-                    **(
-                        {"cleanline_adaptive": summary["cleanline_adaptive"]}
-                        if "cleanline_adaptive" in summary
-                        else {}
-                    ),
-                    **(
-                        {
-                            "mne_spectrum_fit_adaptive": summary[
-                                "mne_spectrum_fit_adaptive"
-                            ]
-                        }
-                        if "mne_spectrum_fit_adaptive" in summary
-                        else {}
-                    ),
+                    **adaptive_reports,
                     "nyquist_freq": nyquist,
                     "bad_annotation_config": asdict(cfg),
                     "summary": summary,
@@ -520,20 +511,7 @@ def apply_filter_step(
                             if "bad_reference" in summary
                             else {}
                         ),
-                        **(
-                            {"cleanline_adaptive": summary["cleanline_adaptive"]}
-                            if "cleanline_adaptive" in summary
-                            else {}
-                        ),
-                        **(
-                            {
-                                "mne_spectrum_fit_adaptive": summary[
-                                    "mne_spectrum_fit_adaptive"
-                                ]
-                            }
-                            if "mne_spectrum_fit_adaptive" in summary
-                            else {}
-                        ),
+                        **adaptive_reports,
                         "nyquist_freq": nyquist,
                         "notch_widths": cfg.notch_widths,
                         "notch_model": cfg.notch_model,
@@ -741,12 +719,12 @@ def finalize_filter_review(
             "review_status": "finalized",
             "filter_output_role": "scientific",
         }
-        for target in (final_params, final_config):
-            for key in (
-                "cleanline_adaptive",
-                "mne_spectrum_fit_adaptive",
-                "bad_reference",
-            ):
+        report_targets = [final_params, final_config]
+        if isinstance(final_config.get("summary"), dict):
+            final_config["summary"] = dict(final_config["summary"])
+            report_targets.append(final_config["summary"])
+        for target in report_targets:
+            for key in (*ADAPTIVE_REPORT_KEYS, "bad_reference"):
                 target.pop(key, None)
                 if key in support_report:
                     target[key] = support_report[key]

@@ -71,7 +71,7 @@ def _record_paired_power(reports, grid, original, residual, valid, params):
         }
 
 
-def _interval_union(peaks, radius):
+def peak_intervals(peaks, radius):
     intervals = []
     for peak in sorted(set(peaks)):
         left, right = float(peak - radius), float(peak + radius)
@@ -113,6 +113,25 @@ def _coordinate_candidates(gram, coefficients, index, objectives):
     )
 
 
+def subtraction_report(center, peaks, intervals, *, status="no_detection", reason=None):
+    """Initialize one fit row, including targets with insufficient spectral support."""
+    return {
+        "target_hz": float(center),
+        "coefficient": 0.0,
+        "peak_range_hz": [float(min(peaks)), float(max(peaks))] if peaks else None,
+        "excluded_intervals_hz": intervals,
+        "evaluation_intervals_hz": intervals if peaks else [],
+        "status": status,
+        "reason": reason,
+        "converged": None,
+        "sweeps": 0,
+        "background_fit": None,
+        "error_db_squared": None,
+        "maximum_downward_db": None,
+        "residual_peak_db": None,
+    }
+
+
 def fit_subtraction(
     data,
     components,
@@ -137,7 +156,7 @@ def fit_subtraction(
     )
     original = gram[0, 0]
     exclusions = (
-        [_interval_union(found, params["search_radius_hz"]) for found in peaks]
+        [peak_intervals(found, params["search_radius_hz"]) for found in peaks]
         if excluded_intervals is None
         else excluded_intervals
     )
@@ -160,24 +179,7 @@ def fit_subtraction(
         valid &= grid <= high
     reports, objectives = [], []
     for index, center in enumerate(frequencies):
-        report = {
-            "target_hz": float(center),
-            "coefficient": 0.0,
-            "peak_range_hz": (
-                [float(min(peaks[index])), float(max(peaks[index]))]
-                if peaks[index]
-                else None
-            ),
-            "excluded_intervals_hz": exclusions[index],
-            "status": "no_detection",
-            "reason": None,
-            "converged": None,
-            "sweeps": 0,
-            "background_fit": None,
-            "error_db_squared": None,
-            "maximum_downward_db": None,
-            "residual_peak_db": None,
-        }
+        report = subtraction_report(center, peaks[index], exclusions[index])
         reports.append(report)
         if not peaks[index]:
             continue

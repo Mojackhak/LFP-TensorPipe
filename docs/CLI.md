@@ -138,11 +138,18 @@ A preprocessing JSON has `"schema": "lfptensorpipe.preprocess-config"` and a `pr
 Signal Repair, ECG and Annotations publish the reviewed FIF, settings and run log together. If a saved edit cannot match the candidate, the command reports the mismatch and preserves that step's previous accepted output and dependent results. Replaying equivalent annotation rows from JSON or CSV reuses the accepted Annotations and Finish. Numeric strings and numbers represent the same onset and duration.
 
 A recipe can request `mark_filter_edges: true` only for an eligible,
-finite-support Filter. CleanLine, removePLI and background-scaled MNE spectrum_fit
+finite-support Filter. CleanLine, removePLI and all background-scaled notch models
 depend on the full segment. ECG and Annotations review marking also requires an
 eligible accepted Filter source. Searched CleanLine fits record their
 bounded F-statistic estimator in the effective settings and the run log.
 Reusing a historical review checks the active estimator against this contract.
+
+All four notch models accept `limit_over_subtraction` (default false) in
+their active parameters. When enabled, `background_radius_hz` and
+`background_bandwidth_hz` default to 10 and 1. The Filter receipt stores
+per-channel, per-segment fit rows under `params.<method>_adaptive`.
+Recipes without the switch use the native estimator. Inactive background
+settings can be edited without making the Filter step stale.
 
 Filter replay compares the active notch method and its effective settings. Model Notch exports omit the conventional notch width. A variant that disables Model uses the conventional default width of 2 Hz unless it supplies a width. This also applies to older exports with a null width. Applied ECG and Annotations steps require a JSON boolean for `mark_filter_edges`. Boolean values in active numeric Filter fields are configuration errors and are reported before the recipe starts.
 
