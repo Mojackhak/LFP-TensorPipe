@@ -18,8 +18,153 @@ from .models import (
     MarkerPoint,
     PeakDetectConfig,
     SyncEstimate,
+    SyncEstimator,
     SyncFigureData,
 )
+
+VALID_SYNC_ESTIMATORS: tuple[SyncEstimator, ...] = (
+    "ols",
+    "median",
+    "reweighted_lts",
+)
+DEFAULT_SYNC_ESTIMATOR_BY_MODE: dict[bool, SyncEstimator] = {
+    False: "reweighted_lts",
+    True: "reweighted_lts",
+}
+_REWEIGHTED_LTS_MAD_SCALE: float = 1.4826
+_REWEIGHTED_LTS_INLIER_Z: float = 3.5
+_EXACT_2D_LTS_MAX_PAIRS: int = 30
+
+
+def resolve_sync_estimator(
+    correct_sfreq: bool,
+    estimator: SyncEstimator | None = None,
+) -> SyncEstimator:
+    """Resolve explicit or mode-default Sync estimator."""
+    if estimator is None:
+        return DEFAULT_SYNC_ESTIMATOR_BY_MODE[bool(correct_sfreq)]
+    normalized = str(estimator).strip()
+    if normalized not in VALID_SYNC_ESTIMATORS:
+        raise ValueError(
+            f"Unsupported sync estimator {estimator!r}; "
+            f"expected one of {list(VALID_SYNC_ESTIMATORS)}."
+        )
+    return normalized  # type: ignore[return-value]
+
+
+def _fit_lag_only_reweighted_lts(
+    delta_arr: np.ndarray,
+    sfreq_before_hz: float,
+) -> float:
+    """Deterministic 1D Reweighted-LTS lag estimator with half-sample scale floor."""
+    n = int(delta_arr.size)
+    if n <= 3:
+        return float(np.median(delta_arr))
+    h = (n // 2) + 1
+    ordered = np.sort(delta_arr)
+    best_sse = float("inf")
+    best_mean = float(np.median(delta_arr))
+    for start in range(n - h + 1):
+        window = ordered[start : start + h]
+        mean_val = float(np.mean(window))
+        sse = float(np.sum((window - mean_val) ** 2))
+        if sse < best_sse:
+            best_sse = sse
+            best_mean = mean_val
+
+    residuals = np.abs(delta_arr - best_mean)
+    scale = max(
+        _REWEIGHTED_LTS_MAD_SCALE * float(np.median(residuals)),
+        0.5 / float(sfreq_before_hz),
+    )
+    inliers = residuals <= (_REWEIGHTED_LTS_INLIER_Z * scale)
+    if int(np.count_nonzero(inliers)) >= h:
+        return float(np.mean(delta_arr[inliers]))
+    return best_mean
+
+
+def _fit_linear_theil_sen(
+    ext_arr: np.ndarray,
+    y: np.ndarray,
+) -> tuple[float, float]:
+    """Standard Theil-Sen median-slope linear estimator."""
+    n = int(ext_arr.size)
+    idx_i, idx_j = np.triu_indices(n, k=1)
+    dx = ext_arr[idx_j] - ext_arr[idx_i]
+    valid = dx != 0.0
+    if not np.any(valid):
+        raise ValueError(
+            "Correct sfreq requires distinct paired times on both clocks."
+        )
+    slopes = (y[idx_j[valid]] - y[idx_i[valid]]) / dx[valid]
+    slope = float(np.median(slopes))
+    intercept = float(np.median(y - slope * ext_arr))
+    return slope, intercept
+
+
+def _fit_linear_reweighted_lts(
+    ext_arr: np.ndarray,
+    y: np.ndarray,
+    sfreq_before_hz: float,
+) -> tuple[float, float]:
+    """Deterministic 2D Reweighted-LTS linear estimator with half-sample scale floor."""
+    n = int(ext_arr.size)
+    if n <= 3:
+        slope, intercept = np.polyfit(ext_arr, y, 1)
+        return float(slope), float(intercept)
+
+    h = (n // 2) + 1
+    if n <= _EXACT_2D_LTS_MAX_PAIRS:
+        idx_i, idx_j = np.triu_indices(n, k=1)
+        dx = ext_arr[idx_j] - ext_arr[idx_i]
+        valid = dx != 0.0
+        cand_k = (y[idx_j[valid]] - y[idx_i[valid]]) / dx[valid]
+        cand_b = y[idx_i[valid]] - cand_k * ext_arr[idx_i[valid]]
+        cand_span = np.abs(dx[valid])
+        pos = np.isfinite(cand_k) & (cand_k > 0.0)
+        if not np.any(pos):
+            slope, intercept = np.polyfit(ext_arr, y, 1)
+            return float(slope), float(intercept)
+        cand_k = cand_k[pos]
+        cand_b = cand_b[pos]
+        cand_span = cand_span[pos]
+
+        res2 = (y[None, :] - (cand_k[:, None] * ext_arr[None, :] + cand_b[:, None])) ** 2
+        trimmed_sse = np.sum(np.partition(res2, h - 1, axis=1)[:, :h], axis=1)
+        min_sse = float(np.min(trimmed_sse))
+        tol = 1e-18 * max(1.0, min_sse)
+        tied = np.where(trimmed_sse <= min_sse + tol)[0]
+        best_idx = int(tied[int(np.argmax(cand_span[tied]))])
+        h_idx = np.argsort(res2[best_idx], kind="stable")[:h]
+        if np.ptp(ext_arr[h_idx]) > 0.0:
+            k0_raw, b0_raw = np.polyfit(ext_arr[h_idx], y[h_idx], 1)
+            k0, b0 = float(k0_raw), float(b0_raw)
+        else:
+            k0, b0 = float(cand_k[best_idx]), float(cand_b[best_idx])
+    else:
+        k_ts, b_ts = _fit_linear_theil_sen(ext_arr, y)
+        res2 = (y - (k_ts * ext_arr + b_ts)) ** 2
+        h_idx = np.argsort(res2, kind="stable")[:h]
+        if np.ptp(ext_arr[h_idx]) > 0.0:
+            k0_raw, b0_raw = np.polyfit(ext_arr[h_idx], y[h_idx], 1)
+            k0, b0 = float(k0_raw), float(b0_raw)
+        else:
+            k0, b0 = k_ts, b_ts
+
+    if not np.isfinite(k0) or k0 <= 0.0:
+        slope, intercept = np.polyfit(ext_arr, y, 1)
+        return float(slope), float(intercept)
+
+    res_s = np.abs(y - (k0 * ext_arr + b0)) / k0
+    scale_s = max(
+        _REWEIGHTED_LTS_MAD_SCALE * float(np.median(res_s)),
+        0.5 / float(sfreq_before_hz),
+    )
+    inliers = res_s <= (_REWEIGHTED_LTS_INLIER_Z * scale_s)
+    if int(np.count_nonzero(inliers)) >= h and np.ptp(ext_arr[inliers]) > 0.0:
+        slope, intercept = np.polyfit(ext_arr[inliers], y[inliers], 1)
+        return float(slope), float(intercept)
+    return k0, b0
 
 
 def _normalize_markers(
@@ -307,12 +452,14 @@ def estimate_sync_from_pairs(
     pairs: list[MarkerPair] | tuple[MarkerPair, ...],
     sfreq_before_hz: float,
     correct_sfreq: bool,
+    estimator: SyncEstimator | None = None,
 ) -> SyncEstimate:
     """Estimate lag and optional sampling-frequency correction from marker pairs."""
     if sfreq_before_hz <= 0:
         raise ValueError("sfreq_before_hz must be > 0.")
     if len(pairs) == 0:
         raise ValueError("At least one marker pair is required.")
+    resolved_estimator = resolve_sync_estimator(correct_sfreq, estimator)
     lfp_by_index = {item.marker_index: item for item in lfp_markers}
     ext_by_index = {item.marker_index: item for item in external_markers}
     lfp_times: list[float] = []
@@ -338,7 +485,15 @@ def estimate_sync_from_pairs(
                 "Correct sfreq requires distinct paired times on both clocks."
             )
         y = lfp_arr * float(sfreq_before_hz)
-        slope, intercept = np.polyfit(ext_arr, y, 1)
+        if resolved_estimator == "ols":
+            slope_raw, intercept_raw = np.polyfit(ext_arr, y, 1)
+            slope, intercept = float(slope_raw), float(intercept_raw)
+        elif resolved_estimator == "median":
+            slope, intercept = _fit_linear_theil_sen(ext_arr, y)
+        else:  # "reweighted_lts"
+            slope, intercept = _fit_linear_reweighted_lts(
+                ext_arr, y, float(sfreq_before_hz)
+            )
         if not np.isfinite(slope) or slope <= 0:
             raise ValueError("Estimated sync sampling frequency is invalid.")
         pred = slope * ext_arr + intercept
@@ -356,9 +511,15 @@ def estimate_sync_from_pairs(
             r2=r2,
             intercept_samples=float(intercept),
             deltas_before_sync_s=_float_tuple(delta_arr),
+            estimator=resolved_estimator,
         )
 
-    lag_s = float(np.median(delta_arr))
+    if resolved_estimator == "ols":
+        lag_s = float(np.mean(delta_arr))
+    elif resolved_estimator == "median":
+        lag_s = float(np.median(delta_arr))
+    else:  # "reweighted_lts"
+        lag_s = _fit_lag_only_reweighted_lts(delta_arr, float(sfreq_before_hz))
     residual_s = delta_arr - lag_s
     return SyncEstimate(
         lag_s=lag_s,
@@ -370,6 +531,7 @@ def estimate_sync_from_pairs(
         r2=None,
         intercept_samples=None,
         deltas_before_sync_s=_float_tuple(delta_arr),
+        estimator=resolved_estimator,
     )
 
 
