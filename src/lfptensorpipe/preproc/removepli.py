@@ -37,6 +37,8 @@ def remove_pli(data, sfreq, params, *, return_components=False):
 
     With return_components, the second result has shape (harmonics, *data.shape)
     and uses the input units. Its sum is the native subtraction.
+    The optional frequency_initialization parameter selects original MATLAB
+    startup or a nominal-frequency seed with initial weight 1.
     """
     fundamental = params["fundamental_frequency_hz"]
     count = params["harmonic_count"]
@@ -49,6 +51,15 @@ def remove_pli(data, sfreq, params, *, return_components=False):
         raise ValueError("removePLI fundamental +/-2 Hz must lie within Nyquist.")
     if bandwidth["final_hz"] >= sfreq / 2:
         raise ValueError("removePLI final tracking bandwidth must be below Nyquist.")
+    initialization = params.get("frequency_initialization", "matlab")
+    if initialization == "nominal":
+        initial_kappa = math.cos(math.tau * fundamental / sfreq)
+        initial_denominator = 1.0
+        initial_numerator = initial_denominator * initial_kappa
+    elif initialization == "matlab":
+        initial_kappa, initial_numerator, initial_denominator = 0.0, 5.0, 10.0
+    else:
+        raise ValueError("removePLI frequency_initialization must be 'matlab' or 'nominal'.")
     sos = butter(
         2,
         [fundamental - FUNDAMENTAL_RADIUS_HZ, fundamental + FUNDAMENTAL_RADIUS_HZ],
@@ -81,8 +92,9 @@ def remove_pli(data, sfreq, params, *, return_components=False):
         amplitude_forgetting = math.exp(
             math.log(0.05) / (params["amplitude_phase_settling_time_s"] * sfreq + 1)
         )
-        kappa = previous = previous2 = 0.0
-        numerator, denominator = 5.0, 10.0
+        kappa = initial_kappa
+        previous = previous2 = 0.0
+        numerator, denominator = initial_numerator, initial_denominator
         u, up = np.ones(count), np.ones(count)
         r1, r4 = np.full(count, 10.0), np.full(count, 10.0)
         a, b = np.zeros(count), np.zeros(count)

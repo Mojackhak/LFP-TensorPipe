@@ -9,6 +9,12 @@ from lfptensorpipe.preproc.notch import (
     model_uses_whole_segment,
 )
 
+_ADVANCED_MODEL_FIELDS = {
+    "multitaper_bandwidth_hz",
+    "significance_threshold",
+    "frequency_initialization",
+}
+
 
 class FilterAdvanceDialog(QDialog):
     """Advance dialog for preprocess filter parameters."""
@@ -103,6 +109,7 @@ class FilterAdvanceDialog(QDialog):
             "fundamental_frequency_hz": "Fundamental frequency (Hz)",
             "harmonic_count": "Harmonic count",
             "amplitude_phase_settling_time_s": "Amplitude/phase settling time (s)",
+            "frequency_initialization": "Starting frequency",
             "frequency_tracking_bandwidth.initial_hz": "Initial tracking bandwidth (Hz)",
             "frequency_tracking_bandwidth.final_hz": "Final tracking bandwidth (Hz)",
             "frequency_tracking_bandwidth.transition_time_s": "Bandwidth transition time (s)",
@@ -123,7 +130,16 @@ class FilterAdvanceDialog(QDialog):
             }
             advanced = []
             for key, value in flat_fields.items():
-                edit = QCheckBox() if isinstance(value, bool) else QLineEdit()
+                if key == "frequency_initialization":
+                    edit = QComboBox()
+                    edit.addItem("Start at entered frequency", "nominal")
+                    edit.addItem("Estimate from signal at startup", "matlab")
+                    edit.setToolTip(
+                        "Use the original tracker startup or start at the value in "
+                        "Fundamental frequency. Both options then track frequency changes."
+                    )
+                else:
+                    edit = QCheckBox() if isinstance(value, bool) else QLineEdit()
                 if method == "mne_spectrum_fit" and key == "multitaper_bandwidth_hz":
                     edit.setPlaceholderText("Auto")
                     edit.setToolTip("Leave blank for MNE's automatic taper bandwidth.")
@@ -157,10 +173,7 @@ class FilterAdvanceDialog(QDialog):
                     )
                 layout.addRow(names[key], edit)
                 edits[key] = edit
-                if (
-                    key in {"multitaper_bandwidth_hz", "significance_threshold"}
-                    or "." in key
-                ):
+                if key in _ADVANCED_MODEL_FIELDS or "." in key:
                     advanced.append(edit)
             if method == "cleanline":
                 self._channel_thresholds_button = QPushButton("Configure...")
@@ -258,6 +271,8 @@ class FilterAdvanceDialog(QDialog):
             for edit in edits.values():
                 if isinstance(edit, QCheckBox):
                     edit.toggled.connect(self._sync_model_controls)
+                elif isinstance(edit, QComboBox):
+                    edit.currentIndexChanged.connect(self._refresh_validation)
                 else:
                     edit.editingFinished.connect(self._refresh_validation)
         self._isolate_bad_boundaries_check.toggled.connect(
@@ -339,6 +354,9 @@ class FilterAdvanceDialog(QDialog):
                 value = source.get(path[-1], fallback[path[-1]])
                 if isinstance(edit, QCheckBox):
                     edit.setChecked(value is True)
+                elif isinstance(edit, QComboBox):
+                    # Saved settings without a mode used the MATLAB startup.
+                    edit.setCurrentIndex(edit.findData(source.get(path[-1], "matlab")))
                 else:
                     edit.setText(self._draft_text(value))
         self._sync_model_controls()
@@ -528,11 +546,12 @@ class FilterAdvanceDialog(QDialog):
         for method, edits in self._model_edits.items():
             values = {}
             for key, edit in edits.items():
-                value = (
-                    edit.isChecked()
-                    if isinstance(edit, QCheckBox)
-                    else self._draft_number(edit.text())
-                )
+                if isinstance(edit, QCheckBox):
+                    value = edit.isChecked()
+                elif isinstance(edit, QComboBox):
+                    value = edit.currentData()
+                else:
+                    value = self._draft_number(edit.text())
                 if "." in key:
                     parent, child = key.split(".")
                     values.setdefault(parent, {})[child] = value
@@ -607,11 +626,7 @@ class FilterAdvanceDialog(QDialog):
                 targets = (self._channel_thresholds_button,)
             extra = self._model_extras.get(method)
             if extra is not None and any(
-                edit in targets
-                and (
-                    key in {"multitaper_bandwidth_hz", "significance_threshold"}
-                    or "." in key
-                )
+                edit in targets and (key in _ADVANCED_MODEL_FIELDS or "." in key)
                 for key, edit in edits.items()
             ):
                 extra.setChecked(True)
