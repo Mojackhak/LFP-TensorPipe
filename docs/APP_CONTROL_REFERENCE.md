@@ -1047,6 +1047,7 @@ Expand More model parameters for frequency tracking:
 
 | Parameter | Factory default | Meaning / valid input |
 | --- | --- | --- |
+| `Starting frequency` | `Start at entered frequency` | Seeds the tracker from `Fundamental frequency (Hz)` using the actual sampling rate and an initial weight of 1. `Estimate from signal at startup` uses the original MATLAB tracker initialization. Both options then track frequency changes. |
 | `Initial tracking bandwidth (Hz)` | `50` | Positive starting bandwidth of the frequency estimator. |
 | `Final tracking bandwidth (Hz)` | `0.2` | Positive settled bandwidth of the frequency estimator. |
 | `Bandwidth transition time (s)` | `1` | Positive transition duration from initial to final tracking bandwidth. |

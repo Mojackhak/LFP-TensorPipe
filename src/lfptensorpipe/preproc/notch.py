@@ -56,6 +56,7 @@ def default_notch_model() -> dict[str, Any]:
                 "harmonic_count": 2,
                 "amplitude_phase_settling_time_s": 1.0,
                 **background,
+                "frequency_initialization": "nominal",
                 "frequency_tracking_bandwidth": {
                     "initial_hz": 50.0,
                     "final_hz": 0.2,
@@ -94,6 +95,13 @@ def normalize_notch_model(value: Any) -> dict[str, Any]:
         supplied = saved.get(key, {})
         if not isinstance(supplied, dict):
             raise ValueError(f"notch_model.{key} params must be an object.")
+        if (
+            key == "removepli"
+            and key in saved
+            and "frequency_initialization" not in supplied
+        ):
+            # Older saved removePLI parameters imply the original MATLAB startup.
+            defaults["frequency_initialization"] = "matlab"
         if not enabled or key != method:
             for field, default in list(defaults.items()):
                 raw = supplied.get(field, default)
@@ -149,6 +157,12 @@ def normalize_notch_model(value: Any) -> dict[str, Any]:
                         "cleanline.significance_thresholds_by_channel.significance_threshold",
                     )
                 defaults[field] = overrides
+            elif field == "frequency_initialization":
+                if not isinstance(raw, str) or raw not in ("matlab", "nominal"):
+                    raise ValueError(
+                        "notch_model.removepli.frequency_initialization must be 'matlab' or 'nominal'."
+                    )
+                defaults[field] = raw
             elif isinstance(default, dict):
                 if not isinstance(raw, dict):
                     raise ValueError(f"notch_model.{key}.{field} must be an object.")
@@ -194,6 +208,10 @@ def merge_notch_model_log(draft, logged):
             "params", logged.get("params_by_method", {}).get(method, {})
         )
         values["limit_over_subtraction"] = recorded.get("limit_over_subtraction", False)
+        if method == "removepli":
+            values["frequency_initialization"] = recorded.get(
+                "frequency_initialization", "matlab"
+            )
         if method == "cleanline":
             values["per_channel_thresholds_enabled"] = recorded.get(
                 "per_channel_thresholds_enabled", False

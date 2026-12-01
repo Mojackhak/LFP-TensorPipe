@@ -151,6 +151,13 @@ per-channel, per-segment fit rows under `params.<method>_adaptive`.
 Recipes without the switch use the native estimator. Inactive background
 settings can be edited without making the Filter step stale.
 
+For an active removePLI model, `advance.notch_model.params.frequency_initialization`
+accepts `"nominal"` (the factory default) or `"matlab"`. The `"nominal"` mode
+starts the tracker at `fundamental_frequency_hz` with an initial weight of 1.
+Saved removePLI settings that omit the field replay with `"matlab"`. Both
+modes track frequency changes after startup. Filter records the effective mode
+for replay.
+
 Filter replay compares the active notch method and its effective settings. Model Notch exports omit the conventional notch width. A variant that disables Model uses the conventional default width of 2 Hz unless it supplies a width. This also applies to older exports with a null width. Applied ECG and Annotations steps require a JSON boolean for `mark_filter_edges`. Boolean values in active numeric Filter fields are configuration errors and are reported before the recipe starts.
 
 For a recording-bound review, replay checks the saved Raw and preprocessing prefix, then compares the accepted annotations and bad channels. An equivalent historical review reuses the current step. In variant plans, a partial override of Model Notch parameters changes the specified fields for that method and preserves the other settings for that method.
