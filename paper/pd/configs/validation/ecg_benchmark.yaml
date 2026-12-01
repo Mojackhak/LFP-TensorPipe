@@ -1,0 +1,15 @@
+output_root: /Volumes/VAL/pd/summary/benchmarks/ecg_validation
+seed: 42
+replicates: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+sfreq: 500.0
+duration: 60.0
+channels: [ch01, ch02, ch03, ch04, ch05, ch06, ch07, ch08]
+amplitudes_uv:
+  E1: [0, 80, 250, 500]
+  E2: [250, 500]
+  E3: [250, 500]
+  E4: [250]
+wide_epoch_ms: [250.0, 400.0]
+match_ms: 20.0
+bandwidth_hz: 1.0
+beta_limit_db: 0.5

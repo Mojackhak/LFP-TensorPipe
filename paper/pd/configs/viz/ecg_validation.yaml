@@ -1,0 +1,9 @@
+output_root: /Volumes/VAL/pd/summary/benchmarks/ecg_validation
+boxsize_mm: [30, 25]
+font: Arial
+colors:
+  Clean LFP: "#222222"
+  Input: "#8F959B"
+  Template: "#087F72"
+  SVD: "#36649C"
+  Perceive: "#BB613A"

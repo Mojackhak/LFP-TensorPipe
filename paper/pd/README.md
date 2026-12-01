@@ -5,6 +5,68 @@ It covers the merge, preprocessing, anatomy, example, statistics, and
 visualization stages. The local-only `paper/pd/submission` workspace is
 intentionally excluded.
 
+## ECG ground-truth benchmark
+
+Run the independent B3 protocol from the repository root with LFP-TensorPipe installed in the `lfptp` Conda environment. The validation YAML fixes the root seed, replicate IDs, amplitude grid, method configurations and scoring settings. The figure YAML selects the archive, panel dimensions and colors.
+
+```sh
+conda run -n lfptp python -m paper.pd.validation.ecg_stats acquire
+conda run -n lfptp python -m paper.pd.validation.ecg_stats score
+conda run -n lfptp python -m paper.pd.validation.ecg_stats summarize
+conda run -n lfptp python -m paper.pd.validation.ecg_viz
+```
+
+`acquire` archives double-precision input FIFs, FieldTrip MAT files, exact truth arrays, cleaned samples and opt-in production beat records. Each scenario/replicate has its own directory. The emitter captures final detections, actual writes and stage-specific BAD rejections in the same Raw run. GUI calls retain their existing return data. `lfptensorpipe.ground_truth.ecg` supplies the B3 clean realization with the exact per-channel RMS and seed scheme.
+
+`score` reads archived samples and events without running the cleaner. `summarize` combines replicate scores, calculates the gates and writes the workbook, four scenario tables, event audit and representative traces. `ecg_viz` reads those products. Select a subset for acquisition or scoring with `--scenario` and `--replicate`. The E4 single-channel comparison reads the corresponding E1 unannotated 250 µV negative-polarity run. Use `--output-root` for an independent run or replay. Existing outputs are protected. Changes to scoring affect scores and their downstream reports, and changes to plotting affect figures only. No stage uses YAML byte content to trigger a rerun.
+
+To replay, set `--output-root` to the acquisition archive and `--products-root` to a fresh directory for both scoring and summarization. Render its figures with `ecg_viz --output-root REPLAY_DIRECTORY`. The formal audit compares the two complete sets of tabular, workbook and figure outputs, independently recomputes the two statistical gates from saved inputs and outputs, and checks the true-event geometry of each replicate. The archive includes the exact analysis sources, resolved method settings and package versions under `provenance/`, a file inventory under `manifest/`, and an English results readout. The provenance bundle also includes the local test and study plan when those files are present.
+
+## ECG parameter heatmaps
+
+The parameter sweep uses seed 42 and evaluation replicates 40–59. Each replicate has eight 60 s channels sampled at 500 Hz with an 8 µV RMS clean background in 1–100 Hz. It pairs the same clean LFP and R times with Clean at 0 µV, and Stationary QRS, Drifting QRS and Full PQRST each at 40 and 80 µV. ECG amplitude denotes nominal continuous R–S peak-to-peak excursion. All injected R waves are negative.
+
+| Method | Horizontal levels | Vertical levels |
+| --- | --- | --- |
+| Template | Minimum R-peak heights 2.5, 4, 5, 5.25, 5.5, 5.75, 6 and 6.5 SD | QRS ±150, QRS ±200, QRS −250/+400 and PQRST −250/+400 ms |
+| SVD | The same minimum R-peak heights | Ranks 1, 2, 3 and 4, with a fixed initial QRS window of ±150 ms |
+| Perceive | Template crop thresholds 10, 20, 40, 60, 80, 100, 120 and 200 µV | RR pass fractions 0.85, 0.90, 0.95 and 1.00 |
+
+Template and SVD force negative orientation with a 200 ms baseline and a 300 ms minimum peak separation. Perceive uses native orientation and 40–180 bpm interval bounds. The cleaners receive LFP input and the analysis uses the true R times for scoring. The scan evaluates each cell on the same inputs across all settings.
+
+R-peak F1 uses one-to-one matching within ±20 ms. Pool event counts over channels within each replicate and average the replicate F1 scores. For QRS attenuation, compute the variance ratio of injected ECG to the cleaned-minus-clean error in the union of the true R −100/+150 ms windows. Use the channel median within each replicate and then the replicate median. Apply the same two medians separately to the mean absolute PSD difference in dB for low beta [13, 20) Hz and high beta [20, 35] Hz. Use a full-record, 1 Hz bandwidth multitaper PSD. The cell table keeps the larger of the resulting two band summaries as the absolute beta error. The plotted beta row is the beta error reduction relative to no cleaning. For each channel, take the larger of the low- and high-beta errors for the uncorrected input and for the cleaned output, and subtract the cleaned value from the uncorrected value. Apply the same two medians. Positive values mean the output is closer to the clean LFP than the uncorrected input, 0 dB means no change and negative values mean added beta error. With clean input the uncorrected error is 0 dB, so any beta distortion appears as a negative value. Clean input has gray N/A panels for F1 and attenuation. Channel-level results include detected and corrected beat counts and the Full PQRST residual P and T RMS.
+
+Run scoring and rendering from the repository root. `reference` scores each uncorrected channel input once per replicate and waveform and writes the 1,120 rows of `ecg_heatmap_reference.csv`. `summarize` reads the replicate scores and this reference, then exports `ecg_heatmap_channels.csv.gz` and the 672 plotted cell records in `ecg_heatmap_values.csv`. Publish the three PDFs and these tables under `/Volumes/VAL/pd/summary/benchmarks/ecg_heatmaps/`.
+
+```sh
+conda run -n lfptp python -m paper.pd.validation.ecg_heatmap_stats score --output-root SWEEP --workers 8
+conda run -n lfptp python -m paper.pd.validation.ecg_heatmap_stats reference --output-root SWEEP --workers 8
+conda run -n lfptp python -m paper.pd.validation.ecg_heatmap_stats summarize --output-root SWEEP
+conda run -n lfptp python -m paper.pd.validation.ecg_heatmap_viz SWEEP/ecg_heatmap_values.csv --output-dir FIGURES
+```
+
+Each method uses 2.5 mm square cells. Separate the two amplitude panels of the same waveform by 1.2 mm and different waveform groups by 2.0 mm. Align each upper waveform strip with the outer edges of its panels. Place both shared axis titles 1.2 mm from the outermost glyph edges of their visible tick labels. Center the vertical title across the three metric rows and keep the parameter ticks horizontal. Crop each PDF to its content with a 0.9 mm margin. The bold method heading sits at upper left.
+
+Place each right-side strip 1.2 mm from the last panel and its colorbar 1.0 mm from the strip. Center two rotated 7 pt lines with a 0.38 mm glyph gap in each 5.2 × 10 mm strip. Use `R-peak` and `F1`, `QRS` and `atten.`, and `β error` and `reduct.` from top to bottom. The three colorbars match their row strips in height. Place the horizontal `dB` label above both the QRS attenuation and beta error reduction bars. The dimensionless F1 bar runs from 0 to 1 and uses `viridis`. Attenuation and beta error reduction use `cm.vik` centered at 0 dB. Numeric color limits are shared across methods. The attenuation scale is symmetric and rounds its outer limit up to include all plotted values. The beta error reduction scale rounds its negative and positive limits up separately, so the small negative values remain visible.
+
+The PDFs contain the data, scale and axis labels. Figure styling reads the cell table and can be regenerated independently of scoring. Synthetic input, cleaner parameters or scorer changes require regenerating the affected replicate scores and their summaries. The uncorrected reference depends on the synthetic input and the scorer but not on cleaner parameters, so a cleaner-parameter change does not require `reference` to run again.
+
+## ECG waveform and PSD examples
+
+Replay the single stationary 80 µV QRS case from seed 42, replicate 40, channel `ch01`, at 500 Hz for 60 s. The replay uses the paired clean LFP, its negative ECG injection and the cleaner used by the heatmap sweep. The selected cells are Template at 2.5 SD with PQRST −250/+400 ms, SVD at 2.5 SD with two components and a ±150 ms window, and Perceive at a 20 µV template crop threshold and 0.95 RR pass fraction. The contrast settings change only the Perceive pass fraction to 0.85 or the SVD minimum peak height to 5.75 SD. Check the detected and corrected event counts, QRS attenuation and both beta errors against the corresponding channel records before rendering.
+
+`ecg_waveforms_psd.pdf` has one row per method. Center the time-domain view on the true R peak nearest 30 s and overlay the contaminated input, each selected output and the clean LFP. `ecg_detection_examples.pdf` has two rows. For the false correction row, center the time view on the unmatched actual 0.85 Perceive correction nearest 30 s that has no selected-setting correction within ±20 ms. For the missed R row, center it on the true R peak nearest 30 s that the 5.75 SD SVD setting misses and the selected setting corrects. Put the comparison output in orange. In both figures, use −250 to +400 ms for the time view. Draw dotted guides at the true R peaks. Use correction samples to select the event windows.
+
+Use the benchmark multitaper scorer on each complete 60 s trace at 1 Hz bandwidth. Draw the native bins from 1 to 60 Hz on a log frequency axis and express the PSD in dB relative to 1 µV²/Hz. Apply the publication spectral preset's grey shade ramp to 1–4, 4–8, 8–13, 13–20, 20–35 and 35–60 Hz. Use 0.60 pt dotted `#404040` guides at 4, 8, 13, 20, 35 and 60 Hz with opacity 0.60. Set common time-domain and PSD ordinate limits across methods and contrasts. Use −30 dB or lower as the PSD lower limit to leave room for the legend. Use 30 × 25 mm plotting boxes, 3 mm between rows and 12 mm between columns. The publication preset uses Arial Unicode MS, 7 pt axis and facet labels, 6 pt ticks and legend, 1 pt curves and 0.60 pt axes and guides. Use grey-green top strips and warm grey right strips. Place a shared legend with compact labels in the lower-left corner of the first PSD box of each figure. Export transparent single-page vector PDFs.
+
+```sh
+conda run -n lfptp python -m paper.pd.validation.ecg_examples \
+    --benchmark /Volumes/VAL/pd/summary/benchmarks/ecg_heatmaps \
+    --output-dir FIGURES
+```
+
+Publish the two PDFs in the benchmark `figures/` directory. The command reads the archived channel scores, reconstructs this one input and applies the five specified settings.
+
 ## Merge
 
 ### `paper/pd/merge/core.py`
