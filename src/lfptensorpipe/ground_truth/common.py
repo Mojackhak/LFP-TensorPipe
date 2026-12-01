@@ -52,6 +52,7 @@ def export_gt_bundle(
     raw: Any | None = None,
     arrays: Mapping[str, np.ndarray] | None = None,
     extra_mat_fields: Mapping[str, Any] | None = None,
+    fif_format: str | None = None,
 ) -> dict[str, Path]:
     """Export a standard ground-truth bundle (JSON metadata, optional NPZ, FIF, and MAT)."""
     target_dir = Path(out_dir)
@@ -72,7 +73,8 @@ def export_gt_bundle(
 
     if raw is not None:
         fif_path = target_dir / f"{stem}.fif"
-        raw.save(str(fif_path), overwrite=True, verbose="ERROR")
+        save_options = {} if fif_format is None else {"fmt": fif_format}
+        raw.save(str(fif_path), **save_options, overwrite=True, verbose="ERROR")
         written["fif"] = fif_path
 
         mat_path = target_dir / f"{stem}.mat"
