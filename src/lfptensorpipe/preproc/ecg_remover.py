@@ -651,6 +651,7 @@ def _template_ecg_remover_core(
     pqrst: bool = False,
     return_figure: bool = False,
     bad_sample_mask: NDArray[np.bool_] | None = None,
+    _beat_events: dict[str, list[int]] | None = None,
 ) -> _ECGChannelRun:
     """Run template subtraction and collect internal channel diagnostics."""
     x = _as_1d_float(lfp_signal)
@@ -681,6 +682,8 @@ def _template_ecg_remover_core(
         )
 
     run = _ECGChannelRun(cleaned=x.copy(), candidate_beats=int(r_peaks.size))
+    if _beat_events is not None:
+        _beat_events["detected"] = r_peaks.tolist()
 
     if r_peaks.size == 0:
         logger.warning("No peaks detected; returning original signal.")
@@ -700,6 +703,8 @@ def _template_ecg_remover_core(
             bad_prefix=bad_prefix,
         )
         run.bad_overlap_skipped_beats = int(np.sum(overlaps_bad))
+        if _beat_events is not None:
+            _beat_events["rejected_epoch"] = r_peaks[overlaps_bad].tolist()
         template_peaks = r_peaks[eligible_mask]
         run.eligible_beats = int(template_peaks.size)
         if template_peaks.size == 0:
@@ -738,6 +743,8 @@ def _template_ecg_remover_core(
         fitted, _, _, _ = optimize_template(template, lfp_epoch)
         cleaned[start:end] = lfp_epoch - fitted
         run.corrected_beats += 1
+        if _beat_events is not None:
+            _beat_events["corrected"].append(int(peak))
 
     if bad_sample_mask is None:
         run.eligible_beats = int(eligible_count)
@@ -1199,6 +1206,7 @@ def _perceive_ecg_remover_core(
     enforce_max_interval: bool = True,
     return_figure: bool = False,
     bad_sample_mask: NDArray[np.bool_] | None = None,
+    _beat_events: dict[str, list[int]] | None = None,
 ) -> _ECGChannelRun:
     """Run Perceive removal and collect internal channel diagnostics."""
     x = _as_1d_float(lfp_signal)
@@ -1277,6 +1285,8 @@ def _perceive_ecg_remover_core(
             bad_prefix=bad_prefix,
         )
         bad_skipped_peaks.update(peaks[overlaps_bad].astype(int).tolist())
+        if _beat_events is not None:
+            _beat_events["rejected_template"] = peaks[overlaps_bad].tolist()
         template_peaks = peaks[eligible_template]
     if template_peaks.size == 0:
         run.candidate_beats = int(peaks.size)
@@ -1346,6 +1356,8 @@ def _perceive_ecg_remover_core(
     after_samples = template_len - peak_template_mean1_idx - 1
 
     run.candidate_beats = int(peaks_mean.size)
+    if _beat_events is not None:
+        _beat_events["detected"] = peaks_mean.tolist()
     replacement_peaks = peaks_mean
     if bad_sample_mask is not None:
         eligible_replacement, overlaps_bad = _eligible_peak_mask(
@@ -1356,6 +1368,8 @@ def _perceive_ecg_remover_core(
             bad_prefix=bad_prefix,
         )
         bad_skipped_peaks.update(peaks_mean[overlaps_bad].astype(int).tolist())
+        if _beat_events is not None:
+            _beat_events["rejected_replacement"] = peaks_mean[overlaps_bad].tolist()
         replacement_peaks = peaks_mean[eligible_replacement]
         run.eligible_beats = int(replacement_peaks.size)
         run.bad_overlap_skipped_beats = len(bad_skipped_peaks)
@@ -1421,6 +1435,8 @@ def _perceive_ecg_remover_core(
         cleaned[start_in:end_in] = replacement_in
 
         run.corrected_beats += 1
+        if _beat_events is not None:
+            _beat_events["corrected"].append(int(peak))
 
     if bad_sample_mask is None:
         run.eligible_beats = int(eligible_count)
@@ -1506,6 +1522,7 @@ def _svd_ecg_remover_core(
     pqrst: bool = False,
     return_figure: bool = False,
     bad_sample_mask: NDArray[np.bool_] | None = None,
+    _beat_events: dict[str, list[int]] | None = None,
 ) -> _ECGChannelRun:
     """Run SVD removal and collect internal channel diagnostics."""
     x = _as_1d_float(lfp_signal)
@@ -1538,6 +1555,8 @@ def _svd_ecg_remover_core(
         )
 
     run = _ECGChannelRun(cleaned=x.copy(), candidate_beats=int(r_peaks.size))
+    if _beat_events is not None:
+        _beat_events["detected"] = r_peaks.tolist()
     if r_peaks.size == 0:
         run.unchanged_reason = "No reliable ECG peaks were detected."
         return run
@@ -1555,6 +1574,8 @@ def _svd_ecg_remover_core(
             bad_prefix=bad_prefix,
         )
         run.bad_overlap_skipped_beats = int(np.sum(overlaps_bad))
+        if _beat_events is not None:
+            _beat_events["rejected_epoch"] = r_peaks[overlaps_bad].tolist()
         model_peaks = r_peaks[eligible_mask]
         run.eligible_beats = int(model_peaks.size)
         if model_peaks.size < 2:
@@ -1655,6 +1676,8 @@ def _svd_ecg_remover_core(
         corrected_epoch = epoch - ecg_fit
         cleaned[start_global:end_global] = corrected_epoch
         run.corrected_beats += 1
+        if _beat_events is not None:
+            _beat_events["corrected"].append(int(correction_peaks[k]))
 
     if bad_sample_mask is not None:
         cleaned[bad_sample_mask] = x[bad_sample_mask]
@@ -2044,6 +2067,7 @@ def raw_call_ecgremover(
         raise ECGRemovalError("raw must be an MNE Raw-like object.")
 
     _diagnostics_out = kwargs.pop("_diagnostics_out", None)
+    events_out = kwargs.pop("_events_out", None)
 
     if isinstance(picks, str):
         picks = [picks]
@@ -2101,12 +2125,16 @@ def raw_call_ecgremover(
         active_bad_mask = bad_sample_mask if bool(np.any(bad_sample_mask)) else None
         bad_masks_by_channel.append(bad_sample_mask)
         if use_builtin_runner and isinstance(method, str):
+            method_kwargs = dict(kwargs)
+            if events_out is not None:
+                events_out[channel] = {"detected": [], "corrected": []}
+                method_kwargs["_beat_events"] = events_out[channel]
             run = _run_supported_ecg_method(
                 method,
                 np.asarray(lfp, dtype=float),
                 fs_local,
                 bad_sample_mask=active_bad_mask,
-                method_kwargs=dict(kwargs),
+                method_kwargs=method_kwargs,
             )
         else:
             out = method_func(lfp, fs_local, **kwargs)
