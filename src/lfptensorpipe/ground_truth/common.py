@@ -54,7 +54,7 @@ def export_gt_bundle(
     extra_mat_fields: Mapping[str, Any] | None = None,
     fif_format: str | None = None,
 ) -> dict[str, Path]:
-    """Export a standard ground-truth bundle (JSON metadata, optional NPZ, FIF, and MAT)."""
+    """Export a GT bundle, optionally retaining double precision in the FIF companion."""
     target_dir = Path(out_dir)
     target_dir.mkdir(parents=True, exist_ok=True)
     written: dict[str, Path] = {}
