@@ -23,19 +23,6 @@ import pandas as pd
 from joblib import Parallel, delayed
 
 
-def _require_specparam() -> tuple[Any, Any, Any]:
-    """Import specparam lazily to keep core TFR code usable without it."""
-    try:
-        import specparam  # type: ignore
-        from specparam import SpectralTimeModel  # type: ignore
-        from specparam.sim import sim_spectrogram  # type: ignore
-    except Exception as exc:  # pragma: no cover
-        raise ModuleNotFoundError(
-            "SpecParam is required for TFR decomposition. Install `specparam` to use this module."
-        ) from exc
-    return specparam, SpectralTimeModel, sim_spectrogram
-
-
 def _fixed_floor_function(
     freqs: np.ndarray, offset: float, exponent: float, floor: float
 ) -> np.ndarray:
@@ -84,7 +71,9 @@ def _save_fixed_floor_report(model: Any, report_path: str) -> None:
         plt.close(fig)
 
 
-def _make_time_model(model_type, settings):
+def _make_time_model(settings):
+    from specparam import SpectralTimeModel
+
     aperiodic_mode = settings.get("aperiodic_mode", "fixed")
     model_kwargs: Dict[str, Any] = {}
     if aperiodic_mode == "fixed_floor":
@@ -122,7 +111,7 @@ def _make_time_model(model_type, settings):
     else:
         model_kwargs["aperiodic_mode"] = aperiodic_mode
 
-    return model_type(
+    return SpectralTimeModel(
         peak_width_limits=settings.get("peak_width_limits", [2, 12]),
         max_n_peaks=settings.get("max_n_peaks", np.inf),
         min_peak_height=settings.get("min_peak_height", 0),
@@ -144,18 +133,13 @@ def _fit_one_epoch_channel(
     original_time_indices: np.ndarray | None = None,
     original_times_s: np.ndarray | None = None,
 ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, pd.DataFrame]:
-    """Fit SpecParam SpectralTimeModel for one (epoch, channel) and simulate components."""
-    specparam, SpectralTimeModel, sim_spectrogram = _require_specparam()
-
+    """Fit each time window and evaluate its components on the supplied frequencies."""
     aperiodic_mode = settings.get("aperiodic_mode", "fixed")
-    model = _make_time_model(SpectralTimeModel, settings)
+    model = _make_time_model(settings)
 
     n_freqs, n_times = psd_ft.shape
     if freqs.shape[0] != n_freqs:
         raise ValueError("`freqs` length must match n_freqs of psd_ft.")
-
-    freq_res = float(np.mean(np.diff(freqs))) if n_freqs > 1 else 1.0
-    freq_fit_range = [float(freqs[0]), float(freqs[-1])]
 
     freq_range = settings.get("freq_range", None)
     if aperiodic_mode == "fixed_floor":
@@ -222,87 +206,28 @@ def _fit_one_epoch_channel(
 
     # The specparam distribution uses the 2.x results API: SpectralTimeModel
     # exposes one FitResults object per window through results.group_results.
-    fit_results = list(model.results.group_results)
+    fit_results = model.results.group_results
     if len(fit_results) != n_times:
         raise RuntimeError(
             "SpecParam fit-result count does not match the spectrogram time axis."
         )
 
-    try:
-        major = int(str(getattr(specparam, "__version__", "0")).split(".")[0])
-    except Exception:
-        major = 0
-    use_new_sim_api = major >= 2
-
-    def _simulate_component(ap_vec: np.ndarray, peak_list: list[list[float]]):
-        ap_vec_list = np.asarray(ap_vec, dtype=float).tolist()
-        peak_list_list = (
-            np.asarray(peak_list, dtype=float).tolist() if len(peak_list) > 0 else []
-        )
-
-        ap_dict = (
-            {"knee": ap_vec_list} if len(ap_vec_list) == 3 else {"fixed": ap_vec_list}
-        )
-        peak_dict = {"gaussian": peak_list_list}
-
-        attempts = []
-        if use_new_sim_api:
-            attempts.append((ap_dict, peak_dict))
-        attempts.append((ap_vec_list, peak_list_list))
-        if not use_new_sim_api:
-            attempts.append((ap_dict, peak_dict))
-
-        first_exc: Exception | None = None
-        for ap_arg, peak_arg in attempts:
-            try:
-                _, spec = sim_spectrogram(
-                    n_windows=1,
-                    freq_range=freq_fit_range,
-                    aperiodic_params=ap_arg,
-                    periodic_params=peak_arg,
-                    nlvs=0,
-                    freq_res=freq_res,
-                )
-                return spec
-            except Exception as exc:  # pragma: no cover
-                if first_exc is None:
-                    first_exc = exc
-
-        raise first_exc or RuntimeError(
-            "sim_spectrogram failed for both new and old API."
-        )
-
     ap_linear = np.empty((n_freqs, n_times), dtype=float)
-    per_linear = np.zeros((n_freqs, n_times), dtype=float)
-    full_linear = np.empty((n_freqs, n_times), dtype=float)
-
-    for t, fit_result in enumerate(fit_results):
-        ap_t = np.asarray(fit_result.aperiodic_fit, dtype=float)
-        if aperiodic_mode == "fixed_floor":
-            ap_linear[:, t] = 10.0 ** _fixed_floor_function(freqs, *ap_t)
-        else:
-            ap_linear[:, t] = _simulate_component(ap_t, []).flatten()
-
-        # SpecParam ``peak_fit`` contains Gaussian center, height, and sigma;
-        # ``peak_converted`` contains converted peak bandwidth instead.
-        peak_fit = np.asarray(fit_result.peak_fit, dtype=float)
-        peaks_t = (
-            np.atleast_2d(peak_fit).reshape(-1, 3).tolist() if peak_fit.size > 0 else []
+    per_linear = np.empty_like(ap_linear)
+    for t, result in enumerate(fit_results):
+        ap_linear[:, t] = 10.0 ** model.modes.aperiodic.func(
+            freqs, *result.aperiodic_fit
         )
-
-        per_linear[:, t] = _simulate_component(
-            np.array([0, 0, 0], dtype=float), peaks_t
-        ).flatten()
-        if aperiodic_mode == "fixed_floor":
-            full_linear[:, t] = ap_linear[:, t] * per_linear[:, t]
-        else:
-            full_linear[:, t] = _simulate_component(ap_t, peaks_t).flatten()
+        # The fitted Gaussian uses sigma. Empty peaks give a linear ratio of one.
+        per_linear[:, t] = 10.0 ** model.modes.periodic.func(
+            freqs, *result.peak_fit.ravel()
+        )
 
     params = model.to_df().reset_index().rename(columns={"index": "time_idx"})
     params["epoch"] = int(e_idx)
     params["channel"] = int(ch_idx)
 
-    return ap_linear, per_linear, full_linear, params
+    return ap_linear, per_linear, ap_linear * per_linear, params
 
 
 def decompose(
@@ -547,8 +472,7 @@ def decompose(
                 schema_reference_fit = True
                 schema_reference_time_index = 0
         if not schema_reference_fit:
-            _, model_type, _ = _require_specparam()
-            model = _make_time_model(model_type, settings)
+            model = _make_time_model(settings)
             # These are the fields exported by model.to_df() without peak bands.
             param_names = [
                 *model.modes.aperiodic.params.indices,
