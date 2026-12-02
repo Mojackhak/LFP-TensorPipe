@@ -284,3 +284,16 @@ python -m paper.pd.validation.filter_viz --config paper/pd/configs/viz/filter_va
 ```
 
 `--dry-run` shows the selected cases or figures. The compute CLI also accepts `f1`, `f2`, `f3`, or `f4`. Per-case F2 scores allow the long external comparison to resume. A visualization YAML may select individual figures for redraw while preserving the other entries in the figure manifest. The results directory contains the input and external manifests, replicate-level CSVs, the 64 prespecified paired contrasts, the acceptance table, the summary workbook, and five descriptively named PDF figures. Original-input snapshots and execution settings accompany the results for replay.
+
+### Filter figure replay
+
+Use the source modules under `paper.pd.validation.filter_figures` to replay the selected manuscript figures. Run modules with `python -m` from the repository root in `lfptp`, give `--repo` the checkout path, and use a fresh destination for each output. The figure data come from the Filter benchmark archive. [Panel specifications](PLOT_PARAMETERS.md)
+
+| Figure family | Module suffix | Replay input and arguments |
+| --- | --- | --- |
+| F1 band-pass agreement | `f1_agreement.plot_bandpass_psd_panels`, `f1_agreement.plot_bandpass_waveform_panels`, `f1_agreement.plot_bandpass_acceptance_panels` | Give `--benchmark` the Filter archive root and `--output` an output directory. These panels use the archived `diagnostics/f1_agreement/f1_08_clean_fieldtrip_fir.mat` and the F1 response and alignment results. |
+| F2 waveforms and PSD | `f2_line_noise.plot_line_noise_grid` | Give `--example` the archived `diagnostics/f2_line_noise/line_noise_example.npz`, `--removepli-waveforms` the companion `removepli_entered_frequency_waveforms.npz`, and `--output` the PDF path. Use `--methods-only` for the manuscript's four method rows. |
+| F2 descriptive statistics | `f2_line_noise.plot_line_noise_statistics` | Its scoring CLI accepts `--benchmark` and an empty `--output` directory for the 20 stationary 60 s cases. For redraws, load `diagnostics/f2_line_noise/line_noise_statistics.csv` with pandas and pass the resulting DataFrame to `plot_statistics()`. Save the returned figure. |
+| F4 implementation error | `f4_equivalence.plot_implementation_error` | Give `--results` the archived `diagnostics/f4_equivalence/implementation_error_checks.csv` and `--output` the PDF path. |
+
+To regenerate the 20 F4 inputs, run `f4_equivalence.run_implementation_equivalence prepare` with `--repo`, `--archive`, and a fresh `--stage` directory. Run the MATLAB reference runner from the preceding section on that stage, then use `score` with the same paths. The resulting `implementation_error_checks.csv` supplies the F4 plot.
