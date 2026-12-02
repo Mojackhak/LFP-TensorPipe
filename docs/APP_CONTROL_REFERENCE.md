@@ -1824,7 +1824,9 @@ and a 12–16 Hz notch retains 17, 19, 21, 23, 25, 27, and 29 Hz.
 - Peak width limits are two-sided bandwidths (twice Gaussian sigma). The
   initial estimate uses the nearest half-height crossing on either side.
   When neither side reaches half height, the starting bandwidth is the
-  midpoint of the limits. Components are evaluated on the supplied Hz axis.
+  midpoint of the limits. A window with more free Gaussian parameters than
+  fitting bins fails the joint peak fit. Components are evaluated on the
+  supplied Hz axis.
 - With Empirical residual, Periodic/Aperiodic notch intervals are reconstructed in
   log-frequency/log-power space. Neighboring valid bins define the local
   baseline, while clean, equal-width segments from the same spectrum supply

@@ -21,7 +21,7 @@ dependencies = [
   "mne-connectivity>=0.8.1,<0.9",
   "autoreject",
   "scikit-learn",
-  "specparam",
+  "specparam==2.0.0rc6",
   "statsmodels",
   "joblib",
   "tqdm",
