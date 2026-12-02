@@ -258,3 +258,29 @@ Native Burst `occupancy-scalar` tables contain percentages. The PD preprocessing
   the plotting wrappers in `paper/pd/viz/defaults.py`.
 - Workflow position: main batch figure-generation entrypoint after
   preprocessing and statistical export.
+
+## Validation
+
+### Filter ground-truth validation
+
+The Filter benchmark evaluates synthetic 500 Hz LFPs. It scores the centered band-pass response (F1), paired ON/OFF interference subtraction (F2), BAD-boundary leakage and clean segmentation effects (F3), and MNE/MATLAB numerical equivalence (F4). Filter FIF and FieldTrip MAT exports preserve identical double-precision input samples. The two tools use the same generated records. The adjacent physiological peak is part of the clean reference.
+
+Run these commands from the repository root in the `lfptp` environment.
+
+```sh
+python -m paper.pd.validation.filter_stats --config paper/pd/configs/validation/filter_benchmark.yaml --stage export --workers 4
+```
+
+Start MATLAB from the repository root and pass the `output_root` in the benchmark configuration to the reference runner. The runner uses the pinned original CleanLine and removePLI sources exported alongside the inputs. FieldTrip's conventional and matched FIR outputs and wall times are saved per synthetic case.
+
+```matlab
+addpath(fullfile(pwd, 'paper', 'pd', 'validation', 'matlab'));
+run_filter_references("/Volumes/VAL/pd/summary/benchmarks/filter_validation", "all");
+```
+
+```sh
+python -m paper.pd.validation.filter_stats --config paper/pd/configs/validation/filter_benchmark.yaml --stage all --workers 4
+python -m paper.pd.validation.filter_viz --config paper/pd/configs/viz/filter_validation.yaml
+```
+
+`--dry-run` shows the selected cases or figures. The compute CLI also accepts `f1`, `f2`, `f3`, or `f4`. Per-case F2 scores allow the long external comparison to resume. A visualization YAML may select individual figures for redraw while preserving the other entries in the figure manifest. The results directory contains the input and external manifests, replicate-level CSVs, the 64 prespecified paired contrasts, the acceptance table, the summary workbook, and five descriptively named PDF figures. Original-input snapshots and execution settings accompany the results for replay.

@@ -1,0 +1,54 @@
+seed: 20261130
+output_root: /Volumes/VAL/pd/summary/benchmarks/filter_validation
+sampling_rate_hz: 500
+channels: 8
+base_rms_uv: 20
+base_shape:
+  exponent: 1.5
+  minimum_hz: 0.5
+  calibration_hz: [1, 100]
+  peaks: [[16, 2, 0.8], [25, 2.5, 0.6]]
+f1:
+  duration_s: 60
+  drift_hz: 0.2
+  drift_peak_uv: 100
+  noise_above_hz: 200
+  noise_rms_uv: 30
+  white_rms_uv: 20
+replicates: 20
+durations_s: [5, 60]
+f2:
+  line_db: 20
+  linear_bound_hz: 0.1
+  am_depth: 0.5
+  am_hz: 0.2
+  block_s: 10
+  ramp_s: 0.05
+  adjacent_offset_hz: 2
+  targets_hz: [50, 100, 150]
+  peak_db: 6
+  peak_fwhm_hz: 1
+  walk_bound_hz: 0.2
+  walk_diffusion_hz_sqrt_s: 0.05
+  walk_smooth_s: 0.5
+  scenarios: [stationary_10, stationary_20, stationary_30, linear_drift, random_walk, am, intermittent, zero_line, peak_lower_no_line, peak_lower_with_line, peak_upper_no_line, peak_upper_with_line]
+  primary: [stationary_20, linear_drift, random_walk, am, peak_lower_no_line, peak_lower_with_line, peak_upper_no_line, peak_upper_with_line]
+f3:
+  duration_s: 60
+  bad_start_s: 30
+  bad_duration_s: 0.5
+  spike_mv: 1
+  spike_s: 0.02
+  step_mv: 0.5
+  scopes: [global, ch01]
+  artifacts: [spike, step, gap]
+f4:
+  duration_s: 8
+  channels: [1, 2, 8]
+  fundamental_peak_uv: 30
+external:
+  fieldtrip: /Users/mojackhu/Github/fieldtrip
+  cleanline: /Users/mojackhu/Github/cleanline
+  cleanline_revision: 117bffa6
+  removepli: /Users/mojackhu/Github/removePLI
+  removepli_revision: 9cb446a

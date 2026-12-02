@@ -1,0 +1,4 @@
+benchmark_root: /Volumes/VAL/pd/summary/benchmarks/filter_validation
+figures: [notch_tradeoff, subtraction_waveforms, bandpass_response, boundary_leakage, implementation_difference]
+boxsize_mm: [30, 25]
+format: pdf
