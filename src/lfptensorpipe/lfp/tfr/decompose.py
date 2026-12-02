@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import warnings
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
@@ -72,23 +73,107 @@ def _save_fixed_floor_report(model: Any, report_path: str) -> None:
 
 
 def _make_time_model(settings):
+    """Construct the rc6 time model with LFP-TensorPipe's local fit corrections."""
+    from scipy.optimize import OptimizeWarning, curve_fit
     from specparam import SpectralTimeModel
+    from specparam.algorithms.spectral_fit import SpectralFitAlgorithm
+    from specparam.data.data import Data2DT
+    from specparam.data.periodic import sort_peaks
+    from specparam.measures.params import compute_gauss_std
+    from specparam.metrics.gof import compute_r_squared
+    from specparam.modutils.errors import FitError
+
+    class TimeData(Data2DT):
+        @property
+        def has_data(self):
+            return self.power_spectra is not None and self.power_spectra.size > 0
+
+    class FitAlgorithm(SpectralFitAlgorithm):
+        def _fit_peaks(self, flatspec):
+            residual = flatspec.copy()
+            limits = np.asarray(self.settings.peak_width_limits) / 2.0
+            guesses = []
+            while len(guesses) < self.settings.max_n_peaks:
+                peak = np.argmax(residual)
+                height = residual[peak]
+                if not (
+                    height > self.settings.min_peak_height
+                    and height > self.settings.peak_threshold * residual.std()
+                ):
+                    break
+                # rc6 estimates FWHM from the shorter flank. Either endpoint counts.
+                crossings = np.flatnonzero(residual <= height / 2.0)
+                if crossings.size:
+                    half_width = np.min(np.abs(crossings - peak)) * self.data.freq_res
+                    sigma = np.clip(compute_gauss_std(2 * half_width), *limits)
+                else:
+                    sigma = limits.mean()
+                guess = (self.data.freqs[peak], height, sigma)
+                guesses.append(guess)
+                residual -= self.modes.periodic.func(self.data.freqs, *guess)
+
+            candidates = np.asarray(guesses).reshape(-1, 3)
+            candidates = self._drop_peak_overlap(self._drop_peak_cf(candidates))
+            if candidates.size > flatspec.size:
+                raise FitError(
+                    "Joint peak fit has more parameters than frequency bins."
+                )
+            if len(candidates):
+                return sort_peaks(self._fit_peak_guess(flatspec, candidates), "CF")
+            return np.empty((0, 3))
+
+        def _simple_ap_fit(self, freqs, power_spectrum):
+            guess = self._get_ap_guess(freqs, power_spectrum)
+            return self._fit_ap(
+                freqs, power_spectrum, np.clip(guess, *self._settings.ap_bounds)
+            )
+
+        def _robust_ap_fit(self, freqs, power_spectrum):
+            initial = self._simple_ap_fit(freqs, power_spectrum)
+            baseline = self.modes.aperiodic.func(freqs, *initial)
+            residual = np.maximum(power_spectrum - baseline, 0.0)
+            cutoff = np.percentile(residual, self._settings.ap_percentile_thresh)
+            selected = residual <= cutoff
+            if np.count_nonzero(selected) < initial.size:
+                # Include all ties at the last bin needed for the refit.
+                last = initial.size - 1
+                selected = residual <= np.partition(residual, last)[last]
+            return self._fit_ap(freqs[selected], power_spectrum[selected], initial)
+
+        def _fit_ap(self, freqs, power_spectrum, guess):
+            # Preserve rc6's curve_fit settings. Only parameter estimates are used.
+            try:
+                with (
+                    warnings.catch_warnings(),
+                    np.errstate(over="ignore", invalid="ignore", divide="ignore"),
+                ):
+                    warnings.simplefilter("ignore", OptimizeWarning)
+                    params, _ = curve_fit(
+                        self.modes.aperiodic.func,
+                        freqs,
+                        power_spectrum,
+                        p0=guess,
+                        bounds=self._settings.ap_bounds,
+                        check_finite=False,
+                        maxfev=self._cf_settings.maxfev,
+                        ftol=self._cf_settings.tol,
+                        xtol=self._cf_settings.tol,
+                        gtol=self._cf_settings.tol,
+                    )
+            except (ValueError, RuntimeError) as exc:
+                raise FitError("Aperiodic optimizer failed for this spectrum.") from exc
+            return params
+
+    def squared_correlation(observed, modeled):
+        if np.ptp(observed) == 0 or np.ptp(modeled) == 0:
+            return np.nan
+        return compute_r_squared(observed, modeled)
 
     aperiodic_mode = settings.get("aperiodic_mode", "fixed")
-    model_kwargs: Dict[str, Any] = {}
+    model_kwargs: Dict[str, Any] = {"aperiodic_mode": aperiodic_mode}
     if aperiodic_mode == "fixed_floor":
-        from specparam.algorithms.spectral_fit import SpectralFitAlgorithm
         from specparam.modes.mode import Mode
 
-        class FixedFloorFitAlgorithm(SpectralFitAlgorithm):
-            def _get_ap_guess(self, freqs, power_spectrum):
-                guess = super()._get_ap_guess(freqs, power_spectrum)
-                index = self.modes.aperiodic.params.indices["exponent"]
-                # Equal endpoint powers give a zero slope outside the positive bound.
-                guess[index] = max(guess[index], self._settings.ap_bounds[0][index])
-                return guess
-
-        model_kwargs["algorithm"] = FixedFloorFitAlgorithm
         model_kwargs["aperiodic_mode"] = Mode(
             name="fixed_floor",
             component="aperiodic",
@@ -108,10 +193,12 @@ def _make_time_model(settings):
             (-np.inf, np.finfo(float).eps, 0.0),
             (np.inf, np.inf, np.inf),
         )
-    else:
-        model_kwargs["aperiodic_mode"] = aperiodic_mode
+    elif aperiodic_mode == "knee":
+        model_kwargs["ap_bounds"] = ((-np.inf, 0.0, -np.inf), (np.inf,) * 3)
 
-    return SpectralTimeModel(
+    model = SpectralTimeModel(
+        algorithm=FitAlgorithm,
+        ap_percentile_thresh=2.5,
         peak_width_limits=settings.get("peak_width_limits", [2, 12]),
         max_n_peaks=settings.get("max_n_peaks", np.inf),
         min_peak_height=settings.get("min_peak_height", 0),
@@ -119,6 +206,10 @@ def _make_time_model(settings):
         verbose=settings.get("verbose", False),
         **model_kwargs,
     )
+    model.data = TimeData()
+    model.algorithm._reset_subobjects(data=model.data)
+    model.results.metrics["gof_rsquared"].func = squared_correlation
+    return model
 
 
 def _fit_one_epoch_channel(
@@ -264,9 +355,10 @@ def decompose(
     ch_names
         Optional channel-name list for metadata. If provided, must have length n_channels.
     freq_range
-        Optional (fmin, fmax) used to restrict SpecParam fitting.
+        Optional (fmin, fmax) used to restrict SpecParam fitting. The fit needs
+        at least one positive frequency bin per aperiodic parameter.
     aperiodic_mode
-        "fixed" -> [offset, exponent]; "knee" -> [offset, knee, exponent].
+        "fixed" -> [offset, exponent]; "knee" -> [offset, knee, exponent] with knee >= 0.
         "fixed_floor" -> [offset, exponent, floor], with exponent > 0 and
         floor >= 0 in linear input-power units, fitted separately per spectrum.
     peak_width_limits, max_n_peaks, min_peak_height, peak_threshold
@@ -324,6 +416,14 @@ def decompose(
     ):
         raise ValueError(
             "The full frequency axis must be finite, increasing and evenly spaced."
+        )
+    low, high = freq_range if freq_range is not None else (freqs[0], freqs[-1])
+    fit_bins = np.count_nonzero((freqs > 0) & (freqs >= low) & (freqs <= high))
+    required_bins = 3 if aperiodic_mode in ("knee", "fixed_floor") else 2
+    if fit_bins < required_bins:
+        raise ValueError(
+            f"SpecParam {aperiodic_mode} fitting requires at least {required_bins} "
+            f"positive frequency bins in the fit range (selected {fit_bins})."
         )
 
     if times is not None:
