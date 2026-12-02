@@ -31,39 +31,73 @@ def _fixed_floor_function(
     return np.log10(10.0**offset * freqs ** (-exponent) + floor)
 
 
-def _save_fixed_floor_report(model: Any, report_path: str) -> None:
-    """Report the linear floor, absent from SpecParam's built-in color palette."""
+def _save_time_report(model: Any, report_path: str) -> None:
+    """Save the parameter trajectories and fit quality for one epoch and channel."""
     import matplotlib.pyplot as plt
+    from specparam.plts.settings import PARAM_COLORS
     from specparam.plts.templates import plot_params_over_time, plot_text
-    from specparam.reports.strings import gen_settings_str
+    from specparam.reports.strings import gen_settings_str, gen_time_results_str
 
     results = model.results.time_results
-    fig, axes = plt.subplots(6, 1, figsize=(16, 20), layout="constrained")
+    n_windows = model.data.n_time_windows
+    xlim = (-0.5, 0.5) if n_windows == 1 else (0, n_windows - 1)
+    marker = "." if n_windows == 1 else None
+    floor_mode = model.modes.aperiodic.name == "fixed_floor"
+    fig = plt.figure(figsize=(16, 20), layout="constrained")
     try:
-        axes[0].axis("off")
-        axes[0].text(
-            0.5,
-            0.5,
-            "SpecParam: fixed_floor\n"
-            "log10 P(f) = log10(10**offset * f**(-exponent) + floor) + sum(G_k)\n"
-            f"Fit range: {model.data.freq_range[0]:g}-{model.data.freq_range[1]:g} Hz; "
-            f"{model.data.n_time_windows} fitted windows\n"
-            "floor: linear input-power units; exponent > 0; floor >= 0",
-            ha="center",
-            va="center",
-        )
-        for ax, label in zip(axes[1:4], ("offset", "exponent", "floor")):
-            ax.plot(results[label], marker=".")
-            ax.set_ylabel(label)
-            ax.set_xlabel("Fitted time-window index")
-            ax.set_title(
-                "floor (linear input-power units)" if label == "floor" else label
+        labels = model.modes.aperiodic.params.labels
+        if floor_mode:
+            axes = fig.subplots(6, 1)
+            axes[0].axis("off")
+            axes[0].text(
+                0.5,
+                0.5,
+                "SpecParam: fixed_floor\n"
+                "log10 P(f) = log10(10**offset * f**(-exponent) + floor) + sum(G_k)\n"
+                f"Fit range: {model.data.freq_range[0]:g}-{model.data.freq_range[1]:g} Hz; "
+                f"{n_windows} fitted windows\n"
+                "floor: linear input-power units; exponent > 0; floor >= 0",
+                ha="center",
+                va="center",
             )
+            for ax, label in zip(axes[1:4], labels):
+                ax.plot(results[label], marker=".")
+                ax.set(xlabel="Fitted time-window index", ylabel=label, xlim=xlim)
+                ax.set_title(
+                    "floor (linear input-power units)" if label == "floor" else label
+                )
+        else:
+            axes = fig.subplots(4, 1, height_ratios=[1.0, 0.5, 0.5, 0.4])
+            # Undefined metrics are printed as NaN in rc6's descriptive summary.
+            with warnings.catch_warnings():
+                warnings.filterwarnings(
+                    "ignore",
+                    message="All-NaN slice encountered|Mean of empty slice",
+                    category=RuntimeWarning,
+                    module=r"specparam\.utils\.array$",
+                )
+                summary = gen_time_results_str(model)
+            plot_text(summary, 0.5, 0.5, ax=axes[0])
+            plot_params_over_time(
+                None,
+                [results[label] for label in labels],
+                labels=labels,
+                colors=[PARAM_COLORS[label] for label in labels],
+                title="Aperiodic Parameters",
+                add_xlabel=False,
+                xlim=xlim,
+                marker=marker,
+                ax=axes[1],
+            )
+        metrics = model.results.metrics
         plot_params_over_time(
             None,
-            [results["error_mae"], results["gof_rsquared"]],
-            labels=["error_mae", "gof_rsquared"],
+            [results[label] for label in metrics.labels],
+            labels=metrics.labels if floor_mode else metrics.flabels,
+            colors=[PARAM_COLORS[category] for category in metrics.categories],
             title="Fit Quality",
+            xlim=xlim,
+            marker=marker,
             ax=axes[-2],
         )
         plot_text(gen_settings_str(model.algorithm, False), 0.5, 0.5, ax=axes[-1])
@@ -258,10 +292,7 @@ def _fit_one_epoch_channel(
             report_dir, f"{save_prefix or 'fit'}_e{e_idx:03d}_ch{ch_idx:03d}.pdf"
         )
         try:
-            if aperiodic_mode == "fixed_floor":
-                _save_fixed_floor_report(model, report_path)
-            else:
-                model.save_report(report_path)
+            _save_time_report(model, report_path)
         except Exception as exc:
             raise RuntimeError(
                 f"SpecParam report export failed for epoch {e_idx}, channel {ch_idx}: {report_path}"
