@@ -1812,7 +1812,19 @@ and a 12–16 Hz notch retains 17, 19, 21, 23, 25, 27, and 29 Hz.
 - Morlet cycle settings or the three Multitaper settings shape the spectrum
   before any SpecParam fitting begins.
 - `Freq smooth sigma` and `Time smooth kernel size` only matter if their corresponding smoothing checkbox is enabled.
-- `Fit QC threshold` is a retention rule after fitting, not a way to improve the fit itself.
+- `Fit QC threshold` applies to the squared Pearson correlation between observed
+  and modeled log10 power across the fitting frequencies. An exactly constant
+  observed or modeled spectrum has undefined correlation and is masked at every
+  threshold. An optimizer failure leaves that window's components and parameters
+  as NaN.
+- The fit requires at least two positive frequency bins for `fixed` and three
+  for `knee` or `fixed_floor`. The knee parameter is constrained to zero or
+  greater. The robust aperiodic step selects residuals at or below the 2.5th
+  percentile and uses at least one bin per aperiodic parameter.
+- Peak width limits are two-sided bandwidths (twice Gaussian sigma). The
+  initial estimate uses the nearest half-height crossing on either side.
+  When neither side reaches half height, the starting bandwidth is the
+  midpoint of the limits. Components are evaluated on the supplied Hz axis.
 - With Empirical residual, Periodic/Aperiodic notch intervals are reconstructed in
   log-frequency/log-power space. Neighboring valid bins define the local
   baseline, while clean, equal-width segments from the same spectrum supply
