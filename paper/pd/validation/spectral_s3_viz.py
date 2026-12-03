@@ -12,7 +12,7 @@ import pandas as pd
 
 from ..viz import visualpaper as vp
 from .spectral_paths import SPECPARAM_ARCHIVE
-from .spectral_s3 import COMPARISONS, CONDITIONS, MAE_TABLE, MEAN_ARCHIVE, SMOOTHING
+from .spectral_s3 import COMPARISONS, CONDITIONS, MAE_TABLE, MEAN_ARCHIVE, RAMP_S, SMOOTHING
 from .spectral_s3_score import FREQUENCY_TABLE, SMOOTHING_ARCHIVE, TOOLS
 from .spectral_s3_steady import SMOOTHING_COLORS, render_frequency, render_spectra
 from .spectral_viz import (
@@ -41,7 +41,7 @@ def _facet_labels(method, resolutions, products):
     ]
 
 
-def _truth_figures(output, mode, times, frequencies, truth, limit):
+def _truth_figures(output, mode, times, frequencies, truth, limit, *, transition_center_s):
     ticks = np.linspace(0, limit, 5)
     tfr_path = output / f"spectral_periodic_{mode}_tfr_truth.pdf"
     psd_path = output / f"spectral_periodic_{mode}_psd_truth.pdf"
@@ -55,8 +55,11 @@ def _truth_figures(output, mode, times, frequencies, truth, limit):
         colorbar_width_mm=3.0, colorbar_pad_mm=2.0, cbar_label_offset_mm=8.0,
         dpi=DPI, transparent=True,
     )
-    _write_heatmap_pdf(fig, tfr_path, times, frequencies, ticks,
-                       top_label=f"Truth ({mode})", time_ticks=TIME_TICKS)
+    _write_heatmap_pdf(
+        fig, tfr_path, times, frequencies, ticks,
+        top_label=f"Truth ({mode})", time_ticks=TIME_TICKS,
+        transition_center_s=transition_center_s,
+    )
     _write_truth_psd(
         psd_path, frequencies, truth, (0, limit), ticks, y_label="Periodic power (dB)",
         legend_loc="upper left",
@@ -65,7 +68,7 @@ def _truth_figures(output, mode, times, frequencies, truth, limit):
 
 
 def _tfr_figure(path, times, frequencies, values, sampled, column_labels, facets, color_ticks, *,
-                cmap_name, colorbar_label, time_ticks=TIME_TICKS):
+                cmap_name, colorbar_label, transition_center_s, time_ticks=TIME_TICKS):
     """Draw native-grid TFR panels using the S1 geometry."""
     fig, axes, layout = vp._init_box_figure(
         nrows=len(facets), ncols=len(column_labels), boxsize_mm=(30.0, 25.0),
@@ -111,7 +114,10 @@ def _tfr_figure(path, times, frequencies, values, sampled, column_labels, facets
     )
     if "\n" in colorbar_label:
         next(text for text in fig.texts if text.get_text() == colorbar_label).set_multialignment("center")
-    _write_heatmap_pdf(fig, path, times, frequencies, color_ticks, time_ticks=time_ticks)
+    _write_heatmap_pdf(
+        fig, path, times, frequencies, color_ticks,
+        time_ticks=time_ticks, transition_center_s=transition_center_s,
+    )
 
 
 def _mae_figure(path, frame, comparisons, facets, title, upper_limit):
@@ -159,6 +165,7 @@ def _mae_figure(path, frame, comparisons, facets, title, upper_limit):
 
 
 def render(data: Path, output: Path, *, smoothing_only=False, estimated_tfr=False) -> list[Path]:
+    transition_center_s = float(np.mean(RAMP_S))
     with np.load(data / MEAN_ARCHIVE) as archive:
         times = archive["times_s"]
         frequencies = archive["frequencies_hz"]
@@ -191,7 +198,10 @@ def render(data: Path, output: Path, *, smoothing_only=False, estimated_tfr=Fals
             tool_labels = TOOLS[:1] if mode == "fixed_floor" else TOOLS
             comparisons = COMPARISONS[:1] if mode == "fixed_floor" else COMPARISONS
             if not estimated_tfr:
-                paths.extend(_truth_figures(output, mode, times, frequencies, truth[index], truth_limit))
+                paths.extend(_truth_figures(
+                    output, mode, times, frequencies, truth[index], truth_limit,
+                    transition_center_s=transition_center_s,
+                ))
             for method in ("morlet", "multitaper"):
                 selected = methods == method
                 facets = _facet_labels(method, resolutions[selected], products[selected])
@@ -201,6 +211,7 @@ def render(data: Path, output: Path, *, smoothing_only=False, estimated_tfr=Fals
                     power_path, times, frequencies, baseline_power[index, selected, :len(tool_labels)],
                     sampled[selected], tool_labels, facets, power_ticks, cmap_name="viridis",
                     colorbar_label=f"{method.title()} periodic power (dB)", time_ticks=POWER_TIME_TICKS,
+                    transition_center_s=transition_center_s,
                 )
                 paths.append(power_path)
                 if estimated_tfr:
@@ -211,6 +222,7 @@ def render(data: Path, output: Path, *, smoothing_only=False, estimated_tfr=Fals
                     differences[index, selected, :len(comparisons)], sampled[selected], comparisons,
                     facets, error_ticks, cmap_name="RdBu_r",
                     colorbar_label=f"{method.title()} periodic power difference (dB)",
+                    transition_center_s=transition_center_s,
                 )
                 frame = baseline_table.loc[(baseline_table["mode"] == mode) &
                                            (baseline_table["method"] == method)].copy()
@@ -230,6 +242,7 @@ def render(data: Path, output: Path, *, smoothing_only=False, estimated_tfr=Fals
                 power_path, times, frequencies, ablation_power[grouped], sampled[selected],
                 SMOOTHING, facets, power_ticks, cmap_name="viridis",
                 colorbar_label=f"{method.title()} periodic\npower (dB)\n{TOOLS[0]}", time_ticks=POWER_TIME_TICKS,
+                transition_center_s=transition_center_s,
             )
             paths.append(power_path)
             if estimated_tfr:
@@ -239,6 +252,7 @@ def render(data: Path, output: Path, *, smoothing_only=False, estimated_tfr=Fals
                 tfr_path, times, frequencies, ablation[grouped], sampled[selected],
                 SMOOTHING, facets, error_ticks, cmap_name="RdBu_r",
                 colorbar_label=f"{method.title()} periodic\npower difference (dB)\n{TOOLS[0]} − truth",
+                transition_center_s=transition_center_s,
             )
             frame = table.loc[(table["experiment"] == "smoothing") & (table["method"] == method)].copy()
             frame["comparison"] = frame["smoothing"]

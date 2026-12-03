@@ -15,7 +15,7 @@ from .spectral_paths import SPECPARAM_ARCHIVE
 from .spectral_s3 import ABLATION_CASES, CONDITIONS, MODES, SEED_COUNT, SMOOTHING
 from .spectral_s3_aperiodic import APERIODIC_ARCHIVE, DISPLAY_PARAMETERS, PARAMETERS
 from .spectral_s3_steady import SMOOTHING_COLORS
-from .spectral_viz import DPI, TOP_STRIP_STYLE, _save_pdf, _setting_label
+from .spectral_viz import DPI, TOP_STRIP_STYLE, _mark_transition, _save_pdf, _setting_label
 
 
 FONT = "Arial Unicode MS"
@@ -112,7 +112,7 @@ def _difference_figure(path, times, sampled, means, sems, counts, parameters, fa
         coverage.set_ylim(0, SEED_COUNT)
         coverage.set_yticks([0, 10, 20])
         for axis in panels:
-            axis.axvline(transition_center, color="#000000", lw=0.60, ls="--", zorder=2)
+            _mark_transition(axis, transition_center)
             axis.set_xlim(times[[0, -1]])
             axis.set_xticks([30, 60, 90])
             axis.tick_params(width=0.60, labelsize=6, bottom=row == len(facets) - 1,

@@ -41,11 +41,18 @@ def _save_pdf(fig, destination, *, top_label=None):
         plt.close(fig)
 
 
+def _mark_transition(axis, time_s):
+    axis.axvline(time_s, color="#444444", lw=0.45, ls=":", alpha=0.8)
+
+
 def _write_heatmap_pdf(
-    fig, destination, times, frequencies, color_ticks, *, top_label=None, time_ticks=(15, 30, 45)
+    fig, destination, times, frequencies, color_ticks, *,
+    top_label=None, time_ticks=(15, 30, 45), transition_center_s=None,
 ):
     for ax in fig.axes[:-1]:
         if ax.collections:
+            if transition_center_s is not None:
+                _mark_transition(ax, transition_center_s)
             ax.set_xticks(time_ticks)
             ax.set_yticks(FREQUENCY_TICKS, labels=[str(tick) for tick in FREQUENCY_TICKS])
             ax.yaxis.set_minor_locator(NullLocator())
@@ -282,7 +289,8 @@ def render(
         cmap = "RdBu_r"
         suffix = ""
 
-    time_ticks = np.array([0.5, 1.0, 1.5]) * transition.mean()
+    transition_center_s = float(transition.mean())
+    time_ticks = np.array([0.5, 1.0, 1.5]) * transition_center_s
     layout = {
         "x_label": "Time (s)",
         "y_label": "Frequency (Hz)",
@@ -324,6 +332,7 @@ def render(
             _write_heatmap_pdf(
                 fig, destination, times, frequencies, truth_ticks,
                 top_label="Analytic truth", time_ticks=time_ticks,
+                transition_center_s=transition_center_s,
             )
             outputs.append(destination)
 
@@ -369,7 +378,7 @@ def render(
             destination = output / f"spectral_tfr_{method}{suffix}.pdf"
             _write_heatmap_pdf(
                 fig, destination, times, frequencies, color_ticks,
-                time_ticks=time_ticks,
+                time_ticks=time_ticks, transition_center_s=transition_center_s,
             )
             outputs.append(destination)
     return outputs
