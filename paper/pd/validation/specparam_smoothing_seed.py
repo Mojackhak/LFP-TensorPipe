@@ -1,4 +1,4 @@
-"""Collect Periodic smoothing metrics for the paired S3 seeds."""
+"""Collect Periodic smoothing metrics for the paired SpecParam seeds."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 import numpy as np
 
 from .spectral_paths import SPECPARAM_ARCHIVE
-from .spectral_s3 import (
+from .specparam_benchmark import (
     CONDITIONS,
     INPUT_ARCHIVE,
     PERIODIC_SMOOTHING_CASES,
@@ -26,7 +26,7 @@ from .spectral_s3 import (
     _raw,
     time_mask,
 )
-from .spectral_s3_score import (
+from .specparam_score import (
     _copy_unaffected_rows,
     _divide,
     _load_fit,

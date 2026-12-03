@@ -1,4 +1,4 @@
-"""Run and score the paired S3 time-resolved periodic benchmark."""
+"""Run and score the paired SpecParam time-resolved decomposition benchmark."""
 
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ from lfptensorpipe.lfp.tfr.decompose import _make_time_model, decompose, make_go
 from lfptensorpipe.lfp.tfr.grid import grid
 
 from .spectral_paths import SPECPARAM_ARCHIVE
-from .spectral_s1 import (
+from .raw_power_benchmark import (
     CONDITIONS, DURATION_S, PLOT_TIME_S as ESTIMATE_TIME_S, RAMP_S,
     SEED_COUNT, SEED_ROOT, TARGET_HOPS_S, WHITE_COUNT,
 )
@@ -200,7 +200,7 @@ def _fit_fixed_with_peaks(psd):
     return periodic, peaks, parameters, quality, passed
 
 
-def _decompose_s3(psd, mode):
+def _decompose_specparam(psd, mode):
     return decompose(
         psd[None, None], FIT_FREQUENCIES_HZ, freq_range=(1.0, 100.0),
         aperiodic_mode=mode, **FIT_SETTINGS,
@@ -210,14 +210,14 @@ def _decompose_s3(psd, mode):
 def _fit_periodic(psd, mode, with_peaks):
     if with_peaks:
         return _fit_fixed_with_peaks(psd)
-    aperiodic, periodic, _, params, metadata = _decompose_s3(psd, mode)
+    aperiodic, periodic, _, params, metadata = _decompose_specparam(psd, mode)
     native, r_squared, passed = _export_aperiodic(aperiodic, periodic, params, metadata, mode)
     scored = make_gof_rsquared_masker(params, metadata, QC_THRESHOLD)(periodic)
     return 10 * np.log10(scored[0, 0, SCORE_FREQUENCY_SLICE]), np.empty(0), native, r_squared, passed
 
 
 def _fit_aperiodic(psd, mode):
-    aperiodic, periodic, _, parameters, metadata = _decompose_s3(psd, mode)
+    aperiodic, periodic, _, parameters, metadata = _decompose_specparam(psd, mode)
     return _export_aperiodic(aperiodic, periodic, parameters, metadata, mode)
 
 
@@ -384,10 +384,10 @@ def _run_fieldtrip(work, root, stage, workers):
     runners = quote(Path(__file__).resolve().parent)
     if stage == "estimate":
         arguments = (root, work / "fieldtrip_input.mat", work / "fieldtrip_psd.mat")
-        invocation = f"run_fieldtrip_spectral_s1({', '.join(map(quote, arguments))})"
+        invocation = f"run_fieldtrip_raw_power({', '.join(map(quote, arguments))})"
     else:
         aperiodic = "true" if stage == "aperiodic" else "false"
-        invocation = f"run_fieldtrip_spectral_s3({quote(root)}, {quote(work)}, {workers}, {aperiodic})"
+        invocation = f"run_fieldtrip_specparam({quote(root)}, {quote(work)}, {workers}, {aperiodic})"
     command = f"restoredefaultpath; addpath({runners}); {invocation}"
     subprocess.run(["matlab", "-singleCompThread", "-batch", command], cwd=work, check=True)
 
@@ -439,7 +439,7 @@ def main():
             prepare_fieldtrip_fits(args.work)
         _run_fieldtrip(args.work.resolve(), args.fieldtrip.resolve(), stage, args.workers)
     else:
-        from .spectral_s3_score import score, score_smoothing
+        from .specparam_score import score, score_smoothing
 
         if args.stage == "score-smoothing":
             score_smoothing(args.work, args.output, window=args.window)

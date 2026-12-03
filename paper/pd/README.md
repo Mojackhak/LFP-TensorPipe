@@ -261,6 +261,115 @@ Native Burst `occupancy-scalar` tables contain percentages. The PD preprocessing
 
 ## Validation
 
+### Raw Power benchmark
+
+Use the Raw Power archive at `/Volumes/VAL/pd/summary/benchmarks/build_tensor/raw_power/`. The compute command writes the calibrated TFR and both seed-level MAE tables to `data/` by default. Render the panels to `figures/` from those scores. Set `--output` to select a different directory.
+
+```sh
+raw_power="/Volumes/VAL/pd/summary/benchmarks/build_tensor/raw_power"
+python -m paper.pd.validation.raw_power_benchmark --fieldtrip "$fieldtrip_root"
+python -m paper.pd.validation.spectral_viz
+python -m paper.pd.validation.spectral_viz --estimated-tfr
+python -m paper.pd.validation.spectral_viz --steady-psd
+python -m paper.pd.validation.spectral_stats "$raw_power/data/spectral_s1_seed_mae.csv"
+python -m paper.pd.validation.spectral_stats "$raw_power/data/spectral_s1_seed_frequency_mae.csv" --by-frequency
+```
+
+When given a custom TFR archive, `spectral_viz` writes beside that archive unless `--output` is supplied.
+
+Mark the transition midpoint on every spectral time axis, including the truth, estimate, difference, and aperiodic parameter and coverage panels. The current transition is at 60 s. Match the Coherence time-frequency figures with a dotted `#444444` line at 0.45 pt and 0.80 opacity.
+
+### SpecParam time-resolved recovery
+
+Generate 20 single-channel, 120 s records per model at 500 Hz for `fixed`, `knee`, and `fixed_floor`. State A has exponent 1.5 and peaks at 16 and 25 Hz. State B has exponent 2.0 and peaks at 19 and 30 Hz. Gaussian standard deviations are 2 and 2.5 Hz and peak heights above background are 8 and 6 dB. The knee transition is 8 Hz in both states. The power-law and floor terms are equal at 80 Hz in both states. Generate independent Timmer–König states and crossfade from 59.5 to 60.5 s. Set the actual 1–100 Hz RMS of every final clean waveform to 8 µV with a single voltage gain. Apply the squared gain to the full and aperiodic PSD references. The periodic truth in dB is ten times the log10 ratio of the mixed full PSD to the mixed aperiodic PSD.
+
+Use the Raw Power kernel-energy calibration and native time grids. Morlet FWHM is 0.3 or 5.0 s with a 24 or 250 ms effective hop. Multitaper uses T₀ of 0.3 or 5.0 s and P of 4 or 6 with a 50 ms hop. Estimate the native spectra over 11–109 s. Fit 1–100 Hz at 0.5 Hz spacing and score 2–95 Hz over 12.25–107.75 s. Use Gaussian peak width limits of 2–8 Hz (two standard deviations), maximum 8 peaks, minimum peak height 0.15 log10 power, peak threshold 2, and fit quality threshold 0.6. Fit quality is squared Pearson correlation of the fitted full and input log-power on the fit bins. Failed columns are missing. LFP-TensorPipe uses the package TFR and SpecParam fit. FieldTrip uses the same waveforms and its pinned MATLAB FOOOF for `fixed` and `knee`. The 50 Hz bin is included. Score the common valid columns per seed on each native grid. Average signed periodic differences across seeds for the TFR maps and compute MAE within each seed for the distributions.
+
+Run from the repository root in `lfptp`. The staged inputs and backend fits allow each backend to run independently and the figures to be reproduced from the score archive. The SpecParam score commands default to `data/`, the per-seed scorer to `tables/`, and the renderers to `figures/` under the archive root. Use `--output` to override the destination. Keep the intermediate work directory explicit through `--work`.
+
+```sh
+archive="/Volumes/VAL/pd/summary/benchmarks/build_tensor/specparam"
+python -m paper.pd.validation.specparam_benchmark prepare --work "$work"
+python -m paper.pd.validation.specparam_benchmark lfp-tensorpipe --work "$work" --workers 4
+python -m paper.pd.validation.specparam_benchmark fieldtrip-estimate --work "$work" --fieldtrip "$fieldtrip_root"
+python -m paper.pd.validation.specparam_benchmark fieldtrip-fit --work "$work" --fieldtrip "$fieldtrip_root" --workers 4
+python -m paper.pd.validation.specparam_benchmark score --work "$work" --output "$archive/data"
+python -m paper.pd.validation.specparam_viz "$archive/data" --output "$archive/figures"
+```
+
+Archive results under `/Volumes/VAL/pd/summary/benchmarks/build_tensor/specparam/`. The `data/` directory contains the generating waveforms and parameters, the mean signed TFR differences with valid counts, paired seed-level scores, and the smoothing summary. The periodic figure set contains 36 baseline PDFs and fourteen smoothing PDFs. The baseline `spectral_periodic_<mode>_<method>.pdf` and `spectral_periodic_<mode>_<method>_seed_mae.pdf` show LFP-TensorPipe minus truth, FieldTrip minus truth, and LFP-TensorPipe minus FieldTrip as applicable. Use the Raw Power facet order. The separate `spectral_periodic_<mode>_tfr_truth.pdf` and `spectral_periodic_<mode>_psd_truth.pdf` show the analytic periodic contrast over time and in the two steady states, respectively. Both plot power relative to the aperiodic background in dB.
+
+Label the TFR difference colorbars `Morlet periodic power difference (dB)` and `Multitaper periodic power difference (dB)`. Gray cells have zero QC-passing paired estimates across the seeds.
+
+Export the estimated periodic TFRs as `spectral_periodic_<mode>_<method>_power.pdf` and `spectral_periodic_smoothing_<method>_power.pdf`. Reconstruct each seed-mean estimate in dB by adding the analytic periodic truth to the archived signed error for that estimate. Use the same QC support and native time columns as in the difference maps. Use the Raw Power sequential viridis colorbar, estimator columns, and time ticks at 30, 60, and 90 s. The fixed-floor figures contain the LFP-TensorPipe column. The smoothing figures show the four LFP-TensorPipe settings side by side. Use a common scale for all eight power figures, starting at 0 dB and rounding the largest fitted value up to the next 5 dB limit. Label the colorbar with the estimator name and `periodic power (dB)`. Use `--estimated-tfr` with the renderer to produce only the power TFR figures from the score archive.
+
+Use a 6 × 25 mm plotting box for each `fixed_floor` MAE facet. The comparison panels in `fixed` and `knee` use 18 × 25 mm. The two-line method and model strip is 18 mm wide.
+
+#### Steady-state periodic spectra and frequency-resolved MAE
+
+Use inclusive Before (12.25–47.25 s) and After (72.75–107.75 s) windows. At each native 2–95 Hz bin, compute the mean absolute difference in periodic dB within each seed and state on the common valid samples. Save these paired scores in `spectral_s3_seed_frequency_mae.csv`. Average Before and After equally within each seed and show the seed mean with a pointwise ±1 SEM ribbon.
+
+Plot the steady spectra as arithmetic means of fitted periodic dB contrasts on the paired valid support, averaging columns within each seed and then seeds equally. The vertical distance between an estimated curve and truth is the corresponding mean signed steady-state error. Use separate Before and After columns with dotted red truth, solid blue LFP-TensorPipe, and dashed green FieldTrip curves where available.
+
+Export `spectral_periodic_<mode>_<method>_frequency_mae.pdf` and `spectral_periodic_<mode>_psd_<method>_steady.pdf`. Use the Raw Power parameter order, 30 × 25 mm plotting boxes, a logarithmic frequency axis, and shared ordinate limits within each figure family. Keep a clear gap between plotted data and the first-panel legend, above the MAE curves and below the steady spectra. The MAE panels use solid red for LFP-TensorPipe against truth, dashed blue for FieldTrip against truth, and solid green for the cross-tool comparison.
+
+#### Prefit smoothing ablation
+
+Compare LFP-TensorPipe with analytic truth in `fixed` for Morlet FWHM of 0.3 and 5.0 s and multitaper windows of 0.3 and 5.0 s at P = 4. Evaluate no smoothing, frequency only, time only, and frequency plus time. Smooth calibrated spectra in dB before fitting. Frequency smoothing is Gaussian with a standard deviation of 1.5 bins (0.75 Hz). Time smoothing is a centered 13-column median. Its first-to-last span is 0.288 s for 0.3 s Morlet, 3.000 s for 5 s Morlet, and 0.600 s for either multitaper window. The ablation compares the same setting on each method's native sampling grid. Apply frequency smoothing first when both are enabled. Use the same native estimator outputs and paired seeds as the baseline. For ablation TFR, overall MAE, frequency MAE, and Before/After spectra, use the intersection of the QC-passing time columns across the four LFP-TensorPipe variants for each seed. The FieldTrip fit stage runs the unsmoothed baseline cases.
+
+For each estimator, facet each Periodic smoothing figure into 0.3 and 5.0 s rows. Place the four signed LFP-TensorPipe-minus-truth TFRs and the four estimated periodic TFRs side by side within each row of their respective figures. Share a colorbar across both rows. At each frequency, overlay four MAE curves and their seed-level SEM in a single 30 × 25 mm plotting box. Place the four seed-MAE boxplots in one 24 × 25 mm plotting box. In each 30 × 25 mm Before/After PSD panel, overlay the four fitted periodic curves and the corresponding analytic truth. Use the first four ordered NPG colors consistently across settings.
+
+Place the TFR comparison in the colorbar label. Label the Before/After PSD y-axis `Periodic power (dB)` with the estimator and `fixed` setting on a second line. Identify the window in each row strip and the estimator and model in the frequency-MAE column strip. Reserve the space above facet strips as margin. Center the lines of each wrapped label and center the label on its axis or colorbar.
+
+To extend an existing short-window run, retain its fit files in the work directory and run `lfp-smoothing --window 5` with the same SpecParam input archive. This fits only the fixed-mode 5 s Morlet and 5 s multitaper P = 4 spectra, including the unsmoothed fit that supplies Gaussian peak parameters. Each fit saves the periodic curve, Gaussian peaks, aperiodic parameters, R², and QC together. The eight 5 s fit files are archived in `data/periodic_smoothing_fits/`. Use the existing SpecParam score archive in the output directory to update the periodic smoothing entries and render the ten corresponding PDFs.
+
+```sh
+python -m paper.pd.validation.specparam_benchmark lfp-smoothing --work "$work" --window 5 --workers 4
+python -m paper.pd.validation.specparam_benchmark score-smoothing --work "$work" --output "$archive/data" --window 5
+python -m paper.pd.validation.specparam_viz "$archive/data" --output "$archive/figures" --smoothing-only
+```
+
+The `spectral_s3_smoothing_metrics.csv` table records input log-PSD error SD across seeds, steady 2–95 Hz and 10–36 Hz MAE, dual local-peak recovery (within 2 Hz of both true centers and at least 2 dB), matched Gaussian width bias, loss of inter-peak valley depth, switch midpoint bias, 10–90% transition broadening, and retention of valid fitted columns. For input variability, take the square root of the mean cross-seed sample variance across steady-state time–frequency cells. Width bias is the fitted minus true Gaussian width in units of two standard deviations. Valley depth is the difference between the smaller of the two recovered peaks and the minimum between them. The reported loss is truth depth minus fitted depth, conditional on dual-peak recovery. Include unusable columns in the dual-peak denominator and report the numbers of widths and valleys measured.
+
+Use the 30 Hz minus 25 Hz periodic contrast, normalized by the Before and After means, for transition timing. Compare each estimate with the generating truth at the same sampling times. Within 57–63 s, select the rising midpoint crossing closest to the nominal 60 s switch. Compute width from the closest rising 10% and 90% crossings bracketing that midpoint in the same contiguous run of QC-passing columns. Require that this run spans the 10–90% truth interval to report a width. Report the number of seeds with measurable timing. Noisy estimates can cross the two thresholds during a brief excursion, so interpret width together with recovery and coverage. Score and plot again after changes to fits or scoring definitions. Changes confined to figure styles require only the rendering stage.
+
+For seed-level periodic results, export `spectral_s3_smoothing_seed_metrics.csv` in `tables/` with one row per method, window, smoothing setting, and seed. Use 20 seeds in each of the sixteen groups. Record each available metric, its within-seed difference from no smoothing at the same window, and its contributing counts. Use percentage-point differences for dual-peak hit and QC rates. Keep undetectable transition metrics missing. Calculate full-band and beta MAE on the shared steady QC support, and quantify peak shape and timing with the existing recovery rules. QC retention covers the full 12.25–107.75 s evaluation interval. For within-seed prefit error SD, compute the time variance of PSD errors in dB at each frequency in each steady state, then take the square root of their mean. Rebuild the calibrated fixed-mode input spectra for the four Periodic TFR settings and reuse the saved periodic curves and Gaussian peaks for the remaining metrics.
+
+For each estimator, export `spectral_periodic_smoothing_<method>_seed_recovery.pdf` and `spectral_periodic_smoothing_<method>_seed_shape_timing.pdf` with a row for each window. The recovery figure has five columns for within-seed prefit SD, full-band MAE, beta MAE, dual-peak hit rate, and QC retention. The shape and timing figure has four columns for peak-width bias, valley-depth loss, midpoint bias, and 10–90% broadening. Draw one 24 × 25 mm boxplot panel per metric with four NPG-colored categories and their seed points. Use the same seed jitter across categories, linear y-axes shared across windows and estimators for each metric, and transparent backgrounds. Span the pooled recovery values across all four settings and include zero for signed errors. Label groups with fewer than 20 valid seed values.
+
+```sh
+python -m paper.pd.validation.specparam_smoothing_seed --archive "$archive/data" --work "$work" --output "$archive/tables"
+python -m paper.pd.validation.specparam_smoothing_seed_viz "$archive/tables" --output "$archive/figures"
+```
+
+Pass `--window 5` to the seed-metric scorer to update the 5 s rows of an existing 0.3 s seed table. Both scoring commands retain previously computed rows for the other window when given a window selector.
+
+#### Aperiodic parameter recovery
+
+Use the same waveforms, estimator settings, fit bins, peak settings, seed pairing, and fit-quality threshold as the periodic benchmark. For `fixed` and `knee`, compare LFP-TensorPipe minus truth, FieldTrip minus truth, and LFP-TensorPipe minus FieldTrip. For `fixed_floor`, compare LFP-TensorPipe minus truth. For the `fixed` smoothing ablation, compare each of the four LFP-TensorPipe settings with truth on their common valid columns. The standard fit stages save the periodic curve, fitted aperiodic parameters, squared correlation, and QC status together from each fit. Validate that the exported parameters reconstruct each backend's fitted aperiodic spectrum.
+
+Take the stable-state amplitude from the nominal aperiodic PSD and its generating model. Multiply the amplitude and linear floor by the squared per-record voltage gain before computing truth in fitted units. Score offset differences as ten times the difference of log10 offsets, exponent and native knee differences by subtraction, and floor differences in µV²/Hz. Also compare knee frequency $k^{1/\chi}$ in Hz, with 8 Hz as the truth in both states. Retain $k=0$ as 0 Hz for a positive exponent. Count knee frequency only where the conversion is finite and the exponent is positive. A fitted floor of zero is a valid boundary value. The true exponent is 1.5 in A and 2.0 in B. The floor and the power-law term cross at 80 Hz in both states.
+
+Exclude 59.5–60.5 s, inclusive, from parameter differences and their coverage. For each parameter and time point plot the mean signed difference over the QC-passing paired seeds and ±1 SEM where at least two seeds contribute. Draw isolated valid time points and report the effective seed count at each time. Use the Before (12.25–47.25 s) and After (72.75–107.75 s) windows for the steady summary. Average signed and absolute errors within each seed before aggregating across seeds. Report mean, quartiles, contributing seeds, valid seed–time columns, and eligible columns for each state, parameter, setting, and comparison.
+
+Export `spectral_aperiodic_<mode>_<method>_difference.pdf` for the three modes and `spectral_aperiodic_smoothing_<method>_difference.pdf` for the ablation. Use one row per native estimator setting, one column per parameter, and a coverage column. Overlay applicable comparisons in each 30 × 25 mm parameter box. Use an 8 mm horizontal gap for parameter tick labels. Share linear parameter limits across settings and estimators within each mode. Use ±10 dB for fixed and fixed-floor offset and ±0.6 for fixed exponent. Use the fixed limits for its smoothing ablation. Use ±40 dB for knee offset, ±2.5 for its exponent, ±10⁶ for native knee error, and ±25 Hz for knee frequency error. Use ±1.0 for fixed-floor exponent and ±0.04 µV²/Hz for floor error. Count panels span 0–20 seeds. Mark each continuous excursion of the mean beyond a panel limit with a directional triangle at its boundary and clip the visible SEM band at that boundary. Report the fraction of finite native knee means outside the visible range in each row. Use the Coherence-style transition midpoint marker on the parameter and coverage axes. Export a transparent page and plotting area with colored facet strips. Archive both fitted components in `spectral_s3_aperiodic.npz` for every backend, condition, mode, and smoothing combination. Each fit has `periodic_db`, `parameters`, `r_squared`, and `qc_pass` entries with its existing fit-file stem as a prefix. Periodic curves use the saved score frequency bins. Both components use the condition's native time grid, given by `times_s` and `sampled`. The same archive contains the parameter truth and plot statistics. Save the Before/After summary as `spectral_s3_aperiodic_steady.csv`.
+
+After the standard fit stages, score and render the aperiodic figures from their combined output.
+
+```sh
+python -m paper.pd.validation.specparam_aperiodic score --work "$work" --output "$archive/data"
+python -m paper.pd.validation.specparam_aperiodic_viz "$archive/data" --output "$archive/figures"
+```
+
+For an existing run with periodic-only fit files, run the aperiodic export stages on the matching SpecParam inputs and prepared FieldTrip spectra. Keep the original periodic fit files available in that work directory. Use `--backfill` so scoring joins the newly exported parameters with those original periodic curves after checking their native time axes and QC masks.
+
+```sh
+python -m paper.pd.validation.specparam_benchmark lfp-aperiodic --work "$work" --workers 4
+python -m paper.pd.validation.specparam_benchmark fieldtrip-aperiodic --work "$work" --fieldtrip "$fieldtrip_root" --workers 4
+python -m paper.pd.validation.specparam_aperiodic score --work "$work" --output "$archive/data" --backfill
+python -m paper.pd.validation.specparam_aperiodic_viz "$archive/data" --output "$archive/figures"
+```
+
 ### Burst ground-truth validation
 
 B4 evaluates four Burst estimators against the known low-beta events in a dual-carrier synthetic signal. The 16 Hz and 25 Hz carriers share Tukey envelopes, and scoring uses the 13–20 Hz band. The validation YAML fixes the 20 paired seeds, estimator settings, and threshold and duration rules.

@@ -1,4 +1,4 @@
-"""Render Periodic smoothing boxplots from the S3 seed metrics."""
+"""Render Periodic smoothing boxplots from the SpecParam seed metrics."""
 
 from __future__ import annotations
 
@@ -14,12 +14,12 @@ import pandas as pd
 
 from ..viz import visualpaper as vp
 from .spectral_paths import SPECPARAM_ARCHIVE
-from .spectral_s3 import CONDITIONS, PERIODIC_SMOOTHING_CASES, SEED_COUNT, SMOOTHING
-from .spectral_s3_smoothing_seed import (
+from .specparam_benchmark import CONDITIONS, PERIODIC_SMOOTHING_CASES, SEED_COUNT, SMOOTHING
+from .specparam_smoothing_seed import (
     METRICS, RATE_METRICS, RECOVERY_METRICS, SEED_METRICS_TABLE, SHAPE_TIMING_METRICS,
 )
-from .spectral_s3_steady import SMOOTHING_COLORS
-from .spectral_s3_viz import FONT, RIGHT_STRIP_COLOR
+from .specparam_steady import SMOOTHING_COLORS
+from .specparam_viz import FONT, RIGHT_STRIP_COLOR
 from .spectral_viz import DPI, TOP_STRIP_STYLE, _save_pdf, _setting_label
 
 

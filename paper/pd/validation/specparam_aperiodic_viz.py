@@ -1,4 +1,4 @@
-"""Render the eight S3 aperiodic parameter-difference figures."""
+"""Render the eight SpecParam aperiodic parameter-difference figures."""
 
 from __future__ import annotations
 
@@ -12,9 +12,9 @@ import numpy as np
 
 from ..viz import visualpaper as vp
 from .spectral_paths import SPECPARAM_ARCHIVE
-from .spectral_s3 import ABLATION_CASES, CONDITIONS, MODES, SEED_COUNT, SMOOTHING
-from .spectral_s3_aperiodic import APERIODIC_ARCHIVE, DISPLAY_PARAMETERS, PARAMETERS
-from .spectral_s3_steady import SMOOTHING_COLORS
+from .specparam_benchmark import ABLATION_CASES, CONDITIONS, MODES, SEED_COUNT, SMOOTHING
+from .specparam_aperiodic import APERIODIC_ARCHIVE, DISPLAY_PARAMETERS, PARAMETERS
+from .specparam_steady import SMOOTHING_COLORS
 from .spectral_viz import DPI, TOP_STRIP_STYLE, _mark_transition, _save_pdf, _setting_label
 
 

@@ -1,4 +1,4 @@
-"""Render PD S1 truth, estimated power, differences, and steady-state PSD overlays."""
+"""Render PD Raw Power truth, estimated power, differences, and steady-state PSD overlays."""
 
 from __future__ import annotations
 
@@ -136,7 +136,7 @@ def _render_steady_psds(output, frequencies, native_surfaces, conditions, window
         for (_, start, end), state in zip(windows, ("Before", "After"), strict=True):
             mask = (times >= start) & (times <= end)
             if not mask.any():
-                raise ValueError(f"The S1 archive must contain samples in {state}.")
+                raise ValueError(f"The Raw Power archive must contain samples in {state}.")
             for source, power in zip(sources, powers, strict=True):
                 curve = 10 * np.log10(power[..., mask].mean(axis=-1) * 1e12)
                 rows.append(
@@ -226,7 +226,7 @@ def render(
     estimated_tfr: bool = False,
 ) -> list[Path]:
     if steady_psd and estimated_tfr:
-        raise ValueError("Select one S1 plot family.")
+        raise ValueError("Select one Raw Power plot family.")
     with np.load(archive_path) as data:
         times = data["times_s"]
         transition = data["transition_s"]
@@ -243,24 +243,24 @@ def render(
         estimate.shape != (methods.size, *shape)
         for estimate in (lfp_tensorpipe, fieldtrip)
     ):
-        raise ValueError("S1 power surfaces must share a frequency and time grid.")
+        raise ValueError("Raw Power surfaces must share a frequency and time grid.")
     if not np.all(np.isfinite(truth) & (truth > 0)):
-        raise ValueError("S1 truth must be finite and positive on the plotted grid.")
+        raise ValueError("Raw Power truth must be finite and positive on the plotted grid.")
 
     native_surfaces = []
     for ltp, ft in zip(lfp_tensorpipe, fieldtrip, strict=True):
         sampled = ~np.isnan(ltp[0])
         if not sampled.any() or not all(np.isnan(power[:, ~sampled]).all() for power in (ltp, ft)):
-            raise ValueError("S1 estimates must use the same sampled time grid within each setting.")
+            raise ValueError("Raw Power estimates must use the same sampled time grid within each setting.")
         powers = (truth[:, sampled], ltp[:, sampled], ft[:, sampled])
         if not all(np.all(np.isfinite(power) & (power > 0)) for power in powers[1:]):
-            raise ValueError("S1 estimates must be finite and positive at sampled time points.")
+            raise ValueError("Raw Power estimates must be finite and positive at sampled time points.")
         native_surfaces.append((times[sampled], powers))
 
     output = archive_path.parent if output is None else output
     output.mkdir(parents=True, exist_ok=True)
     if steady_psd:
-        from .spectral_s1 import steady_windows_s
+        from .raw_power_benchmark import steady_windows_s
 
         conditions = list(zip(methods, resolutions, products, strict=True))
         windows = steady_windows_s(times[[0, -1]], transition)

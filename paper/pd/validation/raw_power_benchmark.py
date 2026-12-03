@@ -1,4 +1,4 @@
-"""Compute the matched S1 time-frequency power surfaces for the PD figures."""
+"""Compute the matched Raw Power time-frequency power surfaces for the PD figures."""
 
 from __future__ import annotations
 
@@ -189,7 +189,7 @@ def _fieldtrip_surfaces(root, raw, impulse_raw, case_indices, probe_valid, cycle
         ]
         command = (
             f"restoredefaultpath; addpath({quoted[0]}); "
-            f"run_fieldtrip_spectral_s1({', '.join(quoted[1:])})"
+            f"run_fieldtrip_raw_power({', '.join(quoted[1:])})"
         )
         subprocess.run(["matlab", "-batch", command], cwd=temporary, check=True)
         return loadmat(output_path, squeeze_me=True)
@@ -213,9 +213,9 @@ def _write_seed_mae(output, times_s, sampled, truth, lfp_tensorpipe, fieldtrip):
             times = times_s[native]
             powers = (truth[..., native], lfp_tensorpipe[index], fieldtrip[index])
             if any(power.shape != powers[0].shape for power in powers[1:]):
-                raise ValueError("Seed-level estimates must match the S1 frequency and time grid.")
+                raise ValueError("Seed-level estimates must match the Raw Power frequency and time grid.")
             if not all(np.all(np.isfinite(power) & (power > 0)) for power in powers):
-                raise ValueError("Seed-level PSD must be finite and positive on the S1 grid.")
+                raise ValueError("Seed-level PSD must be finite and positive on the Raw Power grid.")
             truth_db, lfp_db, fieldtrip_db = (10 * np.log10(power) for power in powers)
             steady_masks = [
                 (state, (times >= start) & (times <= end))

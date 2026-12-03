@@ -1,4 +1,4 @@
-"""Render the full S3 periodic baseline and smoothing ablation figure set."""
+"""Render the full SpecParam periodic baseline and smoothing ablation figure set."""
 
 from __future__ import annotations
 
@@ -12,9 +12,9 @@ import pandas as pd
 
 from ..viz import visualpaper as vp
 from .spectral_paths import SPECPARAM_ARCHIVE
-from .spectral_s3 import COMPARISONS, CONDITIONS, MAE_TABLE, MEAN_ARCHIVE, RAMP_S, SMOOTHING
-from .spectral_s3_score import FREQUENCY_TABLE, SMOOTHING_ARCHIVE, TOOLS
-from .spectral_s3_steady import SMOOTHING_COLORS, render_frequency, render_spectra
+from .specparam_benchmark import COMPARISONS, CONDITIONS, MAE_TABLE, MEAN_ARCHIVE, RAMP_S, SMOOTHING
+from .specparam_score import FREQUENCY_TABLE, SMOOTHING_ARCHIVE, TOOLS
+from .specparam_steady import SMOOTHING_COLORS, render_frequency, render_spectra
 from .spectral_viz import (
     DPI,
     FREQUENCY_TICKS,
@@ -69,7 +69,7 @@ def _truth_figures(output, mode, times, frequencies, truth, limit, *, transition
 
 def _tfr_figure(path, times, frequencies, values, sampled, column_labels, facets, color_ticks, *,
                 cmap_name, colorbar_label, transition_center_s, time_ticks=TIME_TICKS):
-    """Draw native-grid TFR panels using the S1 geometry."""
+    """Draw native-grid TFR panels using the Raw Power geometry."""
     fig, axes, layout = vp._init_box_figure(
         nrows=len(facets), ncols=len(column_labels), boxsize_mm=(30.0, 25.0),
         panel_gap_mm=(3.0, 3.0), strip_top_height_mm=4.5, strip_right_width_mm=4.5,
@@ -268,7 +268,7 @@ def render(data: Path, output: Path, *, smoothing_only=False, estimated_tfr=Fals
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("data", type=Path, help="S3 score archive directory")
+    parser.add_argument("data", type=Path, help="SpecParam score archive directory")
     parser.add_argument(
         "--output", type=Path, default=SPECPARAM_ARCHIVE / "figures",
         help="PDF directory (default: %(default)s)",

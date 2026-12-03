@@ -1,4 +1,4 @@
-"""Render the S3 steady spectra and frequency-resolved MAE figures."""
+"""Render the SpecParam steady spectra and frequency-resolved MAE figures."""
 
 from __future__ import annotations
 
@@ -12,8 +12,8 @@ import pandas as pd
 
 from ..viz import visualpaper as vp
 from .spectral_paths import SPECPARAM_ARCHIVE
-from .spectral_s3 import COMPARISONS, CONDITIONS, SMOOTHING
-from .spectral_s3_score import GROUP_COLUMNS, SMOOTHING_ARCHIVE, SOURCES
+from .specparam_benchmark import COMPARISONS, CONDITIONS, SMOOTHING
+from .specparam_score import GROUP_COLUMNS, SMOOTHING_ARCHIVE, SOURCES
 from .spectral_stats import NPG_COLORS
 from .spectral_viz import DPI, FREQUENCY_TICKS, TOP_STRIP_STYLE, _save_pdf, _setting_label
 
@@ -25,7 +25,7 @@ SMOOTHING_STYLES = dict(zip(SMOOTHING, ("-", "--", "-.", "-"), strict=True))
 
 
 def _draw_curves(frame, output, frequencies, y_limits, *, frequency_mae, smoothing_only):
-    """Draw one S1-style figure for each aperiodic model and TFR estimator."""
+    """Draw one figure per aperiodic model and TFR estimator using the Raw Power layout."""
     paths = []
     with plt.rc_context({"pdf.fonttype": 42}):
         for (experiment, mode, method), group in frame.groupby(["experiment", "mode", "method"], sort=False):

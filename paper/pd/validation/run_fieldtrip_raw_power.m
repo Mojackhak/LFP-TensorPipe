@@ -1,5 +1,5 @@
-function run_fieldtrip_spectral_s1(fieldtrip_root, input_path, output_path)
-% Compute the S1 FieldTrip surfaces on the matched Python inputs.
+function run_fieldtrip_raw_power(fieldtrip_root, input_path, output_path)
+% Compute the Raw Power FieldTrip surfaces on the matched Python inputs.
 
 addpath(fieldtrip_root);
 global ft_default

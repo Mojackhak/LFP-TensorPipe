@@ -1,4 +1,4 @@
-"""Render PD S1 statistical figures from paired seed-level TFR errors."""
+"""Render PD Raw Power statistical figures from paired seed-level TFR errors."""
 
 from __future__ import annotations
 
@@ -35,10 +35,10 @@ def render(archive: Path, output: Path) -> list[Path]:
         ["method", "resolution_s", "bandwidth_product", "comparison"], dropna=False
     )["seed"]
     if groups.ngroups != 18 or not (groups.size().eq(20) & groups.nunique().eq(20)).all():
-        raise ValueError("S1 boxplots require 18 groups with 20 distinct seeds each.")
+        raise ValueError("Raw Power boxplots require 18 groups with 20 distinct seeds each.")
     error = table["mae_db"]
     if not (np.isfinite(error) & (error >= 0)).all():
-        raise ValueError("S1 TFR MAE must be finite and nonnegative.")
+        raise ValueError("Raw Power TFR MAE must be finite and nonnegative.")
     comparisons = table["comparison"].drop_duplicates().tolist()
     palette = dict(zip(comparisons, NPG_COLORS, strict=True))
     y_limits = (0, float(np.ceil(error.max() + 0.15)))
@@ -118,7 +118,7 @@ def render(archive: Path, output: Path) -> list[Path]:
 def render_frequency(archive: Path, output: Path) -> list[Path]:
     table = pd.read_csv(archive)
     if not (np.isfinite(table["mae_db"]) & (table["mae_db"] >= 0)).all():
-        raise ValueError("S1 TFR MAE must be finite and nonnegative.")
+        raise ValueError("Raw Power TFR MAE must be finite and nonnegative.")
     comparisons = table["comparison"].drop_duplicates().tolist()
     palette = dict(zip(comparisons, NPG_COLORS, strict=True))
     frequency_keys = [
@@ -140,7 +140,7 @@ def render_frequency(archive: Path, output: Path) -> list[Path]:
         or len(summary) != 18 * frequencies.size
         or not summary["count"].eq(20).all()
     ):
-        raise ValueError("Frequency MAE requires 20 seeds at each S1 frequency and setting.")
+        raise ValueError("Frequency MAE requires 20 seeds at each Raw Power frequency and setting.")
     # Reserve room above the SEM ribbons for the in-panel legend.
     y_limits = (0, float(np.ceil(1.5 * (summary["mean"] + summary["sem"]).max())))
     output.mkdir(parents=True, exist_ok=True)

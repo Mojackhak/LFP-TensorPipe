@@ -1,4 +1,4 @@
-"""Score native S3 fits and archive the inputs to the publication figures."""
+"""Score native SpecParam fits and archive the inputs to the publication figures."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from scipy.io import loadmat
 
 from lfptensorpipe.ground_truth.spectral import STATE_A_PEAKS, STATE_B_PEAKS
 
-from .spectral_s3 import (
+from .specparam_benchmark import (
     COMPARISONS, CONDITIONS, INPUT_ARCHIVE, MAE_TABLE, MEAN_ARCHIVE,
     MODES, PERIODIC_SMOOTHING_CASES, PLOT_TIME_S, RAMP_S, SCORE_FREQUENCY_SLICE, SEED_COUNT, SMOOTHING,
     STEADY_WINDOWS_S, fit_path, time_mask,

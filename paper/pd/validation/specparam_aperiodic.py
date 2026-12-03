@@ -1,4 +1,4 @@
-"""Score the S3 aperiodic fits against the calibrated stationary references."""
+"""Score the SpecParam aperiodic fits against the calibrated stationary references."""
 
 from __future__ import annotations
 
@@ -11,12 +11,12 @@ import numpy as np
 from scipy.io import loadmat
 
 from .spectral_paths import SPECPARAM_ARCHIVE
-from .spectral_s3 import (
+from .specparam_benchmark import (
     ABLATION_CASES, APERIODIC_PARAMETERS, COMPARISONS, CONDITIONS, INPUT_ARCHIVE, MODES,
     PLOT_TIME_S, RAMP_S, SCORE_FREQUENCY_SLICE, SEED_COUNT, SMOOTHING, STEADY_WINDOWS_S,
     fit_path, time_mask,
 )
-from .spectral_s3_score import _divide
+from .specparam_score import _divide
 
 
 APERIODIC_ARCHIVE = "spectral_s3_aperiodic.npz"
@@ -246,7 +246,7 @@ def score(work: Path, output: Path, *, backfill=False):
         smoothing_mean=smoothing_mean, smoothing_sem=smoothing_sem, smoothing_counts=smoothing_counts,
     )
     _append_periodic(archive_path, periodic_sources, archive, frequencies)
-    print(f"Scored aperiodic parameter recovery for all four S3 groups in {output}.", flush=True)
+    print(f"Scored aperiodic parameter recovery for all four SpecParam groups in {output}.", flush=True)
 
 
 def main():

@@ -1,5 +1,5 @@
-function run_fieldtrip_spectral_s3(fieldtrip_root, work, workers, aperiodic)
-% Fit the unsmoothed S3 baseline spectra using FieldTrip's MATLAB FOOOF.
+function run_fieldtrip_specparam(fieldtrip_root, work, workers, aperiodic)
+% Fit the unsmoothed SpecParam baseline spectra using FieldTrip's MATLAB FOOOF.
 if nargin < 4
     aperiodic = false;
 end
@@ -8,7 +8,7 @@ global ft_default
 ft_default.trackusage = false;
 ft_defaults;
 addpath(fullfile(fieldtrip_root, 'specest'));
-assert(exist('fmincon', 'file') == 2, 'S3 requires constrained MATLAB FOOOF.');
+assert(exist('fmincon', 'file') == 2, 'The FieldTrip SpecParam benchmark requires constrained MATLAB FOOOF.');
 
 if workers > 1
     cluster = parcluster('Processes');
