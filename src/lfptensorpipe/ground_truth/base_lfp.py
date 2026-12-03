@@ -18,13 +18,16 @@ class BaseLfpSpec:
     calibration_hz: tuple = (1.0, 100.0)
     minimum_hz: float = 0.5
 
+    def _aperiodic_shape(self, frequency):
+        return frequency ** (-self.exponent)
+
     def _shape(self, frequency):
         f = np.maximum(frequency, self.minimum_hz)
         peaks = sum(
             height * np.exp(-0.5 * ((f - center) / width) ** 2)
             for center, width, height in self.peaks
         )
-        return f ** (-self.exponent) * 10.0**peaks
+        return self._aperiodic_shape(f) * 10.0**peaks
 
     @cached_property
     def scale(self):
