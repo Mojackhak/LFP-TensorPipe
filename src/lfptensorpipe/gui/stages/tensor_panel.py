@@ -281,36 +281,37 @@ def _build_tensor_actions_block(self) -> QGroupBox:
     layout = QVBoxLayout(block)
     layout.setContentsMargins(8, 8, 8, 8)
     layout.setSpacing(4)
-    self._tensor_mask_edge_checkbox = QCheckBox("Mask BAD/EDGE+Margin(f)")
-    self._tensor_mask_edge_checkbox.setChecked(True)
-    self._tensor_mask_edge_checkbox.setToolTip(
-        "Mask BAD/EDGE annotations and extend both sides by each frequency's analysis-kernel time support."
-    )
+    grid_spacing = _grid_spacing(self)
+
     self._tensor_import_button = QPushButton("Import Configs...")
     self._tensor_import_button.setToolTip("Load tensor configuration.")
     self._tensor_import_button.clicked.connect(self._on_tensor_import_config)
     self._tensor_export_button = QPushButton("Export Configs...")
     self._tensor_export_button.setToolTip("Save tensor configuration.")
     self._tensor_export_button.clicked.connect(self._on_tensor_export_config)
-    self._tensor_run_button = QPushButton("Build Tensor")
-    self._tensor_run_button.setToolTip("Run tensor building for the selected metrics.")
-    self._tensor_run_button.clicked.connect(self._on_tensor_run)
-    self._tensor_run_button.setEnabled(False)
 
     config_row = QWidget()
     config_row_layout = QHBoxLayout(config_row)
     config_row_layout.setContentsMargins(0, 0, 0, 0)
-    grid_spacing = _grid_spacing(self)
     config_row_layout.setSpacing(grid_spacing)
     config_row_layout.addWidget(self._tensor_import_button, 1)
     config_row_layout.addWidget(self._tensor_export_button, 1)
+    layout.addWidget(config_row)
 
-    cpu_row = QWidget()
-    cpu_row_layout = QHBoxLayout(cpu_row)
-    cpu_row_layout.setContentsMargins(0, 0, 0, 0)
-    cpu_row_layout.setSpacing(grid_spacing)
-    cpu_row_layout.addWidget(QLabel("CPU (%)"))
+    self._tensor_mask_edge_checkbox = QCheckBox("Mask BAD/EDGE+Margin(f)")
+    self._tensor_mask_edge_checkbox.setChecked(True)
+    self._tensor_mask_edge_checkbox.setToolTip(
+        "Mask BAD/EDGE annotations and extend both sides by each frequency's analysis-kernel time support."
+    )
+    layout.addWidget(self._tensor_mask_edge_checkbox, alignment=Qt.AlignLeft)
+
+    run_row = QWidget()
+    run_row_layout = QHBoxLayout(run_row)
+    run_row_layout.setContentsMargins(0, 0, 0, 0)
+    run_row_layout.setSpacing(grid_spacing)
+    run_row_layout.addWidget(QLabel("CPU (%)"))
     self._tensor_cpu_percent_edit = QLineEdit("75")
+    self._tensor_cpu_percent_edit.setMaximumWidth(72)
     self._tensor_cpu_percent_edit.setToolTip(
         "Build-wide CPU budget from 0 to 100 percent. The run uses at least one "
         "CPU slot and does not include this value in tensor freshness."
@@ -318,17 +319,14 @@ def _build_tensor_actions_block(self) -> QGroupBox:
     self._tensor_cpu_percent_edit.editingFinished.connect(
         self._validate_tensor_cpu_draft
     )
-    cpu_row_layout.addWidget(self._tensor_cpu_percent_edit, 1)
+    run_row_layout.addWidget(self._tensor_cpu_percent_edit)
 
-    run_row = QWidget()
-    run_row_layout = QHBoxLayout(run_row)
-    run_row_layout.setContentsMargins(0, 0, 0, 0)
-    run_row_layout.setSpacing(grid_spacing)
-    run_row_layout.addWidget(self._tensor_mask_edge_checkbox)
+    self._tensor_run_button = QPushButton("Build Tensor")
+    self._tensor_run_button.setToolTip("Run tensor building for the selected metrics.")
+    self._tensor_run_button.clicked.connect(self._on_tensor_run)
+    self._tensor_run_button.setEnabled(False)
     run_row_layout.addStretch(1)
     run_row_layout.addWidget(self._tensor_run_button)
 
-    layout.addWidget(config_row)
-    layout.addWidget(cpu_row)
     layout.addWidget(run_row)
     return block
