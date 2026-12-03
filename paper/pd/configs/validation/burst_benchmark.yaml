@@ -1,0 +1,26 @@
+output_root: /Volumes/VAL/pd/summary/benchmarks/build_tensor/burst
+seed: 20261130
+replicates: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+percentile: 75.0
+min_cycles: 2.0
+max_cycles: 15.0
+threshold_only_min_cycles: 0.03
+minimum_iou: 0.5
+methods:
+  hilbert-iir:
+    method: hilbert
+    hilbert_filter_method: iir
+    hilbert_edge_tolerance_pct: 10.0
+  hilbert-fir:
+    method: hilbert
+    hilbert_filter_method: fir
+    hilbert_edge_tolerance_pct: 10.0
+  morlet:
+    method: morlet
+    morlet_n_cycles: 7.0
+    freq_step_hz: 1.0
+  multitaper:
+    method: multitaper
+    mt_n_cycles: 7.0
+    mt_time_bandwidth_product: 4.0
+    freq_step_hz: 1.0

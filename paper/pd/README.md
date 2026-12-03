@@ -261,6 +261,19 @@ Native Burst `occupancy-scalar` tables contain percentages. The PD preprocessing
 
 ## Validation
 
+### Burst ground-truth validation
+
+B4 evaluates four Burst estimators against the known low-beta events in a dual-carrier synthetic signal. The 16 Hz and 25 Hz carriers share Tukey envelopes, and scoring uses the 13–20 Hz band. The validation YAML fixes the 20 paired seeds, estimator settings, and threshold and duration rules.
+
+Run from the repository root in the `lfptp` Conda environment. Set `burst_output` to a fresh output directory.
+
+```sh
+PYTHONPATH=src python -m paper.pd.validation.burst_benchmark --output-root "$burst_output"
+PYTHONPATH=src python -m paper.pd.validation.burst_viz "$burst_output"
+```
+
+Use `--replicate 1` with the compute command for a one-seed check. The benchmark archives truth, scores, and threshold replay checks under `data/`. The renderer writes `burst_waveform_truth.pdf` and `burst_detection_snr_transition.pdf` under `figures/`. The full run is archived under `/Volumes/VAL/pd/summary/benchmarks/build_tensor/burst/`.
+
 ### Filter ground-truth validation
 
 The Filter benchmark evaluates synthetic 500 Hz LFPs. It scores the centered band-pass response (F1), paired ON/OFF interference subtraction (F2), BAD-boundary leakage and clean segmentation effects (F3), and MNE/MATLAB numerical equivalence (F4). Filter FIF and FieldTrip MAT exports preserve identical double-precision input samples. The two tools use the same generated records. The adjacent physiological peak is part of the clean reference.
