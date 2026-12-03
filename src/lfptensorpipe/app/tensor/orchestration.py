@@ -7,7 +7,10 @@ import os
 from typing import Any
 from uuid import uuid4
 
+import yaml
+
 from lfptensorpipe.app.path_resolver import RecordContext
+from lfptensorpipe.app.shared.atomic_outputs import write_outputs_atomically
 from lfptensorpipe.app.shared.downstream_invalidation import (
     invalidate_after_tensor_result_change,
 )
@@ -20,13 +23,20 @@ from .orchestration_execution import (
 )
 from .orchestration_merge import merge_metric_params_map
 from .orchestration_plans import build_runtime_plans
-from .logging import TENSOR_RUN_ID_ENV
+from .logging import TENSOR_RUN_ID_ENV, write_metric_config
 from .lineage import (
     TENSOR_INPUT_LINEAGE_ENV,
     capture_tensor_input_generation,
+    require_tensor_input_generation_unchanged,
     serialize_tensor_input_lineage,
 )
-from .paths import tensor_output_metric_keys
+from .paths import tensor_metric_config_path, tensor_output_metric_keys
+from .runners.connectivity_trgc import (
+    TRGC_FINALIZE_PLAN_KEY,
+    TRGC_GC_BACKEND_PLAN_KEY,
+    TRGC_GC_TR_BACKEND_PLAN_KEY,
+)
+from .trgc_lag import trgc_lag_receipt
 from . import task_progress
 
 
@@ -43,6 +53,48 @@ def _service_with_overrides(service_overrides: Mapping[str, Any] | None) -> Any:
             return getattr(svc, name)
 
     return _ServiceFacade()
+
+
+def _reuse_equivalent_trgc_lag(
+    context: RecordContext,
+    resolver: Any,
+    *,
+    metric_params: dict[str, Any],
+    mask_edge_effects: bool,
+    channel_inventory: Any,
+) -> bool:
+    """Save a changed lag request when the existing TRGC tensor fits it."""
+    from .indicator import tensor_metric_panel_state
+
+    path = tensor_metric_config_path(resolver, "trgc", create=False)
+    try:
+        current_config = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError):
+        return False
+    if not isinstance(current_config, dict):
+        return False
+    updated = dict(current_config)
+    updated.pop("gc_n_lags", None)
+    updated.pop("gc_lag_conversion", None)
+    updated.update(trgc_lag_receipt(metric_params))
+    if updated == current_config:
+        return False
+    if tensor_metric_panel_state(
+        context,
+        metric_key="trgc",
+        metric_params=metric_params,
+        mask_edge_effects=mask_edge_effects,
+        channel_inventory=channel_inventory,
+    ) != "green":
+        return False
+    raise_if_tensor_cancellation_requested()
+    task_progress.publish_metric(
+        "trgc",
+        write_outputs_atomically,
+        [(path, lambda candidate: write_metric_config(candidate, updated))],
+        precommit_check=require_tensor_input_generation_unchanged,
+    )
+    return True
 
 
 def run_build_tensor(
@@ -124,10 +176,6 @@ def run_build_tensor(
         channel_inventory=channel_inventory,
     )
 
-    policy_n_jobs, policy_outer_n_jobs = apply_effective_parallel_policy(
-        plan_state.runtime_plans,
-        plan_state.effective_n_jobs_map,
-    )
     prior_lineage_payload = os.environ.get(TENSOR_INPUT_LINEAGE_ENV)
     prior_run_id = os.environ.get(TENSOR_RUN_ID_ENV)
     installed_run_id = not str(prior_run_id or "").strip()
@@ -137,13 +185,33 @@ def run_build_tensor(
     )
     if installed_run_id:
         os.environ[TENSOR_RUN_ID_ENV] = uuid4().hex
+    runtime_plans = plan_state.runtime_plans
+    trgc_reused = False
     try:
         task_progress.emit("running")
+        if TRGC_FINALIZE_PLAN_KEY in runtime_plans:
+            trgc_reused = _reuse_equivalent_trgc_lag(
+                context,
+                resolver,
+                metric_params=merged_metric_params_map["trgc"],
+                mask_edge_effects=mask_edge_effects,
+                channel_inventory=channel_inventory,
+            )
+            if trgc_reused:
+                for plan_key in (
+                    TRGC_GC_BACKEND_PLAN_KEY,
+                    TRGC_GC_TR_BACKEND_PLAN_KEY,
+                    TRGC_FINALIZE_PLAN_KEY,
+                ):
+                    runtime_plans.pop(plan_key)
+        policy_n_jobs, policy_outer_n_jobs = apply_effective_parallel_policy(
+            runtime_plans, plan_state.effective_n_jobs_map
+        )
         runtime_results = execute_runtime_plans(
             svc,
             resolver,
             context,
-            runtime_plans=plan_state.runtime_plans,
+            runtime_plans=runtime_plans,
             merged_metric_params_map=merged_metric_params_map,
             policy_n_jobs=policy_n_jobs,
             policy_outer_n_jobs=policy_outer_n_jobs,
@@ -165,6 +233,9 @@ def run_build_tensor(
     overall_ok = plan_state.overall_ok
     messages = list(plan_state.messages)
     metric_statuses = dict(plan_state.metric_statuses)
+    if trgc_reused:
+        metric_statuses["trgc"] = "reused"
+        messages.append("TRGC: reused the equivalent GC model lag plan.")
     for metric_key in metrics:
         result = runtime_results.get(metric_key)
         if result is None:

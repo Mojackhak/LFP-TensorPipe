@@ -122,7 +122,12 @@ def plan_trgc(
                 "selected_channels": metric_channels,
                 "selected_pairs": metric_pairs,
                 **_spectral_runner_kwargs(metric_params),
-                "gc_n_lags": int(metric_params["gc_n_lags"]),
+                "gc_lag_ms": float(metric_params["gc_lag_ms"]),
+                **(
+                    {"gc_lag_conversion": metric_params["gc_lag_conversion"]}
+                    if "gc_lag_conversion" in metric_params
+                    else {}
+                ),
                 "group_by_samples": bool(metric_params["group_by_samples"]),
                 "notches": metric_params["notches"],
                 "notch_radii": metric_params["notch_radii"],

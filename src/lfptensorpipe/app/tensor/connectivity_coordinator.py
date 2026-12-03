@@ -27,6 +27,7 @@ from .connectivity_pool import (
     run_connectivity_pool_task,
 )
 from .logging import TENSOR_BENCHMARK_TRACE_PATH_ENV, TENSOR_RUN_ID_ENV
+from .trgc_lag import trgc_grid_lag_params
 
 RuntimeResult = tuple[bool, str, str]
 UNDIRECTED_RUNNER_KEY = "undirected_connectivity"
@@ -443,7 +444,7 @@ def _prepare_trgc(
         "mt_max_cycles": prepared["mt_max_cycles"],
         "min_cycles": prepared["min_cycles"],
         "max_cycles": prepared["max_cycles"],
-        "gc_n_lags": int(prepared["gc_n_lags"]),
+        **trgc_grid_lag_params(prepared),
         "group_by_samples": bool(prepared["group_by_samples"]),
         "round_ms": float(prepared["round_ms"]),
         "picks": list(prepared["picks"]),

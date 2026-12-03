@@ -7,6 +7,8 @@ from lfptensorpipe.lfp.interp.registry import notch_method
 from lfptensorpipe.app.tensor.orchestration_plan_validation import (
     validate_metric_storage_params,
 )
+from lfptensorpipe.app.tensor.trgc_lag import migrate_trgc_lag_params
+from lfptensorpipe.lfp.connectivity.lag import DEFAULT_GC_LAG_MS
 from lfptensorpipe.gui.shell.common import (
     Any,
     RecordContext,
@@ -113,7 +115,11 @@ def _default_tensor_metric_params(
             "mt_max_cycles": None,
             "min_cycles": 3.0,
             "max_cycles": None,
-            "gc_n_lags": 20 if metric_key == "trgc" else None,
+            **(
+                {"gc_lag_ms": DEFAULT_GC_LAG_MS}
+                if metric_key == "trgc"
+                else {"gc_n_lags": None}
+            ),
         }
         if metric_key == "trgc":
             payload["group_by_samples"] = False
@@ -187,6 +193,9 @@ def _load_tensor_metric_default_params(
     legacy_notch_fields = False
     if isinstance(node, dict):
         normalized_node = dict(node)
+        if metric_key == "trgc" and "gc_n_lags" in node and "gc_lag_ms" not in node:
+            base.pop("gc_lag_ms")
+            built_in["gc_n_lags"] = 20
         legacy_notch_fields = "notch_widths" in normalized_node
         legacy_notch_radii = normalized_node.pop("notch_widths", None)
         if legacy_notch_fields and "notch_radii" not in normalized_node:
@@ -271,6 +280,14 @@ def _load_tensor_metric_default_params(
     if metric_key == "periodic_aperiodic":
         base.pop("smooth_enabled", None)
         base.pop("kernel_size", None)
+    if metric_key == "trgc":
+        try:
+            migrate_trgc_lag_params(base, context=context)
+        except ValueError:
+            # An invalid saved lag remains a draft for the normal metric validator.
+            pass
+        if "gc_n_lags" not in base:
+            base.setdefault("gc_lag_ms", DEFAULT_GC_LAG_MS)
     return base
 
 
@@ -286,6 +303,8 @@ def _save_tensor_metric_default_params(
     if not isinstance(defaults, dict):
         defaults = {}
     serialized = dict(params)
+    if metric_key == "trgc":
+        migrate_trgc_lag_params(serialized, context=self._record_context())
     serialized.update(
         build_tensor_metric_notch_payload(
             serialized.get("notches"),

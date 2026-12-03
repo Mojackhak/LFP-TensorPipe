@@ -45,6 +45,7 @@ TENSOR_DIRTY_KEYS = {
     "tensor.selected_metrics",
     "tensor.selectors",
 }
+TRGC_OPTIONAL_CONFIG_FIELDS = ("gc_n_lags", "gc_lag_conversion")
 TENSOR_CONFIG_FIELDS_BY_METRIC: dict[str, tuple[str, ...]] = {
     "raw_power": (
         "low_freq_hz",
@@ -205,7 +206,7 @@ TENSOR_CONFIG_FIELDS_BY_METRIC: dict[str, tuple[str, ...]] = {
         "mt_max_cycles",
         "min_cycles",
         "max_cycles",
-        "gc_n_lags",
+        "gc_lag_ms",
         "group_by_samples",
         "round_ms",
         "notches",
@@ -297,6 +298,8 @@ def normalize_tensor_config_metric_params(
             )
 
     whitelist = TENSOR_CONFIG_FIELDS_BY_METRIC.get(metric_key, ())
+    if metric_key == "trgc":
+        whitelist += TRGC_OPTIONAL_CONFIG_FIELDS
     if strict:
         unknown = sorted(set(node) - set(whitelist))
         if unknown:

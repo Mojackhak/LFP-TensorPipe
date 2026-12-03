@@ -24,9 +24,11 @@ from lfptensorpipe.app.tensor.config import (
     TENSOR_CONFIG_VERSION,
     TENSOR_DIRTY_KEYS,
     TENSOR_MULTITAPER_METRIC_KEYS,
+    TRGC_OPTIONAL_CONFIG_FIELDS,
     convert_legacy_tensor_metric,
     normalize_tensor_config_metric_params,
 )
+from lfptensorpipe.app.tensor.trgc_lag import migrate_trgc_lag_params
 from lfptensorpipe.app.tensor.cpu_budget import (
     DEFAULT_TENSOR_CPU_PERCENT,
     normalize_tensor_cpu_percent,
@@ -77,6 +79,10 @@ class MainWindowTensorConfigMixin:
     def _collect_tensor_config_metric_params(self, metric_key: str) -> dict[str, Any]:
         whitelist = TENSOR_CONFIG_FIELDS_BY_METRIC.get(metric_key, ())
         params = dict(self._tensor_metric_params.get(metric_key, {}))
+        if metric_key == "trgc":
+            migrate_trgc_lag_params(params, context=self._record_context())
+            if "gc_lag_conversion" in params:
+                whitelist += ("gc_lag_conversion",)
         out: dict[str, Any] = {}
         pair_mode = self._tensor_metric_pair_mode(metric_key)
 
@@ -278,18 +284,26 @@ class MainWindowTensorConfigMixin:
         whitelist = TENSOR_CONFIG_FIELDS_BY_METRIC.get(metric_key, ())
         working = dict(node)
         working.setdefault("notch_interp_method", notch_method(metric_key, {}))
+        allowed_fields = (
+            whitelist + TRGC_OPTIONAL_CONFIG_FIELDS if metric_key == "trgc" else whitelist
+        )
+        legacy_lag = (
+            metric_key == "trgc"
+            and "gc_n_lags" in working
+            and "gc_lag_ms" not in working
+        )
         warnings: list[str] = []
-        unknown_fields = sorted(key for key in working if key not in whitelist)
+        unknown_fields = sorted(key for key in working if key not in allowed_fields)
         if unknown_fields:
             warnings.append(
                 f"Removed unavailable values for {metric_key}: "
                 + ", ".join(unknown_fields)
                 + "."
             )
-        working = {key: value for key, value in working.items() if key in whitelist}
+        working = {key: value for key, value in working.items() if key in allowed_fields}
 
         for key in whitelist:
-            if key in working:
+            if key in working or (key == "gc_lag_ms" and legacy_lag):
                 continue
             if key not in defaults:
                 raise ValueError(
@@ -332,6 +346,8 @@ class MainWindowTensorConfigMixin:
                     metric_params=normalized,
                     allow_empty_selectors=allow_empty_selectors,
                 )
+                if metric_key == "trgc":
+                    migrate_trgc_lag_params(normalized, context=context)
                 if is_selected and context is not None:
                     prepare_metric_plan_inputs(
                         tensor_service,
