@@ -11,6 +11,7 @@ from matplotlib.ticker import FuncFormatter, MaxNLocator
 import numpy as np
 
 from ..viz import visualpaper as vp
+from .spectral_paths import SPECPARAM_ARCHIVE
 from .spectral_s3 import ABLATION_CASES, CONDITIONS, MODES, SEED_COUNT, SMOOTHING
 from .spectral_s3_aperiodic import APERIODIC_ARCHIVE, DISPLAY_PARAMETERS, PARAMETERS
 from .spectral_s3_steady import SMOOTHING_COLORS
@@ -180,7 +181,10 @@ def render(archive_path: Path, output: Path) -> list[Path]:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("data", type=Path)
-    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument(
+        "--output", type=Path, default=SPECPARAM_ARCHIVE / "figures",
+        help="PDF directory (default: %(default)s)",
+    )
     args = parser.parse_args()
     for path in render(args.data / APERIODIC_ARCHIVE, args.output):
         print(path)

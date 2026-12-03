@@ -11,6 +11,7 @@ import numpy as np
 import pandas as pd
 
 from ..viz.visualpaper import plot_triple_interaction_scalar, plot_triple_interaction_series
+from .spectral_paths import RAW_POWER_ARCHIVE
 from .spectral_viz import DPI, FREQUENCY_TICKS, TOP_STRIP_STYLE, _save_pdf
 
 
@@ -236,7 +237,10 @@ def render_frequency(archive: Path, output: Path) -> list[Path]:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
-    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument(
+        "--output", type=Path, default=RAW_POWER_ARCHIVE / "figures",
+        help="PDF directory (default: %(default)s)",
+    )
     parser.add_argument(
         "--by-frequency", action="store_true", help="Render the steady-state MAE curves."
     )

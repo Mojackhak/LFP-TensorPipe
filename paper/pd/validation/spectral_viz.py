@@ -11,6 +11,7 @@ import pandas as pd
 from matplotlib.ticker import NullLocator
 
 from ..viz import visualpaper as vp
+from .spectral_paths import RAW_POWER_ARCHIVE, RAW_POWER_TFR_FILENAME
 
 
 COMPARISONS = (
@@ -376,8 +377,15 @@ def render(
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("archive", type=Path)
-    parser.add_argument("--output", type=Path, help="PDF directory (default: archive directory)")
+    default_archive = RAW_POWER_ARCHIVE / "data" / RAW_POWER_TFR_FILENAME
+    parser.add_argument(
+        "archive", nargs="?", type=Path, default=default_archive,
+        help="Calibrated TFR archive (default: %(default)s)",
+    )
+    parser.add_argument(
+        "--output", type=Path,
+        help="PDF directory (default: Raw Power figures or beside a custom archive)",
+    )
     plot_mode = parser.add_mutually_exclusive_group()
     plot_mode.add_argument(
         "--steady-psd", action="store_true", help="Render the Before/After PSD overlays."
@@ -386,9 +394,12 @@ def main():
         "--estimated-tfr", action="store_true", help="Render the two estimators' calibrated TFRs."
     )
     args = parser.parse_args()
+    output = args.output
+    if output is None and args.archive == default_archive:
+        output = RAW_POWER_ARCHIVE / "figures"
     for path in render(
         args.archive,
-        output=args.output,
+        output=output,
         steady_psd=args.steady_psd,
         estimated_tfr=args.estimated_tfr,
     ):

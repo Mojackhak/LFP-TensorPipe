@@ -11,6 +11,7 @@ import numpy as np
 import pandas as pd
 
 from ..viz import visualpaper as vp
+from .spectral_paths import SPECPARAM_ARCHIVE
 from .spectral_s3 import COMPARISONS, CONDITIONS, MAE_TABLE, MEAN_ARCHIVE, SMOOTHING
 from .spectral_s3_score import FREQUENCY_TABLE, SMOOTHING_ARCHIVE, TOOLS
 from .spectral_s3_steady import SMOOTHING_COLORS, render_frequency, render_spectra
@@ -254,7 +255,10 @@ def render(data: Path, output: Path, *, smoothing_only=False, estimated_tfr=Fals
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("data", type=Path, help="S3 score archive directory")
-    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument(
+        "--output", type=Path, default=SPECPARAM_ARCHIVE / "figures",
+        help="PDF directory (default: %(default)s)",
+    )
     parser.add_argument("--smoothing-only", action="store_true", help="Select the smoothing figures")
     parser.add_argument("--estimated-tfr", action="store_true", help="Render only estimated periodic TFRs")
     args = parser.parse_args()

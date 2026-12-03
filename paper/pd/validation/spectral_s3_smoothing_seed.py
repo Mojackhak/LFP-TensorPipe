@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 
 import numpy as np
 
+from .spectral_paths import SPECPARAM_ARCHIVE
 from .spectral_s3 import (
     CONDITIONS,
     INPUT_ARCHIVE,
@@ -146,7 +147,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--archive", type=Path, required=True)
     parser.add_argument("--work", type=Path, required=True)
-    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument(
+        "--output", type=Path, default=SPECPARAM_ARCHIVE / "tables",
+        help="Seed-level table directory (default: %(default)s)",
+    )
     parser.add_argument("--window", type=float, choices=(0.3, 5.0), help="Update this window in the existing table")
     args = parser.parse_args()
     print(score(args.archive, args.work, args.output, window=args.window))

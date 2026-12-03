@@ -32,6 +32,7 @@ from lfptensorpipe.lfp.smooth.smooth import smooth_axis
 from lfptensorpipe.lfp.tfr.decompose import _make_time_model, decompose, make_gof_rsquared_masker
 from lfptensorpipe.lfp.tfr.grid import grid
 
+from .spectral_paths import SPECPARAM_ARCHIVE
 from .spectral_s1 import (
     CONDITIONS, DURATION_S, PLOT_TIME_S as ESTIMATE_TIME_S, RAMP_S,
     SEED_COUNT, SEED_ROOT, TARGET_HOPS_S, WHITE_COUNT,
@@ -412,7 +413,10 @@ def main():
     parser.add_argument("stage", choices=("prepare", "lfp-tensorpipe", "lfp-aperiodic", "lfp-smoothing", "fieldtrip-estimate",
                                            "fieldtrip-fit", "fieldtrip-aperiodic", "score", "score-smoothing"))
     parser.add_argument("--work", type=Path, required=True)
-    parser.add_argument("--output", type=Path)
+    parser.add_argument(
+        "--output", type=Path, default=SPECPARAM_ARCHIVE / "data",
+        help="Score directory (default: %(default)s)",
+    )
     parser.add_argument("--fieldtrip", type=Path)
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--window", type=float, choices=(0.3, 5.0), help="Select one smoothing window")
@@ -435,8 +439,6 @@ def main():
             prepare_fieldtrip_fits(args.work)
         _run_fieldtrip(args.work.resolve(), args.fieldtrip.resolve(), stage, args.workers)
     else:
-        if args.output is None:
-            parser.error("--output is required for scoring")
         from .spectral_s3_score import score, score_smoothing
 
         if args.stage == "score-smoothing":

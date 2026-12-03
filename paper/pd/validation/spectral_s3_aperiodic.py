@@ -10,6 +10,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 import numpy as np
 from scipy.io import loadmat
 
+from .spectral_paths import SPECPARAM_ARCHIVE
 from .spectral_s3 import (
     ABLATION_CASES, APERIODIC_PARAMETERS, COMPARISONS, CONDITIONS, INPUT_ARCHIVE, MODES,
     PLOT_TIME_S, RAMP_S, SCORE_FREQUENCY_SLICE, SEED_COUNT, SMOOTHING, STEADY_WINDOWS_S,
@@ -252,7 +253,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("stage", choices=("score",))
     parser.add_argument("--work", type=Path, required=True)
-    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument(
+        "--output", type=Path, default=SPECPARAM_ARCHIVE / "data",
+        help="Aperiodic score directory (default: %(default)s)",
+    )
     parser.add_argument("--backfill", action="store_true", help="Join existing periodic fits with aperiodic-only fits")
     args = parser.parse_args()
     score(args.work, args.output, backfill=args.backfill)

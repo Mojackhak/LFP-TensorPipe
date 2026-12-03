@@ -18,6 +18,8 @@ from lfptensorpipe.ground_truth.common import build_fieldtrip_raw_struct, derive
 from lfptensorpipe.lfp.common.timefreq import compute_decimation
 from lfptensorpipe.lfp.tfr.grid import grid
 
+from .spectral_paths import RAW_POWER_ARCHIVE, RAW_POWER_TFR_FILENAME
+
 
 SEED_ROOT = 20261130
 SEED_COUNT = 20
@@ -258,7 +260,7 @@ def compute(fieldtrip_root: Path, output: Path) -> Path:
         ltp_mean[index][:, native] = ltp_seeds[index].mean(axis=0)
         ft_mean[index][:, native] = ft_seeds[index].mean(axis=0)
 
-    destination = output / "spectral_s1_tfr.npz"
+    destination = output / RAW_POWER_TFR_FILENAME
     np.savez_compressed(
         destination,
         frequencies_hz=FREQUENCIES_HZ,
@@ -299,7 +301,10 @@ def compute(fieldtrip_root: Path, output: Path) -> Path:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--fieldtrip", required=True, type=Path)
-    parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument(
+        "--output", type=Path, default=RAW_POWER_ARCHIVE / "data",
+        help="Calibrated score directory (default: %(default)s)",
+    )
     args = parser.parse_args()
     print(compute(args.fieldtrip, args.output))
 

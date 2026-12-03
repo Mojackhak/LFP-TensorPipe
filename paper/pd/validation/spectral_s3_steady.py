@@ -11,6 +11,7 @@ import numpy as np
 import pandas as pd
 
 from ..viz import visualpaper as vp
+from .spectral_paths import SPECPARAM_ARCHIVE
 from .spectral_s3 import COMPARISONS, CONDITIONS, SMOOTHING
 from .spectral_s3_score import GROUP_COLUMNS, SMOOTHING_ARCHIVE, SOURCES
 from .spectral_stats import NPG_COLORS
@@ -184,7 +185,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("stage", choices=("mae", "spectra"))
     parser.add_argument("archive", type=Path)
-    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument(
+        "--output", type=Path, default=SPECPARAM_ARCHIVE / "figures",
+        help="PDF directory (default: %(default)s)",
+    )
     args = parser.parse_args()
     renderer = render_frequency if args.stage == "mae" else render_spectra
     for path in renderer(args.archive, args.output):

@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 
 from ..viz import visualpaper as vp
+from .spectral_paths import SPECPARAM_ARCHIVE
 from .spectral_s3 import CONDITIONS, PERIODIC_SMOOTHING_CASES, SEED_COUNT, SMOOTHING
 from .spectral_s3_smoothing_seed import (
     METRICS, RATE_METRICS, RECOVERY_METRICS, SEED_METRICS_TABLE, SHAPE_TIMING_METRICS,
@@ -134,7 +135,10 @@ def render(table: Path, output: Path) -> list[Path]:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("tables", type=Path)
-    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument(
+        "--output", type=Path, default=SPECPARAM_ARCHIVE / "figures",
+        help="PDF directory (default: %(default)s)",
+    )
     args = parser.parse_args()
     for path in render(args.tables / SEED_METRICS_TABLE, args.output):
         print(path)
