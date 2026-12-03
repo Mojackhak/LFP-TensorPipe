@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from lfptensorpipe.lfp.burst.semantics import (
+    BURST_DEFAULT_MORLET_N_CYCLES,
     BURST_NATIVE_DECIM,
     BURST_NATIVE_HOP_S,
 )
@@ -73,7 +74,7 @@ def plan_burst(
     elif method == "morlet":
         runner_kwargs["step_hz"] = float(metric_params.get("freq_step_hz", 1.0))
         runner_kwargs["morlet_n_cycles"] = float(
-            metric_params.get("morlet_n_cycles", 6.0)
+            metric_params.get("morlet_n_cycles", BURST_DEFAULT_MORLET_N_CYCLES)
         )
     else:
         runner_kwargs["step_hz"] = float(metric_params.get("freq_step_hz", 1.0))

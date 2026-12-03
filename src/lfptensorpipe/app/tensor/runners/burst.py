@@ -21,6 +21,7 @@ from lfptensorpipe.io.burst_thresholds import (
     select_burst_threshold_subset,
 )
 from lfptensorpipe.lfp.burst.semantics import (
+    BURST_DEFAULT_MORLET_N_CYCLES,
     burst_estimator_signature,
     burst_value_semantics,
     normalize_burst_method,
@@ -147,7 +148,7 @@ def run_burst_metric(
     boundary_isolated_filter: bool = True,
     method: str = "hilbert",
     hilbert_filter_method: str = "iir",
-    morlet_n_cycles: float = 6.0,
+    morlet_n_cycles: float = BURST_DEFAULT_MORLET_N_CYCLES,
     mt_n_cycles: float = 7.0,
     mt_time_bandwidth_product: float = 4.0,
     hilbert_edge_tolerance_pct: float = 10.0,
