@@ -14,6 +14,8 @@ from lfptensorpipe.app.tensor import service as tensor_service
 from lfptensorpipe.app.tensor.orchestration_plan_validation import (
     prepare_metric_plan_inputs,
 )
+from lfptensorpipe.app.shared.runlog_store import run_log_read_snapshot
+from lfptensorpipe.app.tensor.trgc_lag import preview_trgc_lag_range
 from lfptensorpipe.gui.shell.common import (
     Any,
     build_tensor_metric_notch_payload,
@@ -306,7 +308,7 @@ class MainWindowTensorDialogsMixin:
                 "mt_max_cycles",
                 "min_cycles",
                 "max_cycles",
-                "gc_n_lags",
+                "gc_lag_ms",
                 "group_by_samples",
                 "round_ms",
                 "notches",
@@ -352,7 +354,7 @@ class MainWindowTensorDialogsMixin:
             available_channels=self._tensor_available_channels,
         )
 
-        def _validate_metric_params(full_params: dict[str, Any]) -> None:
+        def _validate_metric_params(full_params: dict[str, Any]) -> str | None:
             context = self._record_context()
             if context is None:
                 raise ValueError("Select a record before saving Tensor parameters.")
@@ -360,13 +362,22 @@ class MainWindowTensorDialogsMixin:
                 metric_key,
                 full_params,
             )
-            prepare_metric_plan_inputs(
-                tensor_service,
-                context,
-                metric_key=metric_key,
-                metric_label=self._tensor_metric_display_name(metric_key),
-                metric_params=prepared,
-            )
+            with run_log_read_snapshot():
+                plan = prepare_metric_plan_inputs(
+                    tensor_service,
+                    context,
+                    metric_key=metric_key,
+                    metric_label=self._tensor_metric_display_name(metric_key),
+                    metric_params=prepared,
+                    allow_empty_selectors=metric_key == "trgc",
+                )
+                if metric_key != "trgc":
+                    return None
+                lag_range = preview_trgc_lag_range(context, plan.metric_params)
+            if lag_range is None:
+                return None
+            low, high = (f"{value:.2f}" for value in lag_range)
+            return f"{low} ms" if low == high else f"{low}–{high} ms"
 
         def _validate_notch_bounds(params):
             if not params.get("notches"):

@@ -1964,7 +1964,7 @@ fields retain their drafts but do not affect computation.
 | `MT max cycles` | Optionally caps cycles in each Multitaper TRGC window. High frequencies then use shorter windows and wider absolute bandwidth. Leave blank for no cap; set equal to `MT min cycles` for fixed cycles. | Multitaper high-frequency temporal support and bandwidth. | Enabled only for Multitaper; blank or finite, greater than `0`, and not below `MT min cycles`. |
 | `Morlet min cycles` | Sets the minimum Morlet cycle count. | Morlet TRGC time/frequency trade-off. | Enabled only for Morlet. |
 | `Morlet max cycles` | Sets the optional maximum Morlet cycle count. | Morlet TRGC time/frequency trade-off. | Enabled only for Morlet. |
-| `GC lags` | Sets how many past samples are used in the autoregressive part of the TRGC model. More lags can model slower interactions, but they also increase model complexity and data requirements. | TRGC model order. | TRGC dialog only. |
+| `Target GC model lag (ms)` | Sets the target time span of the TRGC model history. The default is `100 ms`. Each frequency group uses the closest supported lag order on its CSD grid. | GC and GC_TR model order and the required fit frequencies. | TRGC dialog only. |
 | `Group by samples` | Groups TRGC frequencies by exact window length in samples instead of by a rounded millisecond grid. Use it when you need grouping tied tightly to the recording sample rate. | TRGC grouping strategy. | TRGC dialog only. |
 | `Round ms` | Sets the millisecond grid used to group TRGC window lengths when `Group by samples` is off. Smaller values preserve finer distinctions but can create more groups and noisier summaries. | TRGC grouping strategy. | TRGC dialog only; disabled when `Group by samples` is enabled. |
 | `Notches` | Configures metric-local notch intervals for TRGC CSD-domain reconstruction. | TRGC uniform-grid CSD reconstruction and validation. | Supported tensor metrics only; intersecting intervals must stay strictly inside `[low_freq, high_freq]`. |
@@ -1977,7 +1977,10 @@ fields retain their drafts but do not affect computation.
 
 **Notes**
 
-- `GC lags` changes model order, not the plotted frequency range.
+- For a group whose final CSD frequency span is `B` Hz, one lag corresponds to `1000 / (2B)` ms. This is the equivalent time scale of the fitted model on its CSD grid. Build Tensor reports the effective lag and order per group and uses the same groups for GC and GC_TR.
+- Advance supports lag editing and preview while the pair selection is empty. Run Build Tensor requires at least one selected pair. Validation errors are displayed below the Advance fields, and identified fields receive a red outline.
+- Build Tensor silently converts legacy `gc_n_lags` values on the full effective TRGC frequency grid, after clipping to the recording Nyquist frequency and before padding individual groups. Its normal configuration writes save `gc_lag_ms`. The run metadata records the original order and conversion grid when a legacy value was converted.
+- A change in the resolved fit frequencies or lag orders makes the TRGC output stale. If an edited target or legacy conversion resolves to the current plan, Build Tensor saves the new lag configuration and records reuse in its stage summary with the existing result generation.
 - `Group by samples` and `Round ms` are alternative grouping strategies. When grouping by exact samples is enabled, the rounded-millisecond grid no longer drives grouping.
 - After `Run Build Tensor` resolves the effective TRGC frequency grid and
   estimation windows, it displays a warning when the actual runtime plan has

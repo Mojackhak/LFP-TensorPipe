@@ -26,6 +26,7 @@ from lfptensorpipe.io.pkl_io import load_pkl, save_pkl
 from lfptensorpipe.lfp.connectivity import (
     CONNECTIVITY_PADDING_MODE,
 )
+from lfptensorpipe.lfp.connectivity.lag import DEFAULT_GC_LAG_MS
 
 from lfptensorpipe.app.shared.atomic_outputs import (
     write_outputs_atomically as _write_output_set_atomically,
@@ -71,6 +72,12 @@ from ..selectors import (
     select_usable_channels,
     select_usable_pairs,
     tensor_channel_inventory_from_raw,
+)
+from ..trgc_lag import (
+    gc_lag_plan_signature,
+    migrate_trgc_lag_params,
+    trgc_grid_lag_params,
+    trgc_lag_receipt,
 )
 
 TRGC_GC_BACKEND_PLAN_KEY = "trgc_gc_backend"
@@ -284,7 +291,9 @@ def _prepare_trgc_backend_inputs(
     mt_max_cycles: float | None,
     min_cycles: float | None,
     max_cycles: float | None,
-    gc_n_lags: int,
+    gc_n_lags: int | None = None,
+    gc_lag_ms: float | None = None,
+    gc_lag_conversion: dict[str, Any] | None = None,
     group_by_samples: bool,
     round_ms: float,
     notches: Any = None,
@@ -366,6 +375,19 @@ def _prepare_trgc_backend_inputs(
         raise ValueError("High frequency is invalid for current Nyquist frequency.")
 
     freqs_full = _build_frequency_grid(low_freq, applied_high, step_hz)
+    if gc_lag_ms is None and gc_n_lags is not None:
+        lag_params: dict[str, Any] = {"gc_n_lags": gc_n_lags}
+    else:
+        lag_params = {
+            "gc_lag_ms": DEFAULT_GC_LAG_MS if gc_lag_ms is None else gc_lag_ms,
+            "gc_lag_conversion": gc_lag_conversion,
+        }
+    try:
+        migrate_trgc_lag_params(lag_params, frequencies_hz=freqs_full)
+    except ValueError:
+        if hasattr(raw, "close"):
+            raw.close()
+        raise
     notch_intervals = (compute_notch_intervals_fn or _compute_notch_intervals)(
         low_freq=low_freq,
         high_freq=applied_high,
@@ -425,7 +447,7 @@ def _prepare_trgc_backend_inputs(
         "mt_max_cycles": (float(mt_max_cycles) if mt_max_cycles is not None else None),
         "min_cycles": min_cycles,
         "max_cycles": max_cycles,
-        "gc_n_lags": int(gc_n_lags),
+        **lag_params,
         "group_by_samples": bool(group_by_samples),
         "round_ms": float(round_ms),
         "low_freq": float(low_freq),
@@ -461,7 +483,7 @@ def _compute_trgc_backend_tensor(
         mt_max_cycles=prepared["mt_max_cycles"],
         min_cycles=prepared["min_cycles"],
         max_cycles=prepared["max_cycles"],
-        gc_n_lags=int(prepared["gc_n_lags"]),
+        **trgc_grid_lag_params(prepared),
         group_by_samples=bool(prepared["group_by_samples"]),
         round_ms=float(prepared["round_ms"]),
         picks=prepared["picks"],
@@ -579,7 +601,7 @@ def _build_trgc_backend_state(
         "selected_pairs": _serialize_pairs(prepared["pairs_requested"]),
         "pairs": _serialize_pairs(prepared["pairs_requested"]),
         "pairs_compute": _serialize_pairs(prepared["pairs_compute"]),
-        "gc_n_lags": int(prepared["gc_n_lags"]),
+        **trgc_lag_receipt(prepared),
         "freqs_compute": [float(item) for item in prepared["freqs_compute"].tolist()],
         "freqs_full": [float(item) for item in prepared["freqs_full"].tolist()],
         "notches": [float(item) for item in runtime_notches],
@@ -686,7 +708,9 @@ def run_trgc_backend_metric(
     mt_max_cycles: float | None = None,
     min_cycles: float | None = 3.0,
     max_cycles: float | None = None,
-    gc_n_lags: int = 20,
+    gc_n_lags: int | None = None,
+    gc_lag_ms: float | None = None,
+    gc_lag_conversion: dict[str, Any] | None = None,
     group_by_samples: bool = False,
     round_ms: float = 50.0,
     notches: Any = None,
@@ -737,6 +761,8 @@ def run_trgc_backend_metric(
             min_cycles=min_cycles,
             max_cycles=max_cycles,
             gc_n_lags=gc_n_lags,
+            gc_lag_ms=gc_lag_ms,
+            gc_lag_conversion=gc_lag_conversion,
             group_by_samples=group_by_samples,
             round_ms=round_ms,
             notches=notches,
@@ -936,6 +962,16 @@ def run_trgc_finalize_metric(
             )
         if gc_state.get("freqs_full") != gc_tr_state.get("freqs_full"):
             raise ValueError("TRGC frequency metadata mismatch between gc and gc_tr.")
+        gc_groups = gc_lag_plan_signature(gc_state.get("window_group_counts", []))
+        gc_tr_groups = gc_lag_plan_signature(gc_tr_state.get("window_group_counts", []))
+        if (
+            gc_state.get("gc_lag_ms") is not None
+            or gc_tr_state.get("gc_lag_ms") is not None
+        ):
+            if gc_groups is None or gc_groups != gc_tr_groups:
+                raise ValueError("TRGC model lag plan mismatch between gc and gc_tr.")
+        elif gc_state.get("gc_n_lags") != gc_tr_state.get("gc_n_lags"):
+            raise ValueError("TRGC model order mismatch between gc and gc_tr.")
         notch_interp_method = notch_method("trgc", gc_state)
         if gc_state.get(
             "interpolation_applied"
@@ -1092,7 +1128,7 @@ def run_trgc_finalize_metric(
             "selected_pairs": list(gc_state.get("selected_pairs", [])),
             "pairs": list(gc_state.get("selected_pairs", [])),
             "pairs_compute": list(gc_state.get("pairs_compute", [])),
-            "gc_n_lags": int(gc_state["gc_n_lags"]),
+            **trgc_lag_receipt(gc_state),
             "freqs_compute": list(gc_state.get("freqs_compute", [])),
             "freqs_full": list(gc_state.get("freqs_full", [])),
             "notches": list(gc_state.get("notches", [])),
@@ -1189,7 +1225,7 @@ def run_trgc_finalize_metric(
             "pairs_compute": list(gc_state.get("pairs_compute", [])),
             "n_freqs": int(tensor4d.shape[2]),
             "n_times": int(tensor4d.shape[3]),
-            "gc_n_lags": int(gc_state["gc_n_lags"]),
+            **trgc_lag_receipt(gc_state),
             "execution_model": "trgc_backend_finalize",
             **_effective_n_jobs_payload(
                 n_jobs=int(n_jobs),
@@ -1287,7 +1323,8 @@ def run_trgc_metric(
     mt_max_cycles: float | None = None,
     min_cycles: float | None = 3.0,
     max_cycles: float | None = None,
-    gc_n_lags: int = 20,
+    gc_n_lags: int | None = None,
+    gc_lag_ms: float | None = None,
     group_by_samples: bool = False,
     round_ms: float = 50.0,
     notches: Any = None,
@@ -1320,6 +1357,7 @@ def run_trgc_metric(
         min_cycles=min_cycles,
         max_cycles=max_cycles,
         gc_n_lags=gc_n_lags,
+        gc_lag_ms=gc_lag_ms,
         group_by_samples=group_by_samples,
         round_ms=round_ms,
         notches=notches,
@@ -1364,6 +1402,7 @@ def run_trgc_metric(
         min_cycles=min_cycles,
         max_cycles=max_cycles,
         gc_n_lags=gc_n_lags,
+        gc_lag_ms=gc_lag_ms,
         group_by_samples=group_by_samples,
         round_ms=round_ms,
         notches=notches,

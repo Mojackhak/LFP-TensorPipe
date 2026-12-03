@@ -13,6 +13,7 @@ from lfptensorpipe.lfp.burst.semantics import (
 )
 
 from lfptensorpipe.lfp.interp.registry import notch_method
+from lfptensorpipe.lfp.connectivity.lag import DEFAULT_GC_LAG_MS
 from .frequency import (
     validate_burst_notch_bounds,
     build_tensor_metric_notch_payload,
@@ -21,6 +22,7 @@ from .frequency import (
 )
 from .orchestration_plan_models import MetricPlanInputs
 from .params import DEFAULT_TENSOR_BANDS
+from .trgc_lag import legacy_gc_order, migrate_trgc_lag_params
 
 _MISSING = object()
 _SPECTRAL_METRIC_KEYS = frozenset(
@@ -466,11 +468,15 @@ def _normalize_metric_compute_params(
         )
 
     if metric_key == "trgc":
-        normalized["gc_n_lags"] = _positive_integer(
-            metric_params,
-            "gc_n_lags",
-            default=20,
-        )
+        if "gc_n_lags" in metric_params and "gc_lag_ms" not in metric_params:
+            normalized["gc_n_lags"] = legacy_gc_order(metric_params["gc_n_lags"])
+        else:
+            normalized["gc_lag_ms"] = _finite_float(
+                metric_params, "gc_lag_ms", default=DEFAULT_GC_LAG_MS, minimum=0.0
+            )
+        conversion = metric_params.get("gc_lag_conversion")
+        if isinstance(conversion, dict):
+            normalized["gc_lag_conversion"] = dict(conversion)
         group_by_samples = _strict_bool(
             metric_params,
             "group_by_samples",
@@ -661,7 +667,7 @@ def _resolve_metric_frequency_params(
         default=default_step,
         minimum=0.0,
     )
-    freq_ok, freq_message, _ = svc.validate_tensor_frequency_params(
+    freq_ok, freq_message, bounds = svc.validate_tensor_frequency_params(
         context,
         low_freq=metric_low,
         high_freq=metric_high,
@@ -672,6 +678,10 @@ def _resolve_metric_frequency_params(
     metric_params["low_freq_hz"] = metric_low
     metric_params["high_freq_hz"] = metric_high
     metric_params["freq_step_hz"] = metric_step
+    if metric_key == "trgc":
+        migrate_trgc_lag_params(
+            metric_params, nyquist_freq=getattr(bounds, "nyquist_freq", None)
+        )
     return metric_low, metric_high, metric_step
 
 

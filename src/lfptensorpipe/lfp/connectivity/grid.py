@@ -54,6 +54,7 @@ from .gc_csd import (
     TRGC_NOTCH_HANDLING,
     compute_pairwise_gc_time_from_epochs,
 )
+from .lag import gc_lag_step_ms, gc_order_for_lag
 from .selection import resolve_pairs
 
 
@@ -313,6 +314,189 @@ def _pad_freq_indices_for_gc(
     return np.arange(left, right + 1, dtype=int)
 
 
+def _spectral_window_parameters(
+    freqs: np.ndarray,
+    spectral_mode: str,
+    *,
+    time_resolution_s: float,
+    min_cycles: float | None,
+    max_cycles: float | None,
+    mt_time_bandwidth_product: float,
+    mt_min_cycles: float,
+    mt_max_cycles: float | None,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray | None, str]:
+    if spectral_mode == "cwt_morlet":
+        cycles = morlet_n_cycles_from_time_fwhm(
+            freqs,
+            time_fwhm_s=float(time_resolution_s),
+            min_cycles=min_cycles,
+            max_cycles=max_cycles,
+        )
+        return (
+            cycles,
+            _compute_wavelet_support_seconds(freqs, cycles),
+            None,
+            "morlet_fwhm_time_const",
+        )
+    cycles, window_s, bandwidth_hz, _ = multitaper_fixed_p_parameters(
+        freqs,
+        time_resolution_s=float(time_resolution_s),
+        mt_time_bandwidth_product=float(mt_time_bandwidth_product),
+        mt_min_cycles=float(mt_min_cycles),
+        mt_max_cycles=float(mt_max_cycles) if mt_max_cycles is not None else None,
+    )
+    return cycles, window_s, bandwidth_hz, "multitaper_fixed_P_adaptive_window"
+
+
+def _frequency_window_groups(
+    kernel_support_s: np.ndarray,
+    sfreq: float,
+    *,
+    group_by_samples: bool,
+    round_ms: float,
+    duration_guard_samples: int = 1,
+    shared_window: bool = False,
+) -> tuple[list[np.ndarray], np.ndarray]:
+    if group_by_samples:
+        group_key = (np.ceil(kernel_support_s * sfreq)).astype(int) + max(
+            0, int(duration_guard_samples)
+        )
+        half_per_freq = (group_key - 1) / (2.0 * sfreq)
+    else:
+        step = float(round_ms) / 1000.0
+        if step <= 0:
+            raise ValueError("`round_ms` must be > 0 when group_by_samples=False.")
+        group_key = np.ceil((kernel_support_s + 1.0 / sfreq) / step) * step
+        half_per_freq = group_key / 2.0
+    groups = (
+        [np.arange(kernel_support_s.size, dtype=int)]
+        if shared_window
+        else _split_contiguous_runs(group_key)
+    )
+    return groups, half_per_freq
+
+
+def _validate_gc_lag_target(freqs: np.ndarray, lag_ms: float) -> None:
+    if not np.isfinite(lag_ms) or lag_ms <= 0.0:
+        raise ValueError("gc_lag_ms must be finite and > 0.")
+    if freqs.size < 2:
+        raise ValueError("gc_lag_ms requires at least two CSD frequencies.")
+    spacing = np.diff(freqs)
+    if spacing[0] <= 0 or not np.allclose(spacing, spacing[0]):
+        raise ValueError("gc_lag_ms requires a uniformly spaced increasing CSD grid.")
+    order = gc_order_for_lag(lag_ms, freqs)
+    if not 1 <= order < 2 * (freqs.size - 1):
+        raise ValueError(
+            f"gc_lag_ms ({lag_ms:g} ms) is outside the available order "
+            f"range (1–{2 * (freqs.size - 1) - 1}, "
+            f"{gc_lag_step_ms(freqs):g} ms per lag on the complete grid)."
+        )
+
+
+def _notch_frequency_mask(
+    freqs: np.ndarray, notch_intervals: Sequence[Tuple[float, float]] | None
+) -> np.ndarray:
+    mask = np.zeros(freqs.size, dtype=bool)
+    for interval in notch_intervals or ():
+        lo, hi = float(interval[0]), float(interval[1])
+        if not np.isfinite(lo) or not np.isfinite(hi) or hi < lo:
+            raise ValueError(f"Invalid notch interval: {interval!r}.")
+        mask |= (freqs >= lo) & (freqs <= hi)
+    return mask
+
+
+def _gc_group_frequencies(
+    freqs: np.ndarray,
+    out_idx: np.ndarray,
+    notch_mask: np.ndarray,
+    *,
+    gc_n_lags: int,
+    gc_lag_ms: float | None,
+    gc_pad_scale: float,
+    minimum_count: int,
+) -> tuple[np.ndarray, int]:
+    """Expand one group until its actual order and fit grid agree."""
+    call_idx = out_idx
+    while True:
+        if call_idx.size < minimum_count:
+            call_idx = _pad_freq_indices_for_gc(
+                out_idx, n_total=freqs.size, min_size=minimum_count
+            )
+        if notch_mask[call_idx[0]] or notch_mask[call_idx[-1]]:
+            left, right = int(call_idx[0]), int(call_idx[-1])
+            while left > 0 and bool(notch_mask[left]):
+                left -= 1
+            while right < freqs.size - 1 and bool(notch_mask[right]):
+                right += 1
+            call_idx = np.arange(left, right + 1, dtype=int)
+        if gc_lag_ms is None:
+            return call_idx, gc_n_lags
+        step_order = gc_order_for_lag(gc_lag_ms, freqs[call_idx])
+        if step_order < 1:
+            minimum_count = call_idx.size + 1
+            continue
+        minimum_count = _gc_target_freqs(step_order, gc_pad_scale, freqs.size)
+        if call_idx.size >= minimum_count:
+            return call_idx, step_order
+
+
+def gc_frequency_group_plan(
+    freqs: np.ndarray,
+    *,
+    sfreq: float,
+    spectral_mode: str,
+    time_resolution_s: float,
+    min_cycles: float | None = 3.0,
+    max_cycles: float | None = None,
+    mt_time_bandwidth_product: float = 4.0,
+    mt_min_cycles: float = 3.0,
+    mt_max_cycles: float | None = None,
+    group_by_samples: bool = False,
+    round_ms: float = 50.0,
+    gc_n_lags: int = 20,
+    gc_lag_ms: float | None = None,
+    notch_intervals: Sequence[Tuple[float, float]] | None = None,
+) -> list[tuple[np.ndarray, np.ndarray, int]]:
+    """Plan the Build Tensor GC frequency groups without loading signal samples."""
+    if gc_lag_ms is not None:
+        _validate_gc_lag_target(freqs, gc_lag_ms)
+    _, window_s, _, _ = _spectral_window_parameters(
+        freqs,
+        _normalize_spectral_mode(spectral_mode),
+        time_resolution_s=time_resolution_s,
+        min_cycles=min_cycles,
+        max_cycles=max_cycles,
+        mt_time_bandwidth_product=mt_time_bandwidth_product,
+        mt_min_cycles=mt_min_cycles,
+        mt_max_cycles=mt_max_cycles,
+    )
+    groups, _ = _frequency_window_groups(
+        np.maximum(window_s, 1.0 / sfreq),
+        sfreq,
+        group_by_samples=group_by_samples,
+        round_ms=round_ms,
+    )
+    notch_mask = _notch_frequency_mask(freqs, notch_intervals)
+    minimum_count = (
+        _gc_target_freqs(gc_n_lags, 3.0, freqs.size) if gc_lag_ms is None else 2
+    )
+    return [
+        (
+            out_idx,
+            *_gc_group_frequencies(
+                freqs,
+                out_idx,
+                notch_mask,
+                gc_n_lags=gc_n_lags,
+                gc_lag_ms=gc_lag_ms,
+                gc_pad_scale=3.0,
+                minimum_count=minimum_count,
+            ),
+        )
+        for out_idx in groups
+    ]
+
+
 def grid(
     raw: mne.io.BaseRaw,
     *,
@@ -348,6 +532,7 @@ def grid(
     padding: float = 0.0,
     decim_internal: int = 1,
     gc_n_lags: int = 20,
+    gc_lag_ms: float | None = None,
     gc_pad_scale: float = 3.0,
     picks: list[str] | None = None,
     time_reversed: bool = False,
@@ -395,6 +580,9 @@ def grid(
     ``min_cycles`` floors ``n_cycles``). To avoid estimator failures and reduce
     numerical instability, GC window-groups are padded with neighboring frequency
     bins.
+
+    When ``gc_lag_ms`` is provided, each group resolves its order on the
+    actual CSD grid after padding and notch-anchor selection.
 
     The padding target is controlled by ``gc_pad_scale``:
     - Let ``gc_min_freqs = gc_n_lags//2 + 2`` (the smallest valid count).
@@ -554,29 +742,19 @@ def grid(
     n_columns_skipped_masked = int(np.sum(finite_time_mask & skip_time_mask))
 
     # ----- (C) n_cycles + analysis window length per frequency -----
-    if spectral_mode_use == "cwt_morlet":
-        n_cycles = morlet_n_cycles_from_time_fwhm(
+    n_cycles, window_len_s, mt_effective_bandwidth_hz, n_cycles_source = (
+        _spectral_window_parameters(
             freqs,
-            time_fwhm_s=float(time_resolution_s),
+            spectral_mode_use,
+            time_resolution_s=time_resolution_s,
             min_cycles=min_cycles,
             max_cycles=max_cycles,
+            mt_time_bandwidth_product=mt_time_bandwidth_product,
+            mt_min_cycles=mt_min_cycles,
+            mt_max_cycles=mt_max_cycles,
         )
-        window_len_s = _compute_wavelet_support_seconds(freqs, n_cycles)
-        n_cycles_source = "morlet_fwhm_time_const"
-    else:
-        (
-            n_cycles,
-            window_len_s,
-            mt_effective_bandwidth_hz,
-            _,
-        ) = multitaper_fixed_p_parameters(
-            freqs,
-            time_resolution_s=float(time_resolution_s),
-            mt_time_bandwidth_product=float(mt_time_bandwidth_product),
-            mt_min_cycles=float(mt_min_cycles),
-            mt_max_cycles=(float(mt_max_cycles) if mt_max_cycles is not None else None),
-        )
-        n_cycles_source = "multitaper_fixed_P_adaptive_window"
+    )
+    if spectral_mode_use == "multitaper":
         available_duration_s = float(max(0, raw.n_times - 1)) / float(sfreq)
         longest_index = int(np.argmax(window_len_s))
         if float(window_len_s[longest_index]) > available_duration_s:
@@ -600,13 +778,10 @@ def grid(
     con_objs: list[Any] = []
 
     is_gc_call = bool(is_gc_method) and bool(multivariate)
-    notch_mask = np.zeros(freqs.size, dtype=bool)
-    if notch_intervals:
-        for interval in notch_intervals:
-            lo, hi = float(interval[0]), float(interval[1])
-            if not np.isfinite(lo) or not np.isfinite(hi) or hi < lo:
-                raise ValueError(f"Invalid notch interval: {interval!r}.")
-            notch_mask |= (freqs >= lo) & (freqs <= hi)
+    if is_gc_call and gc_lag_ms is not None:
+        gc_lag_ms = float(gc_lag_ms)
+        _validate_gc_lag_target(freqs, gc_lag_ms)
+    notch_mask = _notch_frequency_mask(freqs, notch_intervals)
     has_gc_notch = bool(is_gc_call) and bool(np.any(notch_mask))
     if has_gc_notch:
         if bool(notch_mask[0]) or bool(notch_mask[-1]):
@@ -633,6 +808,7 @@ def grid(
         valid_mask: np.ndarray,
         freqs_sub: np.ndarray,
         n_cycles_sub: np.ndarray,
+        gc_order: int,
         clean_mask_sub: np.ndarray | None = None,
     ) -> tuple[np.ndarray, dict[str, np.ndarray], Any, np.ndarray]:
         """Compute connectivity for one frequency group."""
@@ -688,7 +864,7 @@ def grid(
                 seeds_idx=seeds_idx.ravel(),
                 targets_idx=targets_idx.ravel(),
                 spectral_mode=spectral_mode_use,
-                gc_n_lags=int(gc_n_lags),
+                gc_n_lags=gc_order,
                 padding_s=np.nextafter(float(padding_s), np.inf),
                 decim=int(decim_internal),
                 mt_bandwidth=float(mt_time_bandwidth_product),
@@ -718,7 +894,7 @@ def grid(
         if "mode" in spectral_conn_params:
             conn_kwargs["mode"] = spectral_mode_use
         if "gc_n_lags" in spectral_conn_params:
-            conn_kwargs["gc_n_lags"] = int(gc_n_lags)
+            conn_kwargs["gc_n_lags"] = gc_order
         if spectral_mode_use == "multitaper":
             if "mt_bandwidth" in spectral_conn_params:
                 conn_kwargs["mt_bandwidth"] = float(mt_time_bandwidth_product)
@@ -751,24 +927,13 @@ def grid(
         return out_idx, data_keep, con, valid_mask
 
     # ----- (E) Frequency-dependent grouping (always "per_freq") -----
-    if group_by_samples:
-        n_samp_per_freq = (np.ceil(L_wave * sfreq)).astype(int) + max(
-            0, int(duration_guard_samples)
-        )
-        half_per_freq = (n_samp_per_freq - 1) / (2.0 * sfreq)
-        group_key = n_samp_per_freq
-    else:
-        step = float(round_ms) / 1000.0
-        if step <= 0:
-            raise ValueError("`round_ms` must be > 0 when group_by_samples=False.")
-        durations = np.ceil((L_wave + 1.0 / sfreq) / step) * step
-        half_per_freq = durations / 2.0
-        group_key = durations
-
-    groups_idx = (
-        [np.arange(freqs.size, dtype=int)]
-        if shared_window
-        else _split_contiguous_runs(group_key)
+    groups_idx, half_per_freq = _frequency_window_groups(
+        L_wave,
+        sfreq,
+        group_by_samples=group_by_samples,
+        round_ms=round_ms,
+        duration_guard_samples=duration_guard_samples,
+        shared_window=shared_window,
     )
 
     # GC fix (neighbor padding):
@@ -782,7 +947,7 @@ def grid(
     # original bins in the output tensor.
     gc_min_freqs_base: int | None = None
     gc_min_freqs_required: int | None = None
-    if is_gc_call:
+    if is_gc_call and gc_lag_ms is None:
         gc_min_freqs_base = _gc_min_freqs(int(gc_n_lags))
 
         # The base minimum is the smallest count that satisfies the estimator's
@@ -809,29 +974,19 @@ def grid(
     ]:
         """Build a computation spec for one window-group."""
         out_idx = np.asarray(out_idx, dtype=int)
-        call_idx = out_idx
-        keep_pos = np.arange(out_idx.size, dtype=int)
-
-        if (
-            is_gc_call
-            and gc_min_freqs_required is not None
-            and out_idx.size < gc_min_freqs_required
-        ):
-            call_idx = _pad_freq_indices_for_gc(
-                out_idx, n_total=freqs.size, min_size=gc_min_freqs_required
+        if is_gc_call:
+            call_idx, gc_order = _gc_group_frequencies(
+                freqs,
+                out_idx,
+                notch_mask,
+                gc_n_lags=int(gc_n_lags),
+                gc_lag_ms=gc_lag_ms,
+                gc_pad_scale=gc_pad_scale,
+                minimum_count=gc_min_freqs_required or 2,
             )
-            # Map output indices to their positions within the padded call indices.
-            keep_pos = np.searchsorted(call_idx, out_idx)
-
-        if has_gc_notch and bool(np.any(notch_mask[call_idx])):
-            left = int(call_idx[0])
-            right = int(call_idx[-1])
-            while left > 0 and bool(notch_mask[left]):
-                left -= 1
-            while right < freqs.size - 1 and bool(notch_mask[right]):
-                right += 1
-            call_idx = np.arange(left, right + 1, dtype=int)
-            keep_pos = np.searchsorted(call_idx, out_idx)
+        else:
+            call_idx, gc_order = out_idx, int(gc_n_lags)
+        keep_pos = np.searchsorted(call_idx, out_idx)
 
         analysis_half_s = float(np.max(half_per_freq[call_idx]))
         support_geometry = _support_window_geometry(
@@ -862,6 +1017,15 @@ def grid(
             ),
             **support_geometry,
         }
+        if is_gc_call:
+            group_counts.update(
+                call_frequency_range_indices=[int(call_idx[0]), int(call_idx[-1])],
+                gc_n_lags=gc_order,
+            )
+            if gc_lag_ms is not None:
+                group_counts["gc_lag_effective_ms"] = (
+                    gc_order * gc_lag_step_ms(freqs[call_idx])
+                )
 
         return (
             out_idx,
@@ -934,6 +1098,9 @@ def grid(
                         "n_columns_total",
                         "n_columns_skipped_masked",
                         "n_columns_dropped_infeasible",
+                        "call_frequency_range_indices",
+                        "gc_n_lags",
+                        "gc_lag_effective_ms",
                     }
                 },
             }
@@ -1018,7 +1185,11 @@ def grid(
                 padding_mode=CONNECTIVITY_PADDING_MODE,
                 requested_min_padding_s=float(padding),
                 decim_internal=int(decim_internal),
-                gc_n_lags=int(gc_n_lags),
+                **(
+                    {"gc_n_lags": int(gc_n_lags)}
+                    if gc_lag_ms is None
+                    else {"gc_lag_ms": gc_lag_ms}
+                ),
                 gc_pad_scale=float(gc_pad_scale),
                 picks=picks,
                 outer_n_jobs=int(outer_n_jobs),
@@ -1082,6 +1253,7 @@ def grid(
             valid_mask=valid_mask,
             freqs_sub=freqs[call_idx],
             n_cycles_sub=n_cycles[call_idx],
+            gc_order=group_counts.get("gc_n_lags", int(gc_n_lags)),
             clean_mask_sub=(~notch_mask[call_idx] if has_gc_notch else None),
         )
         for (
@@ -1092,7 +1264,7 @@ def grid(
             half,
             padding_s,
             valid_mask,
-            _,
+            group_counts,
         ) in groups_spec
     )
 

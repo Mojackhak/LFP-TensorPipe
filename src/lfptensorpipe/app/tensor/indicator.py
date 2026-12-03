@@ -48,6 +48,7 @@ from .frequency import (
     _build_frequency_grid,
     _compute_notch_intervals,
     _cut_frequency_grid_by_intervals,
+    _load_finish_nyquist_hz,
     load_tensor_frequency_defaults,
     normalize_tensor_metric_notch_params,
     validate_tensor_frequency_params,
@@ -83,6 +84,7 @@ from .selectors import (
     select_usable_pairs,
 )
 from .validators import validate_bands as _validate_bands
+from .trgc_lag import gc_group_key, gc_lag_plan_signature, plan_trgc_lag_groups
 
 
 class _IndicatorValidationSvc:
@@ -341,6 +343,32 @@ def _spectral_method_signature(
     }
 
 
+def _resolved_trgc_lag_plan(
+    context: RecordContext,
+    signature: dict[str, Any],
+    *,
+    gc_n_lags: int = 20,
+    gc_lag_ms: float | None = None,
+) -> tuple[tuple[int, int, int, int, int], ...] | None:
+    nyquist = _load_finish_nyquist_hz(context)
+    if nyquist is None:
+        return None
+    freqs = _build_frequency_grid(
+        signature["low_freq"],
+        min(signature["high_freq"], nyquist),
+        signature["step_hz"],
+    )
+    return tuple(
+        gc_group_key(output, fitted, order)
+        for output, fitted, order in plan_trgc_lag_groups(
+            freqs,
+            sfreq=2.0 * nyquist,
+            params=signature | {"gc_n_lags": gc_n_lags, "gc_lag_ms": gc_lag_ms},
+            notch_intervals=signature["notch_intervals_hz"],
+        )
+    )
+
+
 def _metric_log_signature(
     metric_key: str, params: dict[str, Any]
 ) -> dict[str, Any] | None:
@@ -481,7 +509,6 @@ def _metric_log_signature(
             "connectivity_metric": "trgc",
             "padding_mode": CONNECTIVITY_PADDING_MODE,
             **_spectral_method_signature(params, require_multitaper_fields=True),
-            "gc_n_lags": _as_int(params.get("gc_n_lags"), 20),
             "group_by_samples": bool(params.get("group_by_samples", False)),
             "mask_edge_effects": bool(params.get("mask_edge_effects", True)),
             "notch_intervals_hz": notch_intervals,
@@ -493,6 +520,16 @@ def _metric_log_signature(
             signature["mask_support_semantics"] = params.get("mask_support_semantics")
         if notch_fields:
             signature["trgc_notch_handling"] = params.get("trgc_notch_handling")
+        group_counts = params.get("window_group_counts") or []
+        if isinstance(group_counts, dict):
+            group_counts = group_counts.get("gc", [])
+        lag_plan = gc_lag_plan_signature(group_counts)
+        if lag_plan is not None:
+            signature["gc_lag_plan"] = lag_plan
+        elif params.get("gc_lag_ms") is not None:
+            return None
+        else:
+            signature["gc_n_lags"] = _as_int(params.get("gc_n_lags"), 20)
         return signature
     if metric_key == "psi":
         if params.get("coherency_estimation") != PSI_COHERENCY_ESTIMATION:
@@ -823,7 +860,6 @@ def _current_metric_signature(
             "connectivity_metric": "trgc",
             "padding_mode": CONNECTIVITY_PADDING_MODE,
             **_spectral_method_signature(params),
-            "gc_n_lags": int(params["gc_n_lags"]),
             "group_by_samples": bool(params["group_by_samples"]),
             "mask_edge_effects": bool(mask_edge_effects),
             "notch_intervals_hz": notch_intervals,
@@ -837,6 +873,12 @@ def _current_metric_signature(
             signature["trgc_notch_handling"] = TRGC_NOTCH_HANDLING[
                 notch_fields["notch_interp_method"]
             ]
+        lag_plan = _resolved_trgc_lag_plan(
+            context, signature, gc_lag_ms=float(params["gc_lag_ms"])
+        )
+        if lag_plan is None:
+            return None
+        signature["gc_lag_plan"] = lag_plan
         return signature
     if metric_key == "psi":
         pairs = _normalize_pairs(prepared.metric_pairs, directed=True)
@@ -1035,6 +1077,18 @@ def tensor_metric_panel_state(
         return "yellow"
     if current_signature is None:
         return "yellow"
+    if metric_key == "trgc" and "gc_n_lags" in completed_signature:
+        legacy_order = completed_signature.pop("gc_n_lags")
+        current_plan = current_signature.pop("gc_lag_plan")
+        if current_signature != completed_signature:
+            return "yellow"
+        try:
+            legacy_plan = _resolved_trgc_lag_plan(
+                context, completed_signature, gc_n_lags=legacy_order
+            )
+        except ValueError:
+            return "yellow"
+        return "green" if current_plan == legacy_plan else "yellow"
     return "green" if current_signature == completed_signature else "yellow"
 
 

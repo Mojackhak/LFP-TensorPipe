@@ -10,6 +10,7 @@ from copy import deepcopy
 from lfptensorpipe.app.tensor.cpu_budget import (
     DEFAULT_TENSOR_CPU_PERCENT,
 )
+from lfptensorpipe.app.tensor.trgc_lag import migrate_trgc_lag_params
 from lfptensorpipe.gui.shell.common import (
     TENSOR_BASIC_PARAM_ROWS_BY_METRIC,
     Any,
@@ -83,6 +84,19 @@ class MainWindowRecordParamsApplyTensorMixin:
                         legacy_notch_radii = normalized_node.pop("notch_widths", None)
                         if legacy_notch_fields and "notch_radii" not in normalized_node:
                             normalized_node["notch_radii"] = legacy_notch_radii
+                        if spec.key == "trgc":
+                            if "gc_lag_ms" in node or "gc_n_lags" in node:
+                                default_params.pop("gc_lag_conversion", None)
+                                default_params.pop("gc_n_lags", None)
+                            try:
+                                migrate_trgc_lag_params(
+                                    normalized_node,
+                                    context=context,
+                                    frequency_defaults=default_params,
+                                )
+                            except ValueError:
+                                # Retain the legacy draft if its grid or order is invalid.
+                                default_params.pop("gc_lag_ms", None)
                         merged = _deep_merge_dict(default_params, normalized_node)
                     else:
                         legacy_notch_fields = False

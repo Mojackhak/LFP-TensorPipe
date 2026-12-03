@@ -41,7 +41,7 @@ class TensorMetricAdvanceDialog(QDialog):
         burst_baseline_annotations: tuple[str, ...] = (),
         mask_edge_effects: bool = True,
         set_default_callback: Callable[[dict[str, Any]], None] | None = None,
-        validate_callback: Callable[[dict[str, Any]], None] | None = None,
+        validate_callback: Callable[[dict[str, Any]], str | None] | None = None,
         validate_notch_bounds_callback: Callable[[dict[str, Any]], None] | None = None,
         parent: QWidget | None = None,
     ) -> None:
@@ -82,6 +82,8 @@ class TensorMetricAdvanceDialog(QDialog):
         self._baseline_annotations_combo: QComboBox | None = None
         self._trgc_group_by_samples_checkbox: QCheckBox | None = None
         self._trgc_round_ms_edit: QLineEdit | None = None
+        self._trgc_lag_preview: QLabel | None = None
+        self._trgc_validation_message: QLabel | None = None
         self._periodic_freq_smooth_checkbox: QCheckBox | None = None
         self._periodic_freq_smooth_sigma_edit: QLineEdit | None = None
         self._periodic_time_smooth_checkbox: QCheckBox | None = None
@@ -100,6 +102,12 @@ class TensorMetricAdvanceDialog(QDialog):
         self._fields["notch_interp_method"] = interp
         self._sync_notch_choices()
         root.addLayout(form)
+        if self._metric_key == "trgc":
+            self._trgc_validation_message = QLabel()
+            self._trgc_validation_message.setTextFormat(Qt.PlainText)
+            self._trgc_validation_message.setWordWrap(True)
+            self._trgc_validation_message.hide()
+            root.addWidget(self._trgc_validation_message)
 
         button_row = QWidget()
         button_layout = QHBoxLayout(button_row)
@@ -381,8 +389,11 @@ class TensorMetricAdvanceDialog(QDialog):
                 self._sync_spectral_method_fields_enabled
             )
             if self._metric_key == "trgc":
-                gc_n_lags = QLineEdit()
-                gc_n_lags.setToolTip("Number of lags for Granger/TRGC modeling.")
+                gc_lag_ms = QLineEdit()
+                gc_lag_ms.setToolTip(
+                    "Target GC model history in milliseconds. The actual lag is "
+                    "rounded to the closest supported order on each CSD frequency grid."
+                )
                 group_by_samples = QCheckBox()
                 group_by_samples.setToolTip(
                     "Group TRGC frequencies by exact window length in samples. Recommended only when you want grouping tied to the recording sample rate; for most runs leave this off and use Round ms."
@@ -391,10 +402,12 @@ class TensorMetricAdvanceDialog(QDialog):
                 round_ms.setToolTip(
                     "Millisecond grid used to group TRGC window lengths when Group by samples is off. Recommended: keep 50 ms for most runs; smaller values preserve finer timing differences but can create more groups."
                 )
-                form.addRow("GC lags", gc_n_lags)
+                form.addRow("Target GC model lag (ms)", gc_lag_ms)
+                self._trgc_lag_preview = QLabel("—")
+                form.addRow("Effective GC model lag", self._trgc_lag_preview)
                 form.addRow("Group by samples", group_by_samples)
                 form.addRow("Round ms", round_ms)
-                self._fields["gc_n_lags"] = gc_n_lags
+                self._fields["gc_lag_ms"] = gc_lag_ms
                 self._fields["group_by_samples"] = group_by_samples
                 self._fields["round_ms"] = round_ms
                 self._trgc_group_by_samples_checkbox = group_by_samples
@@ -695,7 +708,7 @@ class TensorMetricAdvanceDialog(QDialog):
         if key == "max_n_peaks" and token.lower() == "inf":
             return "inf"
         value = cls._draft_number(token)
-        if key in {"time_smooth_kernel_size", "gc_n_lags"} and isinstance(value, float):
+        if key == "time_smooth_kernel_size" and isinstance(value, float):
             return int(value) if value.is_integer() else value
         return value
 
@@ -714,16 +727,24 @@ class TensorMetricAdvanceDialog(QDialog):
     def _validate_draft_fields(self) -> list[str]:
         for widget in self._fields.values():
             set_control_validation_error(widget, None)
+        if self._trgc_validation_message is not None:
+            self._trgc_validation_message.clear()
+            self._trgc_validation_message.hide()
         if self._validate_callback is None:
             return []
         payload = dict(self._working_base_params)
         payload.update(self._collect_params())
         try:
-            self._validate_callback(dict(payload))
+            preview = self._validate_callback(dict(payload))
         except Exception as exc:  # noqa: BLE001
+            if self._trgc_lag_preview is not None:
+                self._trgc_lag_preview.setText("—")
             message = str(exc)
             keys = self._error_field_keys(message, self._fields)
-            if not keys:
+            if self._trgc_validation_message is not None:
+                self._trgc_validation_message.setText(message)
+                self._trgc_validation_message.show()
+            elif not keys:
                 keys = {
                     key for key, widget in self._fields.items() if widget.isEnabled()
                 }
@@ -732,6 +753,8 @@ class TensorMetricAdvanceDialog(QDialog):
                 if widget is not None and widget.isEnabled():
                     set_control_validation_error(widget, message)
             return [message]
+        if self._trgc_lag_preview is not None:
+            self._trgc_lag_preview.setText(preview or "—")
         return []
 
     def _sync_trgc_round_ms_enabled(self) -> None:
