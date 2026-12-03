@@ -975,7 +975,12 @@ work before running. The M6 reference time gives a common comparison across
 machines. During the build, the same bar shows computation progress, saved
 selections and the actual elapsed time.
 
-![Build Tensor page.](assets/app-tutorial/figure-23-build-tensor-page.png)
+![Build Tensor metric selection and parameter panels.](assets/app-tutorial/figure-23-build-tensor-page.png)
+
+In the `Run Build Tensor` block, the `Mask BAD/EDGE+Margin(f)` checkbox sits
+at the left below the configuration buttons. The `CPU (%)` field sits below
+the checkbox, sharing the bottom row with the right-aligned `Build Tensor`
+button.
 
 Import the tutorial config:
 

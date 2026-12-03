@@ -1500,7 +1500,7 @@ processing reads the corresponding Preprocess output directly.
 The Build Tensor page manages metric selection, metric-local parameter editing,
 and the execution of tensor generation.
 
-![Build Tensor page.](assets/app-control-reference/controlref-basic-build-tensor.png)
+![Build Tensor metric selection and parameter panels.](assets/app-control-reference/controlref-basic-build-tensor.png)
 
 #### Notch interpolation in metric Advance
 
@@ -1591,6 +1591,12 @@ or invalidate artifacts.
 
 ### 7.2 Metric Parameter Panel and Run Block
 
+The `Run Build Tensor` block places the configuration buttons in the top row
+and the left-aligned `Mask BAD/EDGE+Margin(f)` checkbox in its own row. In the
+bottom row, `CPU (%)` aligns with the checkbox on the left and the run button
+sits on the right. The CPU field is capped at 72 pixels so the controls fit
+at the default 900 × 600 window size.
+
 | Control | What it does | What it affects | Availability / blocking rule |
 | --- | --- | --- | --- |
 | `Low freq` | Sets the lower bound of the frequency grid that will actually be computed for the active metric. It should stay inside the valid post-preprocess range, rather than being treated as a display-only crop. | Active metric configuration. | Shown only for metrics that expose it. |
@@ -1608,6 +1614,7 @@ or invalidate artifacts.
 | `Import Configs...` | Loads a tensor configuration payload. | Current page configuration. | Requires a selected record. |
 | `Export Configs...` | Saves the current tensor configuration payload. An existing file is replaced only after the complete JSON has been written successfully. | External tensor config file. | Requires a selected record. |
 | `Mask BAD/EDGE+Margin(f)` | Treats samples within annotations whose labels contain `bad` or `edge` as edge-affected. Non-Burst metrics apply their method-specific output mask. Burst applies the toggle before threshold estimation and event detection: checked makes the effective band-specific support invalid, while unchecked leaves annotated support eligible. | Runtime build behavior for every selected metric. | Always available. |
+| `CPU (%)` | Sets the CPU budget for the next build. The default is 75. | Runtime scheduling for the build. | Requires a selected record. Accepts finite numbers from 0 to 100 and is disabled during a build. |
 | `Build Tensor` | Runs tensor generation for all checked metrics after excluding channels listed in the accepted Finish Raw's `raw.info["bads"]`. | Tensor outputs for the current record. | Requires preprocess finish outputs and non-empty effective channel or pair selections for every checked metric. |
 
 Temporarily disabling Build Tensor while Preprocess Finish is pending preserves
