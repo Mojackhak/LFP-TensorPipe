@@ -7,6 +7,7 @@ from typing import Any
 import numpy as np
 
 from lfptensorpipe.lfp.burst.semantics import (
+    BURST_DEFAULT_MORLET_N_CYCLES,
     normalize_burst_method,
     normalize_hilbert_filter_method,
 )
@@ -508,7 +509,7 @@ def _normalize_metric_compute_params(
             normalized["morlet_n_cycles"] = _finite_float(
                 metric_params,
                 "morlet_n_cycles",
-                default=6.0,
+                default=BURST_DEFAULT_MORLET_N_CYCLES,
                 minimum=0.0,
             )
         else:

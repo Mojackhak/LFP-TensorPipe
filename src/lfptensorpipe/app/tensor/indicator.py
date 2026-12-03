@@ -18,6 +18,7 @@ from lfptensorpipe.io.burst_thresholds import (
     select_burst_threshold_subset,
 )
 from lfptensorpipe.lfp.burst.semantics import (
+    BURST_DEFAULT_MORLET_N_CYCLES,
     BURST_NATIVE_DECIM,
     BURST_NATIVE_HOP_S,
     burst_estimator_signature,
@@ -874,7 +875,9 @@ def _current_metric_signature(
             filter_order=4,
             hilbert_edge_tolerance_pct=params.get("hilbert_edge_tolerance_pct", 10.0),
             freq_step_hz=params.get("freq_step_hz", 1.0),
-            morlet_n_cycles=params.get("morlet_n_cycles", 6.0),
+            morlet_n_cycles=params.get(
+                "morlet_n_cycles", BURST_DEFAULT_MORLET_N_CYCLES
+            ),
             mt_n_cycles=params.get("mt_n_cycles", 7.0),
             mt_time_bandwidth_product=params.get("mt_time_bandwidth_product", 4.0),
         )

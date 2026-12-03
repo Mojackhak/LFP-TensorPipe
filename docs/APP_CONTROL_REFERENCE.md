@@ -2032,7 +2032,7 @@ fields retain their drafts but do not affect computation.
 | `Method` | Chooses `hilbert`, `morlet`, or `multitaper` as the Burst magnitude estimator before the shared threshold and event-duration rules. | Burst magnitude, estimator guard, reusable-threshold identity, and result freshness. | Burst dialog only. The selection enables only that method's active fields. |
 | `Hilbert filter` | Chooses the fixed `IIR` or `FIR` band-pass implementation inside the Hilbert estimator. IIR preserves the fourth-order zero-phase Butterworth path; FIR uses the fixed automatic Hamming `firwin` contract. | Hilbert magnitude, automatic numerical guard, reusable-threshold identity, and Burst freshness. | Enabled only for Hilbert; defaults to `IIR`. FIR order, transitions, window, phase, and padding are derived internals and are not exposed. |
 | `Step (Hz)` | Sets the frequency spacing from the named band's lower bound. Every retained segment uses this same grid. | Spectral Burst frequency sampling, pooled magnitude, and estimator identity. | Requires a finite positive value for Morlet and Multitaper. |
-| `Morlet cycles` | Sets one fixed Morlet cycle count at every retained frequency. | Morlet temporal/spectral support and five-sigma edge guard. | Enabled only for Morlet. Must be finite and positive. |
+| `Morlet cycles` | Sets one fixed Morlet cycle count at every retained frequency. The built-in default is `7.0`. Explicit saved values take precedence. | Morlet temporal/spectral support, five-sigma edge guard, and estimator identity. | Enabled only for Morlet. Must be finite and positive. |
 | `MT cycles` | Sets one fixed DPSS Multitaper window cycle count at every retained frequency. | Multitaper window duration, smoothing, and half-window edge guard. | Enabled only for Multitaper. Must be finite and positive. |
 | `MT time-bandwidth product` | Sets the dimensionless DPSS time-bandwidth product while `MT cycles` determines window duration. | Multitaper taper family, spectral concentration, and magnitude estimate. | Enabled only for Multitaper. Must be finite and at least `2`. |
 | `Hilbert edge tolerance (%)` | Sets the maximum representative-amplitude-normalized isolated-versus-continuous Hilbert magnitude error allowed outside the automatic per-band numerical guard. | Hilbert guard duration, retained valid support, and estimator identity. | Enabled only for Hilbert. Must be finite and strictly between `0` and `100`; default `10`. |
@@ -2061,7 +2061,8 @@ Each requested cycle interval must contain a positive whole number of native sam
   band identities. A run accepts a requested channel/band subset, reorders
   values to the runtime order, and fails Burst before numerical computation if
   any requested identity is absent or a band's effective notch-split segments
-  differ. Morlet and Multitaper also require matching retained frequencies.
+  differ. The active estimator settings must match, including the cycle count
+  for Morlet. Morlet and Multitaper also require matching retained frequencies.
   Older spectral threshold files can be reused when their original frequency
   grid matches the selected band's current grid.
 - Successful Burst runs write `thresholds.json` for the actual runtime subset.

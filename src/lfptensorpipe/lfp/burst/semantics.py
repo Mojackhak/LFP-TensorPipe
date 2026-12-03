@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from typing import Any, Mapping
 
+BURST_DEFAULT_MORLET_N_CYCLES = 7.0
 BURST_NATIVE_DECIM = 1
 BURST_NATIVE_HOP_S = None
 BURST_SAMPLE_SUPPORT_KEY = "burst_sample_support"
@@ -80,7 +81,7 @@ def burst_estimator_signature(
     filter_order: Any = 4,
     hilbert_edge_tolerance_pct: Any = 10.0,
     freq_step_hz: Any = 1.0,
-    morlet_n_cycles: Any = 6.0,
+    morlet_n_cycles: Any = BURST_DEFAULT_MORLET_N_CYCLES,
     mt_n_cycles: Any = 7.0,
     mt_time_bandwidth_product: Any = 4.0,
 ) -> dict[str, Any]:
@@ -230,6 +231,7 @@ def has_compatible_burst_value_semantics(
 
 
 __all__ = [
+    "BURST_DEFAULT_MORLET_N_CYCLES",
     "BURST_NATIVE_DECIM",
     "BURST_NATIVE_HOP_S",
     "BURST_SAMPLE_SUPPORT",

@@ -19,6 +19,7 @@ from lfptensorpipe.gui.shell.common import (
 )
 from lfptensorpipe.io.burst_thresholds import normalize_burst_threshold_payload
 from lfptensorpipe.lfp.burst.semantics import (
+    BURST_DEFAULT_MORLET_N_CYCLES,
     BURST_NATIVE_DECIM,
     BURST_NATIVE_HOP_S,
 )
@@ -148,7 +149,7 @@ def _default_tensor_metric_params(
             "notch_interp_method": notch_method(metric_key, {}),
             "hilbert_filter_method": "iir",
             "freq_step_hz": 1.0,
-            "morlet_n_cycles": 6.0,
+            "morlet_n_cycles": BURST_DEFAULT_MORLET_N_CYCLES,
             "mt_n_cycles": 7.0,
             "mt_time_bandwidth_product": 4.0,
             "hilbert_edge_tolerance_pct": 10.0,

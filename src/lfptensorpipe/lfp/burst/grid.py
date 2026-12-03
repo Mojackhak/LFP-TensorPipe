@@ -48,6 +48,7 @@ from ..mask.annotations import (
     valid_segments_from_annotation_support,
 )
 from .semantics import (
+    BURST_DEFAULT_MORLET_N_CYCLES,
     HILBERT_FIR_DESIGN,
     HILBERT_FIR_LENGTH_FACTOR,
     HILBERT_FIR_PAD,
@@ -784,7 +785,7 @@ def grid(
     freq_step_hz: float = 1.0,
     frequency_grid_hz_by_band: Mapping[str, Sequence[float]] | None = None,
     notch_interp_method: str = "none",
-    morlet_n_cycles: float = 6.0,
+    morlet_n_cycles: float = BURST_DEFAULT_MORLET_N_CYCLES,
     mt_n_cycles: float = 7.0,
     mt_time_bandwidth_product: float = 4.0,
     hilbert_edge_tolerance_pct: float = 10.0,

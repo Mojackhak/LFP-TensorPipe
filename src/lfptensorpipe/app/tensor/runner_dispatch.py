@@ -7,6 +7,7 @@ from typing import Any
 import numpy as np
 
 from lfptensorpipe.app.path_resolver import RecordContext
+from lfptensorpipe.lfp.burst.semantics import BURST_DEFAULT_MORLET_N_CYCLES
 
 RUNTIME_PLAN_RUNNER_ATTRS = {
     "raw_power": "_run_raw_power_metric",
@@ -452,7 +453,7 @@ def _run_burst_metric(
     boundary_isolated_filter: bool = True,
     method: str = "hilbert",
     hilbert_filter_method: str = "iir",
-    morlet_n_cycles: float = 6.0,
+    morlet_n_cycles: float = BURST_DEFAULT_MORLET_N_CYCLES,
     mt_n_cycles: float = 7.0,
     mt_time_bandwidth_product: float = 4.0,
     hilbert_edge_tolerance_pct: float = 10.0,
