@@ -183,6 +183,12 @@ supplied (such as the two-pair demo above), lag-only mode falls back to
 `r2`) are always reported across all original pairs so any mispaired marker
 remains visible during QC.
 
+The drift heatmap shows how alignment error changes with recording duration
+and clock drift across four combinations of marker jitter and span. The rows
+compare offset-only correction with offset plus sampling-rate correction.
+
+![Sync alignment error across clock drift and recording duration.](assets/app-tutorial/sync-drift-heatmap.png)
+
 To verify the default choice under realistic outlier contamination, we compared
 three estimators (`ols`, `median` / Theil–Sen, and `reweighted_lts`) across a
 `100 × 100` linear grid of recording duration (`30–600 s`) and clock drift
