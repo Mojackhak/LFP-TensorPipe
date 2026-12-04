@@ -19,7 +19,9 @@ from lfptensorpipe.io.converter import (
 )
 
 VENDOR_NAME = "PINS"
-CANONICAL_CHANNEL_RE = re.compile(r"^\d+[A-Za-z]*_\d+[A-Za-z]*(_[LR])?$")
+CANONICAL_CHANNEL_RE = re.compile(
+    r"^(?:\d+[A-Za-z]*|C)_(?:\d+[A-Za-z]*|C)(_[LR])?$"
+)
 PINS_RAW_CHANNEL_RE = re.compile(
     r"CH\d+_([0-9A-Za-z]+)\+([0-9A-Za-z]+)-(?:_([LR]))?$",
     flags=re.IGNORECASE,
@@ -263,7 +265,7 @@ def _normalize_channel_name(raw_name: str) -> str:
             code="PARSE_CHANNEL_MAP_INVALID",
             message=(
                 f"Invalid normalized channel name: {out!r}. "
-                "Expected pattern: ^\\d+[A-Za-z]*_\\d+[A-Za-z]*(_[LR])?$"
+                "Expected pattern: ^(?:\\d+[A-Za-z]*|C)_(?:\\d+[A-Za-z]*|C)(_[LR])?$"
             ),
         )
     return out

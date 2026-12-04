@@ -16,7 +16,7 @@ from lfptensorpipe.io.source_metadata import SourceMetadata
 
 UNKNOWN = "Unknown"
 VENDORS = {"Sceneray", "PINS", "Medtronic"}
-CONTACT_PAIR = re.compile(r"(\d+[A-Za-z]*)_(\d+[A-Za-z]*)(?:_([LR]))?")
+CONTACT_PAIR = re.compile(r"(\d+[A-Za-z]*|C)_(\d+[A-Za-z]*|C)(?:_([LR]))?")
 
 
 @dataclass
