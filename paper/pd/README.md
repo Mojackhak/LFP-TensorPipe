@@ -261,6 +261,48 @@ Native Burst `occupancy-scalar` tables contain percentages. The PD preprocessing
 
 ## Validation
 
+### C1 connectivity benchmark
+
+C1 uses 20 matched pairs of coupled and independent dual-beta records. Each
+record contains 120 s at 500 Hz. In the coupled records, A drives B in the
+16 and 25 Hz components with a five-sample (10 ms) delay. Their coupling
+strengths exchange over 59.5–60.5 s. Coherence preparation exports identical
+FIF and MATLAB waveforms, analytical reference spectra, and the shared
+time-frequency design. The undirected metrics and PSI reduce the spectral
+coefficients on the matched grid and verify selected estimates against native
+Build Tensor calls. TRGC uses matched forward and time-reversed cross-spectral
+inputs and checks the native GC estimates at selected centers. The saved
+scores compare estimates with the relevant reference and with the other tool.
+
+For the C1 connectivity comparisons, use FieldTrip commit
+`f4be6fca98b979ccb48c8f515c3960f928064056`. The TRGC comparison uses
+this checkout's Wilson solver with the matched CSD inputs. Each FieldTrip
+run receipt records the commit used to produce its results.
+
+Run from the repository root in the `lfptp` environment with `PYTHONPATH=src`.
+Run each action as `python -m paper.pd.validation.<module> <action> --output <directory>`
+and provide `--fieldtrip-root` for the MATLAB comparisons. Use a fresh
+`coherence_root` for the shared design and a separate `undirected_root` for
+the remaining undirected outputs.
+
+| Metrics | Module | Actions in order | Output and archive arguments |
+| --- | --- | --- | --- |
+| Coherence | `connectivity_benchmark` | `prepare`, `compute-lfp`, `compute-fieldtrip`, `render` | `--output coherence_root`, which creates `coherence/` within that root |
+| Abs. imaginary Coherence, PLV, wPLI | `connectivity_undirected` | `compute-lfp`, `compute-fieldtrip`, `render` | `--output undirected_root --archive coherence_root` |
+| ciPLV, PLI | `connectivity_undirected` | reuse `compute-lfp` results, run `prepare-brainstorm`, supply Brainstorm results, then `render-brainstorm` | `--output undirected_root --archive coherence_root` |
+| PSI | `connectivity_psi` | `prepare`, `compute-lfp`, `compute-fieldtrip`, `score`, `render` | `--output coherence_root/psi --archive coherence_root` |
+| TRGC | `connectivity_trgc` | `compute-lfp`, `compute-fieldtrip`, `score`, `render` | `--output coherence_root/trgc --archive coherence_root` |
+
+For ciPLV and PLI, supply `brainstorm_<setting>.mat` under each metric's
+`data/` directory. The files hold record names, frequencies, native center
+indices, and metric values. The Morlet comparison uses Brainstorm, and the
+Multitaper comparison uses FieldTrip DPSS coefficients with Brainstorm phase
+statistics. Archived inputs, scores, and figures are under
+`/Volumes/VAL/pd/summary/benchmarks/build_tensor/connectivity/`. To replay the
+figures, use the saved estimates and scores with the render actions. Give the
+undirected renderers a fresh output directory containing the necessary input
+arrays because they write scoring tables alongside those arrays.
+
 ### Raw Power benchmark
 
 Use the Raw Power archive at `/Volumes/VAL/pd/summary/benchmarks/build_tensor/raw_power/`. The compute command writes the calibrated TFR and both seed-level MAE tables to `data/` by default. Render the panels to `figures/` from those scores. Set `--output` to select a different directory.

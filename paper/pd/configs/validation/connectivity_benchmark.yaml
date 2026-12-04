@@ -1,0 +1,28 @@
+coherence:
+  sfreq_hz: 500.0
+  duration_s: 120.0
+  seed_root: 20261130
+  seed_count: 20
+  rms_uv: 8.0
+  background_exponent: 1.5
+  peaks:
+    - [16.0, 2.0, 0.8]
+    - [25.0, 2.5, 0.6]
+  transition_s: [59.5, 60.5]
+  before_coupling: [0.6, 0.3]
+  after_coupling: [0.3, 0.6]
+  delay_samples: 5
+  frequency_grid_hz: [2.0, 95.0, 1.0]
+  beta_bands_hz:
+    beta_low: [13.0, 20.0]
+    beta_high: [20.0, 35.0]
+  transition_hop_s: 0.05
+  transition_centers_s: [38.0, 82.0]
+  min_cycles: 3.0
+  settings:
+    - {method: morlet, resolution_s: 0.3, hop_s: 0.025}
+    - {method: morlet, resolution_s: 5.0, hop_s: 0.250}
+    - {method: multitaper, resolution_s: 0.3, hop_s: 0.025, bandwidth_product: 4.0}
+    - {method: multitaper, resolution_s: 5.0, hop_s: 0.250, bandwidth_product: 4.0}
+    - {method: multitaper, resolution_s: 0.3, hop_s: 0.025, bandwidth_product: 6.0}
+    - {method: multitaper, resolution_s: 5.0, hop_s: 0.250, bandwidth_product: 6.0}
