@@ -707,7 +707,8 @@ confirmation and follow-up steps.
 
 Signal Repair interpolates eligible gaps and transient peaks in accepted Raw.
 It preserves the continuous time axis, channel order, and sample count. Gap and
-peak interpolation are independently enabled and disabled by default.
+peak interpolation are independently enabled and start unchecked under factory
+defaults (saved defaults may enable either or both for unconfigured records).
 
 | Control | What it does | Availability / effect |
 | --- | --- | --- |
@@ -732,10 +733,10 @@ and sample limits; disabled groups do not affect processing.
 | `Max peak samples` | `1` | Maximum consecutive detected peak samples to replace; integer at least 1 for Amplitude MAD and Local z-score. Fixed at 1 and read-only for Local discontinuity. |
 | `Duration` | Calculated | Read-only conversion of maximum sample count to milliseconds at the recording's sampling rate. Anchor samples are excluded. |
 | `Context samples per side` | `2` | Surrounding samples on each side used by PCHIP; integer at least 2. Visible only for PCHIP. Linear uses one anchor on each side. |
-| `Save` | — | Saves dialog values to the record draft; Apply computes the repair result. |
-| `Set as Default` | — | Saves the current settings as application defaults. |
-| `Restore Default` | — | Loads saved defaults into the dialog. |
-| `Cancel` | — | Discards dialog edits. |
+| `Save` | — | Saves dialog values and any restored `Interpolate gaps` / `Interpolate peaks` toggle states to the record draft; Apply computes the repair result. |
+| `Set as Default` | — | Saves the current `Interpolate gaps` / `Interpolate peaks` toggle states and Advance settings as application defaults. |
+| `Restore Default` | — | Loads saved defaults (including `Interpolate gaps` / `Interpolate peaks` toggle states) into the dialog draft and updates group enabled states; main-panel checkboxes update on `Save`. |
+| `Cancel` | — | Discards dialog edits without changing the main-panel checkboxes. |
 
 Repair selects eligible EEG, SEEG, ECoG, and DBS channels before building
 annotation masks. Whole-channel bads stay in the output with their original

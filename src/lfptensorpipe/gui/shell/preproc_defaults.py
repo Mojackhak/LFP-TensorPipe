@@ -37,24 +37,29 @@ class MainWindowPreprocDefaultsMixin:
         params = default_signal_repair_params()
         try:
             stored = payload.get("signal_repair_defaults", {})
+            enabled_by_kind: dict[str, bool] = {}
             for kind, values in params.items():
                 values.update(stored.get(kind, {}))
+                if not isinstance(values["enabled"], bool):
+                    raise ValueError(f"{kind}.enabled must be boolean.")
+                enabled_by_kind[kind] = values["enabled"]
                 values["enabled"] = True
             normalize_signal_repair_params(params)
+            for kind, values in params.items():
+                values["enabled"] = enabled_by_kind[kind]
         except (AttributeError, TypeError, ValueError, KeyError) as exc:
             self._show_preproc_params_warning_once(
                 f"Invalid Signal Repair defaults; using built-in defaults: {exc}"
             )
             params = default_signal_repair_params()
-        for values in params.values():
-            values["enabled"] = False
         return params
 
     def _save_signal_repair_defaults(self, params: dict[str, Any]) -> None:
         payload = self._config_store.read_yaml("preproc.yml", default={})
+        if not isinstance(payload, dict):
+            payload = {}
         payload["signal_repair_defaults"] = {
-            kind: {key: value for key, value in values.items() if key != "enabled"}
-            for kind, values in params.items()
+            kind: dict(values) for kind, values in params.items()
         }
         self._config_store.write_yaml("preproc.yml", payload)
 
