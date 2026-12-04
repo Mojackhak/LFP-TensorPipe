@@ -70,6 +70,14 @@ class VideoSignalPane(QWidget):
         state = browser.mne
         browser.setWindowFlags(Qt.Widget)
         self.layout_box.addWidget(browser, 1)
+        overview = state.overview_bar
+        overview.setFixedHeight(max(1, overview.maximumHeight() // 2))
+        overview.set_background()
+        if overview.bad_line_dict:
+            for line in overview.bad_line_dict.values():
+                overview.scene().removeItem(line)
+            overview.bad_line_dict.clear()
+            overview.update_bad_channels()
         # The Qt close handler releases the plot and child windows. Its MNE
         # base hook only writes back Raw edits and global standalone window size.
         browser._close = lambda event=None: None
