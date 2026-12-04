@@ -446,9 +446,12 @@ explicitly select `"ols"`, `"median"` (median delta or Theil–Sen), or
 
 This dialog defines an ordered list of output channels. A signal channel alone
 passes through. A reference channel alone is sign-reversed. With both inputs
-present, the reference waveform is subtracted from the signal waveform. A
-successful reparse with different channel names or order clears the old output
-definitions. Re-parsing the same ordered channel list preserves the draft.
+present, the reference waveform is subtracted from the signal waveform.
+Parsing again or selecting another Medtronic recording compares the ordered
+input channel names with the previous selection. If the names or their order
+change, the dialog clears existing output definitions and prompts once to
+configure them again. With Reset reference enabled, defining an output is then
+required for `Confirm Import`. The same ordered channel list preserves the draft.
 
 Reset Reference preserves the absolute time of every retained sample and
 annotation, including when a dated, cropped Raw is supplied directly.
@@ -2088,6 +2091,12 @@ Each requested cycle interval must contain a positive whole number of native sam
 ### 7.13 Undirected Tensor Pairs
 
 ![Undirected Tensor Pairs dialog.](assets/app-control-reference/controlref-advance-tensor-pairs-undirected-dialog.png)
+
+`Set as Default` writes each shared undirected pair to
+`tensor.yml` under `selector_defaults.undirected_pairs` as two channel names,
+for example `[["LFP1", "LFP2"]]` for one pair. This preserves names that
+contain hyphens. Older hyphen-delimited entries remain readable when their
+endpoints can be resolved unambiguously.
 
 | Control | What it does | What it affects | Availability / blocking rule |
 | --- | --- | --- | --- |
