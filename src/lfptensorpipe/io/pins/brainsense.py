@@ -277,17 +277,25 @@ def _finalize_packet(
     declared_len: int,
     rows: list[list[float]],
     n_channels: int,
-) -> _Packet:
+    length_multiplier: int | None = None,
+) -> tuple[_Packet, int]:
     if declared_len <= 0:
         raise ParseError(
             code="PARSE_SCHEMA_INVALID",
             message=f"Packet {packet_num} has non-positive declared length: {declared_len}",
         )
-    if len(rows) != declared_len:
+    observed_rows = len(rows)
+    bytes_per_row = n_channels * 3
+    if length_multiplier is None:
+        if declared_len == observed_rows:
+            length_multiplier = 1
+        elif declared_len == observed_rows * bytes_per_row:
+            length_multiplier = bytes_per_row
+    if length_multiplier is None or declared_len != observed_rows * length_multiplier:
         raise ParseError(
             code="PARSE_SCHEMA_INVALID",
             message=(
-                f"Packet {packet_num} row count mismatch: observed {len(rows)} vs declared {declared_len}"
+                f"Packet {packet_num} row count mismatch: observed {observed_rows} vs declared {declared_len}"
             ),
         )
     arr = np.asarray(rows, dtype=float)
@@ -296,7 +304,7 @@ def _finalize_packet(
             code="PARSE_SCHEMA_INVALID",
             message=f"Packet {packet_num} data shape invalid: {arr.shape}",
         )
-    return _Packet(num=packet_num, declared_len=declared_len, data=arr)
+    return _Packet(num=packet_num, declared_len=observed_rows, data=arr), length_multiplier
 
 
 def _read_signal_packets(
@@ -349,6 +357,7 @@ def _read_signal_packets(
         packets: list[_Packet] = []
         current_packet_num: int | None = None
         current_packet_declared_len: int | None = None
+        length_multiplier: int | None = None
         current_rows: list[list[float]] = []
         prev_packet_num: int | None = None
 
@@ -385,14 +394,14 @@ def _read_signal_packets(
                 current_packet_declared_len = packet_len
 
             if packet_num != current_packet_num:
-                packets.append(
-                    _finalize_packet(
-                        packet_num=current_packet_num,
-                        declared_len=int(current_packet_declared_len),
-                        rows=current_rows,
-                        n_channels=len(ch_names),
-                    )
+                packet, length_multiplier = _finalize_packet(
+                    packet_num=current_packet_num,
+                    declared_len=int(current_packet_declared_len),
+                    rows=current_rows,
+                    n_channels=len(ch_names),
+                    length_multiplier=length_multiplier,
                 )
+                packets.append(packet)
                 current_rows = []
                 current_packet_num = packet_num
                 current_packet_declared_len = packet_len
@@ -413,14 +422,14 @@ def _read_signal_packets(
             prev_packet_num = packet_num
 
         if current_packet_num is not None and current_packet_declared_len is not None:
-            packets.append(
-                _finalize_packet(
-                    packet_num=current_packet_num,
-                    declared_len=int(current_packet_declared_len),
-                    rows=current_rows,
-                    n_channels=len(ch_names),
-                )
+            packet, length_multiplier = _finalize_packet(
+                packet_num=current_packet_num,
+                declared_len=int(current_packet_declared_len),
+                rows=current_rows,
+                n_channels=len(ch_names),
+                length_multiplier=length_multiplier,
             )
+            packets.append(packet)
 
     if not packets:
         raise ParseError(
