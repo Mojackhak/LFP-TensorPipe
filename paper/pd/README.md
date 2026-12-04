@@ -619,3 +619,42 @@ To regenerate the 20 F4 inputs, run `f4_equivalence.run_implementation_equivalen
   plus a batch driver (`plot_import_validation_suite`).
 - Workflow position: manuscript and supplement figure generator for Layer 3
   cross-vendor import validation.
+
+### `paper/pd/validation/signal_repair_gap_validation.py`
+
+- Responsibility: synthetic packet-scale `BAD_gap` interpolation benchmark and
+  figure renderer evaluating all four `Signal Repair` gap methods (`Linear`,
+  `PCHIP`, `Empirical residual`, `AR conditional`) through
+  `lfptensorpipe.preproc.signal_repair.repair_signal` across `6`, `45`, and
+  `125` dropped samples (`12`, `90`, and `250 ms` at `500 Hz`).
+- Inputs: Timmer–König stationary LFP replicates generated via
+  `lfptensorpipe.ground_truth.ecg.generate_b3_base_lfp` (`seed = 42`,
+  `replicates = 40..59`, `ch01..ch08`, calibrated to `8 µV` RMS across
+  `1–100 Hz`), with downstream Morlet Raw Power (`FWHM = 0.3 s`,
+  `hop_s = 0.025 s`, `2–95 Hz`).
+- Outputs: archived data (`gap_validation.npz`, `gap_summary_metrics.csv`,
+  `run_summary.json`) and 3×4 panel-by-facet publication PDFs (`±180 ms`
+  time-domain overlays/residuals, `±0.5 s` Morlet difference and MAE heatmaps,
+  and pointwise Low/High beta `[13, 20]` / `[20, 35]` Hz Mean ± SEM curves)
+  under `/Volumes/VAL/pd/summary/benchmarks/signal_repair_validation/`.
+- Workflow position: standalone `compute` / `plot` / `all` validation runner
+  for `Signal Repair` gap interpolation prior to filtering and TFR extraction.
+
+### `paper/pd/validation/signal_repair_peak_validation.py`
+
+- Responsibility: synthetic single-sample peak interpolation benchmark and
+  figure renderer comparing `Uncorrected`, `Linear` (`interp_linear_1d`), and
+  `PCHIP` (`interp_pchip_1d`, `context_samples = 2`) across injected peak
+  amplitudes of `50`, `250`, and `1000 µV` without detector confounding.
+- Inputs: the same 20-replicate × 8-channel `8 µV` LFP pool, Morlet Raw Power
+  grid (`FWHM = 0.3 s`, `hop_s = 0.025 s`, `2–95 Hz`), and `1–200 Hz`
+  band-pass FIR filtering via
+  `lfptensorpipe.preproc.filter.finalize_reviewed_lfp_filter` for Gibbs
+  ringing comparison.
+- Outputs: archived data (`peak_validation.npz`, `peak_summary_metrics.csv`,
+  `peak_run_summary.json`) and 3×3 panel-by-facet publication PDFs (`±50 ms`
+  raw overlays/residuals and filtered Gibbs ringing residuals, `±0.5 s` Morlet
+  difference/MAE heatmaps, and pointwise Low/High beta Mean ± SEM curves)
+  under `/Volumes/VAL/pd/summary/benchmarks/signal_repair_validation/`.
+- Workflow position: standalone `compute` / `plot` / `all` validation runner
+  for `Signal Repair` single-sample peak interpolation.
