@@ -41,11 +41,14 @@ def _collect_candidate_params(
         "sample_rate": parse_float(dialog._sample_rate_edit.text().strip()),
     }
     if getattr(dialog, "_cue_response", None) is not None:
-        candidate["cue_response"] = {
-            key: parse_float(edit.text().strip())
-            for key, edit in dialog._cue_duration_edits.items()
-        }
-        candidate["cue_response"]["event_pairs"] = dialog._cue_pairs()
+        cue = {}
+        for key, edit in dialog._cue_duration_edits.items():
+            text = edit.text().strip()
+            if key == "response_tolerance_s" and not text:
+                continue
+            cue[key] = parse_float(text)
+        cue["event_pairs"] = dialog._cue_pairs()
+        candidate["cue_response"] = cue
         return candidate
     if dialog._method_key == "linear_warper":
         anchors: dict[float, str] = {}

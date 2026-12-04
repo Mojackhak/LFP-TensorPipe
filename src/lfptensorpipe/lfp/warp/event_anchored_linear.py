@@ -7,6 +7,7 @@ anchor events.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Callable, Dict, List, Sequence, Tuple
 
@@ -583,6 +584,20 @@ def normalize_cue_response(value):
         if not np.isfinite(number) or number <= 0:
             raise ValueError(f"{key} must be finite and positive.")
         result[key] = number
+    raw_tolerance = value.get("response_tolerance_s")
+    if raw_tolerance is not None:
+        message = "response_tolerance_s must be finite and nonnegative."
+        try:
+            tolerance = float(raw_tolerance)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError(message) from exc
+        if (
+            isinstance(raw_tolerance, (bool, np.bool_))
+            or not math.isfinite(tolerance)
+            or tolerance < 0
+        ):
+            raise ValueError(message)
+        result["response_tolerance_s"] = tolerance
     pairs = value.get("event_pairs")
     if not isinstance(pairs, list) or not pairs:
         raise ValueError("cue_response.event_pairs must be a nonempty list.")
@@ -630,6 +645,13 @@ def cue_response_warper(raw, *, config, anno_drop=None, drop_mode="substring"):
     for onset, label in zip(raw_relative_onsets(raw), raw.annotations.description):
         events.setdefault(str(label), []).append(float(onset))
     epochs = []
+    tolerance = config.get("response_tolerance_s")
+    target_rt = config["response_target_s"]
+    diagnostics = {
+        "n_starts": len(config["event_pairs"]),
+        "excluded_response_tolerance": 0,
+        "excluded_bad_edge": 0,
+    }
     for pair in config["event_pairs"]:
         cue_values, response_values = (
             events.get(pair["cue_label"], []),
@@ -640,6 +662,13 @@ def cue_response_warper(raw, *, config, anno_drop=None, drop_mode="substring"):
         cue, response = cue_values[0], response_values[0]
         if response <= cue:
             raise ValueError(f"Response must follow its paired cue: {pair}")
+        if tolerance is not None:
+            # Compare on the source clock and allow one rounding step at each bound.
+            lower = math.nextafter(cue + (target_rt - tolerance), -math.inf)
+            upper = math.nextafter(cue + (target_rt + tolerance), math.inf)
+            if not lower <= response <= upper:
+                diagnostics["excluded_response_tolerance"] += 1
+                continue
         source = np.array(
             [
                 cue - config["pre_cue_s"],
@@ -651,6 +680,7 @@ def cue_response_warper(raw, *, config, anno_drop=None, drop_mode="substring"):
         if anno_drop and has_drop_annotations_between(
             raw, source[0], source[-1], drop_substrings=anno_drop, drop_mode=drop_mode
         ):
+            diagnostics["excluded_bad_edge"] += 1
             continue
         actual = (source - source[0]) / (source[-1] - source[0]) * 100.0
         epochs.append(
@@ -666,6 +696,7 @@ def cue_response_warper(raw, *, config, anno_drop=None, drop_mode="substring"):
                 dict(zip(keys, actual)),
             )
         )
-    return {"ALL": epochs}, _linear_epoch_warp_fn(
-        epochs, target, keys, True, half_open=True
-    )
+    diagnostics["n_accepted"] = len(epochs)
+    fn = _linear_epoch_warp_fn(epochs, target, keys, True, half_open=True)
+    fn.alignment_diagnostics = {"linear_event_pairing_diagnostics": diagnostics}
+    return {"ALL": epochs}, fn
