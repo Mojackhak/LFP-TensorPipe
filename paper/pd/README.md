@@ -414,7 +414,7 @@ python -m paper.pd.validation.specparam_aperiodic_viz "$archive/data" --output "
 
 ### Burst ground-truth validation
 
-B4 evaluates four Burst estimators against the known low-beta events in a dual-carrier synthetic signal. The 16 Hz and 25 Hz carriers share Tukey envelopes, and scoring uses the 13–20 Hz band. The validation YAML fixes the 20 paired seeds, estimator settings, and threshold and duration rules.
+B4 evaluates four Burst estimators against the known low-beta events in a dual-carrier synthetic signal. The 16 Hz and 25 Hz carriers share Tukey envelopes, and scoring uses the 13–20 Hz band. The validation YAML fixes the 20 paired seeds, estimator settings, and threshold and duration rules. Event and occupancy scoring apply a two-cycle minimum with no maximum duration.
 
 Run from the repository root in the `lfptp` Conda environment. Set `burst_output` to a fresh output directory.
 

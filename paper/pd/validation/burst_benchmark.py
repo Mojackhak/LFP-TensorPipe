@@ -61,7 +61,7 @@ class BurstConfig:
     replicates: list[int]
     percentile: float
     min_cycles: float
-    max_cycles: float
+    max_cycles: float | None
     threshold_only_min_cycles: float
     minimum_iou: float
     methods: dict[str, dict]
