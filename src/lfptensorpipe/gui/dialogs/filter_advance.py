@@ -218,7 +218,7 @@ class FilterAdvanceDialog(QDialog):
         self._autoreject_factor_edit.setToolTip(autoreject_tooltip)
         form.addRow(autoreject_label, self._autoreject_factor_edit)
 
-        isolate_bad_boundaries_label = QLabel("isolate BAD boundaries")
+        isolate_bad_boundaries_label = QLabel("Isolate BAD/EDGE boundaries")
         isolate_bad_boundaries_label.setToolTip(isolate_bad_boundaries_tooltip)
         self._isolate_bad_boundaries_check.setToolTip(isolate_bad_boundaries_tooltip)
         form.addRow(

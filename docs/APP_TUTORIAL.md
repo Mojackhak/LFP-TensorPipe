@@ -626,7 +626,7 @@ use FIR notches at the four configured centers, and inspect these fields:
 | `epoch duration` | `1` s | Complete-window duration for automatic BAD detection. Smaller windows localize brief artifacts; the recording must contain at least one complete window. |
 | `peak-to-peak threshold (min, max)` | `1e-6, 1e-3` V | Acceptable fixed amplitude range (1–1000 µV). Blank disables only this detector; AutoReject still runs. |
 | `autoreject correct factor` | `1.5` | Multiplies learned AutoReject thresholds. Larger values reject fewer windows; smaller values are stricter. |
-| `isolate BAD boundaries` | On | Filters valid intervals independently so excluded samples do not enter adjacent valid filter inputs. |
+| `Isolate BAD/EDGE boundaries` | On | Filters valid intervals independently so excluded samples do not enter adjacent valid filter inputs. |
 | `mark filter edges` | Off | With isolation on, optionally labels padding/model-dependent support as EDGE_filter. |
 
 ![Filter Advance for FIR notches and automatic BAD detection.](assets/app-control-reference/controlref-advance-filter-dialog.png)
@@ -655,7 +655,7 @@ This is the main manual QC step of the preprocess section:
 
 Two independent Filter Advance controls govern finalization:
 
-- `isolate BAD boundaries` is on by default. It filters every valid interval
+- `Isolate BAD/EDGE boundaries` is on by default. It filters every valid interval
   between global or channel-specific BAD/EDGE boundaries independently.
 - `mark filter edges` is off by default. When enabled, it marks the exact
   support of the active filter and notch model at every filtered interval edge as
@@ -679,7 +679,7 @@ unavailable while review is pending. They are invalidated only after closing the
 Preview successfully accepts a changed Filter result; a failed finalization
 leaves the earlier accepted generation and downstream state unchanged.
 
-With `isolate BAD boundaries` off, the reviewed Raw is filtered continuously,
+With `Isolate BAD/EDGE boundaries` off, the reviewed Raw is filtered continuously,
 exactly like MNE whole-Raw filtering. Ordinary `BAD`/`BAD_gap` annotations do
 not make MNE treat their two sides as independent signals, so artifact energy
 inside a reviewed BAD interval can ring into the retained signal on both sides.
