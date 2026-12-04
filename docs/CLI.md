@@ -47,6 +47,14 @@ For cue-response alignment, the record labels are the cue and response in each
 event pair. The generated window anchors describe the target timeline. Explicit
 percent groups resolve each full label to one record annotation.
 
+The optional `alignment.method_params.cue_response.response_tolerance_s`
+accepts a finite nonnegative number of seconds. Align Run accepts valid
+cue-response pairs whose observed reaction time is within the target plus or
+minus that tolerance, including both bounds. Omit the field or use JSON `null`
+to disable the filter. Those two forms have the same effective settings.
+A change to the effective tolerance refreshes Align Run, Finish, and Features
+for the selected trial through the existing alignment dependencies.
+
 For Tensor, `selected_metrics` selects computation. Align processes all current
 Tensor metrics. Features processes all metrics in the accepted Align Finish;
 the configuration must supply the required axes for each metric. UI fields such

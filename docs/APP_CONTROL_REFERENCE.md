@@ -2214,6 +2214,16 @@ table is left empty for editing. Standard Line Up Key Events requires explicit
 Restoring a draft preserves the saved app default. Cue-response uses the
 anchors defined by its event pairs and durations.
 
+In Cue-response mode, **Response-time tolerance (s)** appears below
+**Target response time (s)**. Leave it blank to skip reaction-time screening,
+or enter a finite nonnegative value. After validating each explicit pair,
+Align Run keeps responses within the target reaction time plus or minus the
+tolerance, including both boundaries. Zero selects pairs at the target
+reaction time. The comparison uses source annotation times and allows one
+floating-point step at each boundary for rounding. Align Run applies the
+configured BAD/EDGE exclusion to the remaining pairs and records separate
+exclusion counts. The dialog highlights invalid controls directly.
+
 ### 8.2 Epoch Inspector
 
 Restoring a record applies its selected method, parameters and epoch picks only to the saved trial. If that trial no longer exists, the selected trial keeps its own settings. A method unavailable in this installation is skipped.

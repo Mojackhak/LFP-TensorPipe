@@ -56,17 +56,22 @@ def _build_cue_response_ui(dialog, config: dict[str, Any]) -> None:
     for key, label in (
         ("pre_cue_s", "Pre-cue duration (s)"),
         ("response_target_s", "Target response time (s)"),
+        ("response_tolerance_s", "Response-time tolerance (s)"),
         ("post_response_s", "Post-response duration (s)"),
     ):
         edit = QLineEdit(dialog._draft_text(config.get(key)))
-        edit.setToolTip("Enter a finite duration greater than zero, in seconds.")
+        if key == "response_tolerance_s":
+            edit.setPlaceholderText("Optional")
+            edit.setToolTip(
+                "Enter a nonnegative tolerance in seconds, or leave blank "
+                "to skip reaction-time screening."
+            )
+        else:
+            edit.setToolTip("Enter a finite duration greater than zero, in seconds.")
         dialog._cue_duration_edits[key] = edit
         form.addRow(label, edit)
     dialog._method_layout.addLayout(form)
 
-    dialog._cue_summary_label = QLabel()
-    dialog._cue_summary_label.setWordWrap(True)
-    dialog._method_layout.addWidget(dialog._cue_summary_label)
     table = QTableWidget(0, 5)
     dialog._cue_pairs_table = table
     table.setHorizontalHeaderLabels(

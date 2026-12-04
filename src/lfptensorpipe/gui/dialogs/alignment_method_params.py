@@ -126,7 +126,6 @@ class AlignmentMethodParamsDialog(QDialog):
         self._cue_pairs_table: QTableWidget | None = None
         self._cue_label_combo: QComboBox | None = None
         self._response_label_combo: QComboBox | None = None
-        self._cue_summary_label: QLabel | None = None
         self._cue_update_button: QPushButton | None = None
         self._cue_remove_button: QPushButton | None = None
         self._config_store = config_store
@@ -532,19 +531,6 @@ class AlignmentMethodParamsDialog(QDialog):
                 or ""
             )
             ok = not message
-        if self._cue_response is not None and self._cue_summary_label is not None:
-            if ok:
-                cue = normalized["cue_response"]
-                total = sum(cue[key] for key in self._cue_duration_edits)
-                count = int(round(total * normalized["sample_rate"]))
-                self._cue_summary_label.setText(
-                    f"{len(cue['event_pairs'])} pairs; aligned support "
-                    f"[0, {total:g}) s; cue {cue['pre_cue_s']:g} s, "
-                    f"response {cue['pre_cue_s'] + cue['response_target_s']:g} s; "
-                    f"{count} samples. Only the reaction interval is normalized."
-                )
-            else:
-                self._cue_summary_label.setText(message)
         if (
             ok
             and self._method_key != "linear_warper"
