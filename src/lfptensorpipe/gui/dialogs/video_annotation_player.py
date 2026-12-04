@@ -242,7 +242,7 @@ class VideoPlayer(QWidget):
     frame_shown = Signal(int)
     state_changed = Signal()
     message = Signal(str)
-    speeds = (0.1, 0.25, 0.5, 1.0, 2.0, 4.0)
+    speeds = tuple(round(step / 10, 1) for step in range(1, 101))
 
     def __init__(self):
         super().__init__()
@@ -253,7 +253,7 @@ class VideoPlayer(QWidget):
         self.shown = None
         self.target = 0
         self.direction = 0
-        self.speed_index = 3
+        self.speed_index = 9
         self.fps = 1.0
         self.anchor_frame = 0
         self.anchor_time = 0.0
@@ -274,9 +274,8 @@ class VideoPlayer(QWidget):
             ("|◀", "First frame", lambda: self.seek(0)),
             ("−10", "Back ten frames", lambda: self.step(-10)),
             ("−1", "Previous frame", lambda: self.step(-1)),
-            ("◀", "Reverse playback", lambda: self.play(-1)),
-            ("Pause", "Pause on the displayed frame", self.pause),
-            ("▶", "Forward playback", lambda: self.play(1)),
+            ("◀", "Reverse playback", lambda: self._toggle_direction(-1)),
+            ("▶", "Forward playback", lambda: self._toggle_direction(1)),
             ("+1", "Next frame", lambda: self.step(1)),
             ("+10", "Forward ten frames", lambda: self.step(10)),
             ("▶|", "Last frame", lambda: self.seek(self.strip.count - 1)),
@@ -284,16 +283,20 @@ class VideoPlayer(QWidget):
             button = control(name, tip, slot)
             self.buttons.append(button)
             transport.addWidget(button)
+        self.reverse_button = self.buttons[3]
+        self.forward_button = self.buttons[4]
         layout.addLayout(transport)
         options = QHBoxLayout()
-        self.speed_label = QLabel("1.00×")
-        options.addWidget(
-            control("Slower", "Decrease playback speed", lambda: self.change_speed(-1))
+        self.speed_label = QLabel("1.0×")
+        self.slower_button = control(
+            "Slower", "Decrease playback speed", lambda: self.change_speed(-1)
         )
+        self.faster_button = control(
+            "Faster", "Increase playback speed", lambda: self.change_speed(1)
+        )
+        options.addWidget(self.slower_button)
         options.addWidget(self.speed_label)
-        options.addWidget(
-            control("Faster", "Increase playback speed", lambda: self.change_speed(1))
-        )
+        options.addWidget(self.faster_button)
         options.addStretch()
         options.addWidget(QLabel("Frame"))
         self.frame_box = QSpinBox()
@@ -304,6 +307,7 @@ class VideoPlayer(QWidget):
         self.clock_label = QLabel()
         options.addWidget(self.clock_label)
         layout.addLayout(options)
+        self.state_changed.connect(self._sync_transport_buttons)
         self.timer = QTimer(self)
         self.timer.setInterval(12)
         self.timer.timeout.connect(self._tick)
@@ -383,9 +387,29 @@ class VideoPlayer(QWidget):
                 self._request(self.target, False)
             self.state_changed.emit()
 
+    def _sync_transport_buttons(self):
+        if self.direction < 0:
+            self.reverse_button.setText("⏸")
+            self.reverse_button.setToolTip("Pause on the displayed frame")
+        else:
+            self.reverse_button.setText("◀")
+            self.reverse_button.setToolTip("Reverse playback")
+        if self.direction > 0:
+            self.forward_button.setText("⏸")
+            self.forward_button.setToolTip("Pause on the displayed frame")
+        else:
+            self.forward_button.setText("▶")
+            self.forward_button.setToolTip("Forward playback")
+
+    def _toggle_direction(self, direction):
+        if self.direction == direction:
+            self.pause()
+        else:
+            self.play(direction)
+
     def change_speed(self, step):
         self.speed_index = min(len(self.speeds) - 1, max(0, self.speed_index + step))
-        self.speed_label.setText(f"{self.speeds[self.speed_index]:.2f}×")
+        self.speed_label.setText(f"{self.speeds[self.speed_index]:.1f}×")
         self._anchor()
 
     def _anchor(self):
