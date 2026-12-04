@@ -12,7 +12,7 @@ PINS_FILENAME_PATTERN = re.compile(
     r"^(?P<prefix>EEGRealTime|RealTimeMarker)"
     r"_(?P<patient>.+?)"
     r"(?:_(?P<rate>\d+Hz))?"
-    r"_(?P<timestamp>\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2})"
+    r"_(?P<timestamp>\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2}(?:-\d{3})?)"
     r"(?P<suffix>_Para)?"
     r"(?P<ext>\.txt|\.data)$"
 )
@@ -66,8 +66,10 @@ def deidentify_pins_filename(
     parts = match.groupdict()
     shifted_timestamp = parts["timestamp"]
     if timestamp_offset is not None:
+        raw_ts = parts["timestamp"]
         shifted_timestamp = _format_filename_timestamp(
-            _parse_filename_timestamp(parts["timestamp"]) + timestamp_offset
+            _parse_filename_timestamp(raw_ts) + timestamp_offset,
+            include_ms=len(raw_ts) == 23,
         )
 
     segments = [parts["prefix"], cfg.patient_token]
@@ -349,10 +351,14 @@ def _extract_text_datetimes(text: str) -> list[datetime]:
 
 
 def _parse_filename_timestamp(value: str) -> datetime:
+    if len(value) == 23:
+        return datetime.strptime(value, "%Y-%m-%d-%H-%M-%S-%f")
     return datetime.strptime(value, "%Y-%m-%d-%H-%M-%S")
 
 
-def _format_filename_timestamp(value: datetime) -> str:
+def _format_filename_timestamp(value: datetime, *, include_ms: bool = False) -> str:
+    if include_ms:
+        return value.strftime("%Y-%m-%d-%H-%M-%S-%f")[:-3]
     return value.strftime("%Y-%m-%d-%H-%M-%S")
 
 
