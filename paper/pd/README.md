@@ -561,3 +561,61 @@ Use the source modules under `paper.pd.validation.filter_figures` to replay the 
 | F4 implementation error | `f4_equivalence.plot_implementation_error` | Give `--results` the archived `diagnostics/f4_equivalence/implementation_error_checks.csv` and `--output` the PDF path. |
 
 To regenerate the 20 F4 inputs, run `f4_equivalence.run_implementation_equivalence prepare` with `--repo`, `--archive`, and a fresh `--stage` directory. Run the MATLAB reference runner from the preceding section on that stage, then use `score` with the same paths. The resulting `implementation_error_checks.csv` supplies the F4 plot.
+
+### `paper/pd/validation/import_stats.py`
+
+- Responsibility: Layer 3 cross-vendor import validation statistics,
+  orchestration, and environment-decoupled adapters covering all three vendors
+  under `/Volumes/VAL/pd/demo/`:
+  - **Cross-tool agreement**: **Medtronic** (3 real clinical Percept JSON
+    reports totaling 18 `BrainSenseTimeDomain` streaming runs evaluated at
+    per-run `(record_id, run_index)` granularity, plus `MOCK9` pure
+    `IndefiniteStreaming` unsupported-mode boundary check; 5 corrupted
+    Perceive MockData files `MOCK2/6/8/10/14` excluded by default via
+    `DEFAULT_EXCLUDED_RECORDS`) vs. DBScope, ALFA, BRAVO, and DBSsync.
+  - **Vendor sidecar consistency**: **PINS** (7 clinical 4-file bundles)
+    verifying native LFP-TensorPipe parsing against an independent
+    `vendor_sidecar` reference reconstructed directly from `_Para.txt`
+    (`Sampling channel`, `Sampling rate`, and `Part 4: Packet loss` detail),
+    raw `.txt` µV samples, and `RealTimeMarker_*.txt` (`NNSR_TOOLBOX` excluded
+    as a comparator due to closed-source `.data` framing and off-by-one NaN
+    defects).
+  - **Dual-export format consistency**: **SceneRay** (61 paired recordings
+    across 15 subjects) comparing native LFP-TensorPipe parsing of packet-row
+    `*_uv.csv` against vendor sample-row `*_uv_reorg.csv`.
+- Inputs: `/Volumes/VAL/pd/demo/` vendor records parsed directly with
+  `lfptensorpipe.io`, plus standardized external comparator exports (`.npz`,
+  `.fif`, `.mat`, `.csv`, or in-memory `ImportedRecord` objects) indexed via a
+  manifest with optional `run_index` (scaffolded by
+  `write_external_manifest_template`).
+- Outputs: record-level and channel-level comparison tables (channel mapping
+  and polarity sign, sampling rate difference, sample-count difference, unit
+  and amplitude scale ratio, packet-loss mask IoU/Dice and gap policy,
+  valid-overlap grid waveform errors, conditional de-gapped valid-sequence
+  errors `ValidSeq*` when grid alignment/gap policy differs, and Bland-Altman
+  bias/LoA), vendor-by-comparator summary tables, faceted contract matrix
+  tables (including subject-level SceneRay aggregation), optional gap-window
+  trace tables, and CSV/XLSX/PKL exports via `run_import_benchmark` and
+  `export_import_benchmark`.
+- Workflow position: standalone technical validation backend and orchestrator
+  for cross-vendor import benchmarking prior to plotting in
+  `paper/pd/validation/import_viz.py`.
+
+### `paper/pd/validation/import_viz.py`
+
+- Responsibility: publication-ready visualization wrappers for cross-vendor
+  import validation built on `paper.pd.viz.visualpaper` (`boxsize` in mm with
+  `top` and `right` facet strips) and styling defaults from
+  `paper/pd/viz/defaults.py`.
+- Inputs: `ImportBenchmarkBundle` or tidy DataFrames produced by
+  `paper/pd/validation/import_stats.py`.
+- Outputs: PDF/PNG figures for (1) the faceted contract and packet-loss
+  compliance matrix (`plot_import_contract_matrix`, supporting compact summary
+  mode and record mode with optional `aggregate_sceneray_by="subject"`),
+  (2) channel-level waveform error, de-gapped sequence error, scale-ratio, and
+  gap-IoU distributions (`plot_import_error_distributions`, with explicit
+  `ε = 1e-9 µV` floor and tolerance reference lines), and (3) representative
+  packet-loss window waveform and residual traces (`plot_import_gap_traces`),
+  plus a batch driver (`plot_import_validation_suite`).
+- Workflow position: manuscript and supplement figure generator for Layer 3
+  cross-vendor import validation.
