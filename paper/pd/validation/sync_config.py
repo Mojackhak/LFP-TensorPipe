@@ -484,6 +484,9 @@ def load_sync_viz_config(path: str | Path) -> SyncVizConfig:
             hm_raw, "cbar_label_offset_mm", min_value=0.0
         ),
     }
+    for key in ("font_family", "top_strip_background", "right_strip_background"):
+        if key in hm_raw:
+            heatmap[key] = _require_str(hm_raw, key)
 
     font_raw = _require_mapping(style_raw, "font")
     font = {

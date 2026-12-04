@@ -41,11 +41,14 @@ style:
   bad_padding_shadow: "#F2000E26"
   heatmap:
     cmap: viridis
+    font_family: Arial Unicode MS
+    top_strip_background: "#D7E3E0"
+    right_strip_background: "#E3DCCF"
     log_eps_ms: 0.01
     colorbar_ticks_ms: [1, 5, 10, 50, 100, 500, 2000]
     contour_levels_ms: [5, 20, 100]
     contour_color: white
-    contour_linewidth_pt: 0.55
+    contour_linewidth_pt: 0.60
     colorbar_width_mm: 3.0
     colorbar_pad_mm: 2.0
     cbar_label_offset_mm: 8.0
@@ -79,7 +82,8 @@ style:
     show_top_right_spines: false
   legend:
     show: true
-    location: outside_right
+    # Place legends inside the plotting box.
+    location: best
     frame: true
     frame_alpha: 0.90
   transparent: true

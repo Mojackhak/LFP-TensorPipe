@@ -24,7 +24,7 @@ modules:
 
   s2_heatmap:
     enabled: true
-    nominal_sfreq_hz: 418.4
+    nominal_sfreq_hz: 500.0
     base_lag_s: 3.0
     marker_count: 8
     edge_margin_frac: 0.05
