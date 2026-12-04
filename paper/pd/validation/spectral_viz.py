@@ -70,6 +70,18 @@ def _write_heatmap_pdf(
     _save_pdf(fig, destination, top_label=top_label)
 
 
+def _legend_above(ax, *, ncol):
+    """Place a shared legend above the figure with matching spectral styling."""
+    legend = ax.figure.legend(
+        *ax.get_legend_handles_labels(), loc="lower center", bbox_to_anchor=(0.5, 1.0),
+        ncol=ncol, fontsize=6, framealpha=0.90, handlelength=1.3,
+        handletextpad=0.35, borderpad=0.35,
+    )
+    legend.get_frame().set_facecolor("white")
+    legend.get_frame().set_edgecolor("#CCCCCC")
+    legend.get_frame().set_linewidth(0.60)
+
+
 def _write_truth_psd(
     destination, frequencies, truth_db, truth_limits, truth_ticks,
     *, y_label="PSD (dB re 1 µV²/Hz)", legend_loc="lower left",
@@ -114,10 +126,13 @@ def _write_truth_psd(
     ax.tick_params(width=0.60)
     for spine in ax.spines.values():
         spine.set_linewidth(0.60)
-    legend_frame = ax.legend(loc=legend_loc, fontsize=6, framealpha=0.90).get_frame()
-    legend_frame.set_facecolor("white")
-    legend_frame.set_edgecolor("#CCCCCC")
-    legend_frame.set_linewidth(0.60)
+    if legend_loc == "outside_top":
+        _legend_above(ax, ncol=2)
+    else:
+        legend_frame = ax.legend(loc=legend_loc, fontsize=6, framealpha=0.90).get_frame()
+        legend_frame.set_facecolor("white")
+        legend_frame.set_edgecolor("#CCCCCC")
+        legend_frame.set_linewidth(0.60)
     _save_pdf(fig, destination)
 
 

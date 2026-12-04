@@ -3,7 +3,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 from pathlib import Path
-from lfptensorpipe.viz import visualdf as vdf
+from paper.pd.viz import visualpaper as vdf
 import matplotlib.pyplot as plt
 import nibabel as nib
 from cmcrameri import cm

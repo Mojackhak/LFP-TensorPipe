@@ -32,6 +32,8 @@ for index = 1:numel(inputs.bandwidth_products)
     else
         cfg.method = 'mtmconvol';
         cfg.taper = 'dpss';
+        cfg.dpsszeromean = 'yes';
+        cfg.dpsscenter = 'earlier';
         cfg.t_ftimwin = inputs.windows(index, :);
         cfg.tapsmofrq = product ./ (2 * cfg.t_ftimwin);
     end

@@ -1,9 +1,9 @@
 # PD Script Guide
 
 This document summarizes the maintained analysis scripts under `paper/pd`.
-It covers the merge, preprocessing, anatomy, example, statistics, and
-visualization stages. The local-only `paper/pd/submission` workspace is
-intentionally excluded.
+It covers the merge, preprocessing, anatomy, example, statistics,
+visualization, and technical validation stages. The local-only
+`paper/pd/submission` workspace is intentionally excluded.
 
 ## ECG ground-truth benchmark
 
@@ -237,10 +237,26 @@ Native Burst `occupancy-scalar` tables contain percentages. The PD preprocessing
 
 ## Visualization
 
+### `paper/pd/viz/visualpaper.py`
+
+- Responsibility: publication plotting backbone migrated from
+  `lfptensorpipe.viz.visualdf` and extended for manuscript figures. Preserves
+  the deterministic millimeter `boxsize` layout engine, `top`/`right` facet
+  strips, single/double/triple interaction scalar, series, heatmap, fit,
+  Prism boxplot, and well-heatmap APIs, while adding row/column axis-sharing
+  controls and `plot_faceted_matrix_grid` for faceted compliance and summary
+  matrices.
+- Inputs: tidy or nested `DataFrame` tables, physical `boxsize` `(w_mm, h_mm)`,
+  `panel_var` (top strip), `facet_var` (right strip), and styling parameters.
+- Outputs: matplotlib `Figure` instances sized deterministically from panel
+  geometry and strip/label margins.
+- Workflow position: shared visualization backbone consumed by
+  `paper/pd/viz/defaults.py` and `paper/pd/validation/import_viz.py`.
+
 ### `paper/pd/viz/defaults.py`
 
 - Responsibility: central plot styling and wrapper layer for scalar, spectral,
-  trace, and raw figures built on `lfptensorpipe.viz.visualdf`.
+  trace, and raw figures built on `paper.pd.viz.visualpaper`.
 - Inputs: prepared analysis tables, plot role variables, parameter labels, and
   section-specific config.
 - Outputs: matplotlib figures saved to disk, typically as PDF files.
@@ -260,6 +276,13 @@ Native Burst `occupancy-scalar` tables contain percentages. The PD preprocessing
   preprocessing and statistical export.
 
 ## Validation
+
+Use the `lfp-tensorpipe` branch of the local FieldTrip checkout for the
+manuscript's time-frequency DPSS benchmarks. The Raw Power, time-resolved
+SpecParam, undirected connectivity, and PSI runners set
+`cfg.dpsszeromean = 'yes'` and `cfg.dpsscenter = 'earlier'` for DPSS multitaper
+convolution. This selects the earlier central sample for even-length kernels
+and reports the requested output times.
 
 ### C1 connectivity benchmark
 
