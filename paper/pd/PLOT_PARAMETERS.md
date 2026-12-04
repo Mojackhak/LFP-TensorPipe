@@ -16,6 +16,14 @@ npg_colors <- c(
 
 The F1 specifications below record the existing exports. Use the ordered NPG palette when drawing or refreshing line, box and bar plots.
 
+## Alignment panel label spacing
+
+Use a horizontal gap of **1.50 mm** from the right edge of the y-axis title's text box to the leftmost edge of the visible y-axis tick-label text boxes. Measure the gap in the exported PDF and accept **1.40–1.60 mm**. Place the title after laying out the tick labels so the gap accounts for their actual widths. For panels with one shared y-axis title, use the tick labels on the left panel.
+
+## Alignment legends
+
+Place a single shared 6 pt legend inside an open area of one plotting box. Check its rendered frame against the data curves and sample markers, and use shared y-axis limits for paired panels. Label the epoch durations in Line Up Key Events and Stack Trials with `s epoch`. Cue-response reaction times use `s RT`.
+
 ## lfp_viz spectral line preset
 
 The exported F1 PSD panels use the M1-tDCS spectral line preset recorded below.
