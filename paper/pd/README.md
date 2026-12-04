@@ -274,10 +274,8 @@ Build Tensor calls. TRGC uses matched forward and time-reversed cross-spectral
 inputs and checks the native GC estimates at selected centers. The saved
 scores compare estimates with the relevant reference and with the other tool.
 
-For the C1 connectivity comparisons, use FieldTrip commit
-`f4be6fca98b979ccb48c8f515c3960f928064056`. The TRGC comparison uses
-this checkout's Wilson solver with the matched CSD inputs. Each FieldTrip
-run receipt records the commit used to produce its results.
+Use FieldTrip commit `f4be6fca98b979ccb48c8f515c3960f928064056` on the
+`lfp-tensorpipe` branch for C1 connectivity comparisons.
 
 Run from the repository root in the `lfptp` environment with `PYTHONPATH=src`.
 Run each action as `python -m paper.pd.validation.<module> <action> --output <directory>`

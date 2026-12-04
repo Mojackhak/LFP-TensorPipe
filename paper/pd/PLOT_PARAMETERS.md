@@ -2,6 +2,10 @@
 
 Use `visualpaper.py` for the fixed-size plotting boxes and axes of the Filter manuscript panels listed here. Each panel has its own file. The plotting box measures 30 × 25 mm, with space for axis labels and ticks outside the box. Use a descriptive filename and export a transparent vector PDF. [Plotting backbone](viz/visualpaper.py)
 
+## Boxplot geometry
+
+For each boxplot panel, count the variables or comparison categories displayed along the x-axis. For `n` variables, set the plotting box width to `6 * n` mm and the height to 25 mm with `boxsize=(6 * n, 25)`. One variable uses 6 × 25 mm, two variables use **12 × 25 mm**, and three variables use 18 × 25 mm.
+
 ## Ordered NPG palette for data variables
 
 Use the following ordered palette for all PD line plots, boxplots and barplots. Assign colors to the plotted variables or groups in their declared display order. For `n` variables, take the first `n` colors, starting with `#E64B35`. Two variables use `#E64B35` and `#4DBBD5`, respectively. Use the same mapping for the corresponding curves, boxes, bars and legend swatches in related panels.
