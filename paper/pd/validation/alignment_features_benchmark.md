@@ -31,3 +31,86 @@ Use 30 × 25 mm plotting boxes with `Original timing` and `Aligned timing` strip
 Measure a 1.50 mm gap between the y-axis title and the tick labels in the
 exported PDF. Place a single shared legend inside one plotting box.
 [Publication plot parameters](../PLOT_PARAMETERS.md#alignment-panel-label-spacing)
+
+## Extract Features
+
+The checks use seeds 42–61. Compare the saved feature labels with the
+configured bands and phases. Every value must be finite and within an
+absolute error of 1e-12 of its analytic reference in the stated units.
+
+### Ordinary band-by-phase Mean
+
+Use a 120 s aligned tensor of shape `(1, 1, 23, 5000)` with 1 Hz steps from
+13 to 35 Hz and 5,000 equally spaced phase coordinates from 0 to 100%.
+The bands are Low beta [13, 20) Hz and High beta [20, 35) Hz. Phase A
+covers [0, 60) s and phase B covers [60, 120) s.
+
+At phase percentage p, the prescribed log2-power band means are
+`L(p) = 0.5 + p / 50` and `H(p) = 4.5 - p / 50`. Interpolate across
+frequency from `2L(p) - 2.5` at 13 Hz to 2.5 at 20 Hz and `2H(p) - 2.5`
+at 35 Hz. Add opposite uniform perturbations on [−0.25, 0.25] to
+mirrored interior frequency pairs. Each pair cancels in the band integral.
+Evaluate the linear mean functions at 25% and 75% to obtain the phase
+references. For Raw Power, use `P = 2**Y` for this log2-power profile Y
+and compare the dB-domain Mean returned to linear power. For Coherence,
+use `C = (Y + 2) / 10` and compare the Mean directly in the native domain.
+
+| Metric and reduction domain | Low beta A, B | High beta A, B | Passed | Maximum absolute error |
+| --- | --- | --- | ---: | ---: |
+| Raw Power, dB | 2, 4 | 16, 8 | 80/80 | 7.11e-15 a.u. |
+| Coherence, native | 0.30, 0.40 | 0.60, 0.50 | 80/80 | 0 |
+
+[Summary](/Volumes/VAL/pd/summary/benchmarks/alignment/extract_features/tables/beta_mean_scalar_summary.md) · [Raw Power recipe and observations](/Volumes/VAL/pd/summary/benchmarks/alignment/extract_features/data/beta_mean_scalar_validation.json) · [Coherence recipe and observations](/Volumes/VAL/pd/summary/benchmarks/alignment/extract_features/data/coherence_mean_scalar_validation.json)
+
+### Clip and Stitch native Mean
+
+Use the same frequency grid on a 120 s source tensor with a 24 ms time
+step. The baselines on [12, 18) and [24, 36) s are `2 + g(f)` and
+`8 + g(f)`, where `g(f) = (f - 16.5) / 10`. Fill the rest with 10. Add
+opposite uniform perturbations to adjacent pairs of interior time samples
+at each frequency, with a range of [−0.25, 0.25]. Hold the first and last
+samples of each retained segment at baseline. Clip retains the first 6 s
+and last 12 s of [12, 36) s. Stitch selects the two retained intervals
+directly. Both use native-domain reduction in this fixture.
+
+| Elapsed phase | Low beta mean-scalar | Mean-spectral at frequency f |
+| --- | ---: | --- |
+| [0, 18) s | 6 | `6 + g(f)` |
+| [5.976, 6) s | 2 | `2 + g(f)` |
+
+All 80 scalar and 1,840 frequency-wise spectral comparisons passed. Their
+maximum absolute errors were 0 and 1.78e-15 a.u., respectively.
+[Summary](/Volumes/VAL/pd/summary/benchmarks/alignment/extract_features/tables/clip_stitch_piecewise_mean_summary.md) · [Seed observations](/Volumes/VAL/pd/summary/benchmarks/alignment/extract_features/data/clip_stitch_piecewise_mean_validation.json)
+
+### Native Burst phase scalars
+
+Encode three threshold-normalized events on a 120 s, 500 Hz Low beta tensor
+with valid zero background. Place the first event at [11, 14) s with base
+amplitude 2. Draw the second onset from the native samples in [15, 16] s
+with a 1 s duration and base amplitude 32. Draw the third onset from
+[22, 24] s with a 5 s duration and base amplitude 9. Add opposite
+uniform perturbations on [−0.25, 0.25] to adjacent pairs in log2 amplitude,
+splitting the first event at 13 s for pairing. Stack the source epoch
+[10, 30) s using a 20 Hz aligned display axis.
+
+| Elapsed phase | Occupancy (%) | Rate (events/s) | Mean duration (s) | Geometric mean amplitude (threshold multiples) |
+| --- | ---: | ---: | ---: | ---: |
+| [0, 10) s | 40 | 0.2 | 2 | 4 |
+| [10, 20) s | 50 | 0.1 | 5 | 9 |
+| [3, 7) s | 50 | 0.5 | 1 | 8 |
+
+All 240 comparisons passed. The maximum errors were 4.26e-14 percentage
+points for occupancy, 0 events/s for rate, 8.88e-16 s for mean duration,
+and 4.44e-14 threshold multiples for amplitude.
+[Summary](/Volumes/VAL/pd/summary/benchmarks/alignment/extract_features/tables/native_burst_scalar_summary.md) · [Seed observations](/Volumes/VAL/pd/summary/benchmarks/alignment/extract_features/data/native_burst_scalar_validation.json)
+
+### Reproduce the native-timeline checks
+
+From the repository root, run the [benchmark runner](extract_features_benchmark.py)
+with a directory for its tables and JSON observations. It stages synthetic
+Tensor inputs in temporary records and runs Align Epochs, Finish, and
+Extract Features through the application services.
+
+```sh
+conda run -n lfptp python paper/pd/validation/extract_features_benchmark.py /path/to/results
+```
