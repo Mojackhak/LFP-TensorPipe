@@ -45,6 +45,7 @@ class SignalRepairAdvanceDialog(QDialog):
         )
         self._set_default_callback = set_default_callback
         self._groups = {}
+        self._group_boxes = {}
         layout = QVBoxLayout(self)
         layout.setSizeConstraint(QLayout.SetFixedSize)
         layout.setSpacing(10)
@@ -193,8 +194,19 @@ class SignalRepairAdvanceDialog(QDialog):
                 detection.currentIndexChanged.connect(update_detection)
                 update_detection(detection.currentIndex())
             self._groups[kind] = widgets
+            self._group_boxes[kind] = group
             layout.addWidget(group)
         buttons = QHBoxLayout()
+        tooltips = {
+            "Set as Default": (
+                "Save current Interpolate gaps / Interpolate peaks toggle states "
+                "and Advance settings as defaults."
+            ),
+            "Restore Default": (
+                "Restore saved default toggle states and Advance settings into "
+                "this dialog."
+            ),
+        }
         for title, callback in (
             ("Save", self.accept),
             ("Set as Default", self._set_as_default),
@@ -202,6 +214,8 @@ class SignalRepairAdvanceDialog(QDialog):
             ("Cancel", self.reject),
         ):
             button = QPushButton(title)
+            if title in tooltips:
+                button.setToolTip(tooltips[title])
             button.clicked.connect(callback)
             buttons.addWidget(button)
         buttons.addStretch(1)
@@ -226,11 +240,16 @@ class SignalRepairAdvanceDialog(QDialog):
         params = self._collect_params()
         if self._set_default_callback is not None:
             self._set_default_callback(deepcopy(params))
-        self._default_params = params
+        self._default_params = deepcopy(params)
 
     def _restore_default(self):
         defaults = default_signal_repair_params()
         for kind, widgets in self._groups.items():
+            enabled = bool(
+                self._default_params[kind].get("enabled", defaults[kind]["enabled"])
+            )
+            self._params[kind]["enabled"] = enabled
+            self._group_boxes[kind].setEnabled(enabled)
             for key, control in widgets.items():
                 value = self._default_params[kind].get(key, defaults[kind][key])
                 if isinstance(control, QComboBox):

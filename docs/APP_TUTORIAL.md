@@ -514,8 +514,10 @@ Linear interpolation, and a one-sample maximum:
 
 See the [Signal Repair Advance reference](APP_CONTROL_REFERENCE.md#621-advance-interpolation-settings)
 for complete field descriptions and screenshots of PCHIP and Local discontinuity.
-Save keeps the draft; Apply computes the repairs. Set as Default stores defaults;
-Restore Default loads them; Cancel discards dialog edits.
+Save keeps the draft (including any restored toggle states); Apply computes the
+repairs. Set as Default stores both `Interpolate gaps` / `Interpolate peaks`
+toggle states and Advance settings as defaults; Restore Default loads them into
+the dialog; Cancel discards dialog edits without changing the main panel.
 
 #### 5.2.3 Review individual repairs
 
