@@ -20,7 +20,9 @@ from lfptensorpipe.io.converter import (
 )
 
 VENDOR_NAME = "Sceneray"
-CANONICAL_CHANNEL_RE = re.compile(r"^\d+[A-Za-z]*_\d+[A-Za-z]*(_[LR])?$")
+CANONICAL_CHANNEL_RE = re.compile(
+    r"^(?:\d+[A-Za-z]*|C)_(?:\d+[A-Za-z]*|C)(_[LR])?$"
+)
 
 
 @dataclass(slots=True)
@@ -110,7 +112,7 @@ def _parse_channel_names(channel_tokens: Sequence[str], n_channels: int) -> list
             code="PARSE_CHANNEL_MAP_INVALID",
             message=(
                 f"Invalid channel names: {invalid}. "
-                "Expected pattern: ^\\d+[A-Za-z]*_\\d+[A-Za-z]*(_[LR])?$"
+                "Expected pattern: ^(?:\\d+[A-Za-z]*|C)_(?:\\d+[A-Za-z]*|C)(_[LR])?$"
             ),
         )
     if len(names) != len(set(names)):
