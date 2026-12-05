@@ -48,6 +48,9 @@ Install MATLAB and Lead-DBS separately when using Localize or Contact Viewer.
 Project data, subject reconstructions, normalization transforms, and atlases
 are supplied separately from the application.
 
+The managed MATLAB bridge uses the extension for the running Python and platform
+from the selected installation, including the native `.pyd` on Windows.
+
 ## 3. Source Installation
 
 Run these commands from the repository root.

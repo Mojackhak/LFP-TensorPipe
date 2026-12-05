@@ -300,6 +300,8 @@ def is_managed_matlab_bridge_ready(
     config_store: AppConfigStore | None = None,
 ) -> bool:
     """Return whether the managed cache already contains the required files."""
+    from importlib.machinery import EXTENSION_SUFFIXES
+
     try:
         resolved_root = resolve_matlab_root(matlab_root)
     except RuntimeError:
@@ -308,10 +310,14 @@ def is_managed_matlab_bridge_ready(
     return (
         (package_dir / "__init__.py").is_file()
         and (package_dir / "engine" / "__init__.py").is_file()
-        and (
-            matlab_engine_binary_dir(resolved_root)
-            / "matlabengineforpython_abi3.abi3.so"
-        ).is_file()
+        and any(
+            (matlab_engine_binary_dir(resolved_root) / (name + suffix)).is_file()
+            for name in (
+                "matlabengineforpython_abi3",
+                f"matlabengineforpython{sys.version_info.major}_{sys.version_info.minor}",
+            )
+            for suffix in EXTENSION_SUFFIXES
+        )
         and (package_dir / "engine" / "_arch.txt").is_file()
     )
 

@@ -22,7 +22,7 @@ def sync_record_params_from_logs(
     )
     skipped = window._apply_record_params_snapshot(context, snapshot)
     if skipped > 0:
-        window.statusBar().showMessage("部分字段未覆盖（存在未保存改动）")
+        window.statusBar().showMessage("Preserved fields with unsaved changes.")
 
 
 def persist_record_params_snapshot(window: Any, *, reason: str) -> bool:

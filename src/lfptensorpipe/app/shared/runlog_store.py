@@ -191,6 +191,17 @@ def _json_temporary_pid(path: Path, candidate: Path) -> int | None:
 
 
 def _pid_is_alive(pid: int) -> bool:
+    if os.name == "nt":
+        import _winapi
+
+        try:
+            handle = _winapi.OpenProcess(_winapi.SYNCHRONIZE, False, pid)
+        except OSError as exc:
+            return exc.winerror != 87  # ERROR_INVALID_PARAMETER: nonexistent PID.
+        try:
+            return _winapi.WaitForSingleObject(handle, 0) == _winapi.WAIT_TIMEOUT
+        finally:
+            _winapi.CloseHandle(handle)
     try:
         os.kill(pid, 0)
     except ProcessLookupError:

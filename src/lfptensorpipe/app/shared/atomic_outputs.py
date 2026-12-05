@@ -77,15 +77,19 @@ class AtomicOutputSet:
                 raise ValueError(f"Duplicate atomic output target: {target}")
             seen.add(target)
             target.parent.mkdir(parents=True, exist_ok=True)
-            if target.name.endswith((".fif", ".fif.gz")):
+            directory = target in self._directory_targets
+            owner_token = token
+            if directory and not os.environ.get(OUTPUT_TRANSACTION_RUN_ID_ENV, "").strip():
+                owner_token = f"pid-{os.getpid()}-{token}"
+            if not directory and target.name.endswith((".fif", ".fif.gz")):
                 staging_directory = target.parent / f".{target.name}.tmp-{token}"
                 temporary = staging_directory / target.name
             else:
                 staging_directory = None
                 temporary = target.parent / (
-                    f".{target.name}.tmp-{token}{target.suffix}"
+                    f".{target.name}.tmp-{owner_token}{target.suffix}"
                 )
-            backup = target.parent / f".{target.name}.bak-{token}"
+            backup = target.parent / f".{target.name}.bak-{owner_token}"
             had_original = target.exists()
             prepared.append(
                 _PreparedOutput(
@@ -336,11 +340,31 @@ class AtomicOutputSet:
                 )
                 if rule is None:
                     continue
+                if "pid" in rule.pattern.groupindex:
+                    from .runlog_store import _pid_is_alive
+
+                    pid = int(rule.pattern.fullmatch(candidate.name)["pid"])
+                    if _pid_is_alive(pid) or not rule.target.is_dir():
+                        continue
                 self._remove_stale_residue(candidate, rule)
 
-    @staticmethod
-    def _stale_residue_rules(target: Path) -> tuple[_StaleResidueRule, ...]:
+    def _stale_residue_rules(self, target: Path) -> tuple[_StaleResidueRule, ...]:
         target_name = re.escape(target.name)
+        if target in self._directory_targets:
+            # The Tensor manifest owns its anonymous staging and recovery paths.
+            owner = rf"pid-(?P<pid>[1-9][0-9]*)-{_TRANSACTION_TOKEN_PATTERN}"
+            return (
+                _StaleResidueRule(
+                    re.compile(rf"\.{target_name}\.bak-{owner}"), True, target
+                ),
+                _StaleResidueRule(
+                    re.compile(
+                        rf"\.{target_name}\.tmp-{owner}{re.escape(target.suffix)}"
+                    ),
+                    True,
+                    target,
+                ),
+            )
         backup_pattern = re.compile(
             rf"\.{target_name}\.bak-{_TRANSACTION_TOKEN_PATTERN}"
         )

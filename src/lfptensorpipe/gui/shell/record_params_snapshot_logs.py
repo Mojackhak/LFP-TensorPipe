@@ -380,11 +380,11 @@ class MainWindowRecordParamsSnapshotLogsMixin:
         self._merge_localize_logs_into_snapshot(snapshot, resolver)
 
         if include_master:
-            ok_master, master_params, _ = self._load_record_params_payload(context)
+            ok_master, master_params, error = self._load_record_params_payload(context)
             if ok_master:
                 snapshot = _deep_merge_dict(snapshot, master_params)
             else:
-                self.statusBar().showMessage("log读取失败，加载默认值")
+                self.statusBar().showMessage(f"Could not read the record log ({error}). Loaded defaults.")
         self._merge_alignment_epoch_picks_into_snapshot(snapshot, resolver)
         self._scope_filter_channel_thresholds_in_snapshot(snapshot, resolver)
         return snapshot

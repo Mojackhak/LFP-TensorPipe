@@ -68,19 +68,21 @@ def run_worker(
     )
 
     eng = start_matlab_fn()
-    eng.addpath(eng.genpath(str(leaddbs_dir)), nargout=0)
-    if viewer_fn_dir.is_dir():
-        eng.addpath(str(viewer_fn_dir), nargout=0)
+    try:
+        eng.addpath(eng.genpath(str(leaddbs_dir)), nargout=0)
+        if viewer_fn_dir.is_dir():
+            eng.addpath(str(viewer_fn_dir), nargout=0)
 
-    resolved = str(eng.which(CONTACT_VIEWER_ENTRYPOINT))
-    if not resolved:
-        raise RuntimeError(
-            f"MATLAB function `{CONTACT_VIEWER_ENTRYPOINT}` not found on path. "
-            "Ensure `src/lfptensorpipe/anat/leaddbs` is available."
-        )
-    eng.feval(CONTACT_VIEWER_ENTRYPOINT, str(csv_path), atlas, nargout=0)
-    # Keep the detached worker/engine alive until user closes all MATLAB viewer windows.
-    eng.eval(CONTACT_VIEWER_WAIT_SCRIPT, nargout=0)
+        resolved = str(eng.which(CONTACT_VIEWER_ENTRYPOINT))
+        if not resolved:
+            raise RuntimeError(
+                f"MATLAB function `{CONTACT_VIEWER_ENTRYPOINT}` not found on path. "
+                "Ensure `src/lfptensorpipe/anat/leaddbs` is available."
+            )
+        eng.feval(CONTACT_VIEWER_ENTRYPOINT, str(csv_path), atlas, nargout=0)
+        eng.eval(CONTACT_VIEWER_WAIT_SCRIPT, nargout=0)
+    finally:
+        eng.quit()
 
 
 def _resolve_viewer_function_dir(module_file: Path) -> Path:
