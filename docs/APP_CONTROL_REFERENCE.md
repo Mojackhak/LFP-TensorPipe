@@ -1187,6 +1187,17 @@ interval masks only that local channel and connectivity pairs containing it.
 
 ### 6.4 Step 3: ECG Artifact Removal
 
+Re-running or invalidating an earlier Preprocess step (Raw, Signal Repair, or
+Filter) preserves ECG's configured draft parameters (`Method`, `Channels`,
+method-specific Advance settings, and `mark filter edges`). While the preceding
+route is temporarily unresolved (for example, while Filter is invalidated or
+awaiting preview finalization), ECG controls are disabled without clearing the
+selected channels or review policy; once the preceding route resolves again,
+the retained channel selection is intersected against the resolved source
+channels, and `mark filter edges` is cleared only if the resolved route no
+longer provides a finite-support Filter source (such as an absent/skipped
+Filter or a whole-segment notch model).
+
 | Control | What it does | What it affects | Availability / blocking rule |
 | --- | --- | --- | --- |
 | `Method` (ECG) | Chooses the ECG artifact-removal strategy. | ECG step parameters. | Available after Raw succeeds and the earlier optional steps are absent/gray, green, or bypassed by checked Skip. |
