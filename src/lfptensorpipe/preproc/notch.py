@@ -347,10 +347,6 @@ def model_support_samples(model: dict[str, Any], sfreq: float, n_times: int) -> 
 
 def _mne_fitted_bands(n_times, width, sfreq, frequencies, fit_width):
     """Resolve MNE's explicit bins, including its enlarged final COLA window."""
-    if width < 2:
-        raise ValueError(
-            "Adaptive MNE requires a fitting window of at least two samples."
-        )
     half = fit_width / 2
     # MNE uses (width + 1) // 2 overlap and appends the remainder to the last
     # window. Only the regular and last window lengths can change FFT bins.
@@ -463,8 +459,33 @@ def subtract_notch_model(
         raise ValueError("Model notch frequencies must be positive and below Nyquist.")
     if not freqs.size:
         return x.copy()
-    if params.get("limit_over_subtraction") and params["background_bandwidth_hz"] >= sfreq:
-        raise ValueError("Background DPSS bandwidth must be below the sampling frequency.")
+    if model["method"] != "removepli":
+        samples = params["window_length_s"] * sfreq
+        width = (
+            int(np.floor(samples + 0.5))
+            if model["method"] == "cleanline"
+            else int(np.ceil(samples))
+        )
+        if width < 1 or x.shape[-1] < width:
+            raise ValueError(
+                f"{model['method']} requires at least {width} samples "
+                f"({params['window_length_s']:g} s); segment has {x.shape[-1]}."
+            )
+        if (
+            model["method"] == "mne_spectrum_fit"
+            and params.get("limit_over_subtraction")
+            and width < 2
+        ):
+            raise ValueError(
+                "Adaptive MNE requires a fitting window of at least two samples."
+            )
+    if (
+        params.get("limit_over_subtraction")
+        and params["background_bandwidth_hz"] >= sfreq
+    ):
+        raise ValueError(
+            "Background DPSS bandwidth must be below the sampling frequency."
+        )
     if model["method"] == "removepli":
         from .removepli import remove_pli, scale_removed_harmonics
 
@@ -486,17 +507,6 @@ def subtract_notch_model(
                 background_bounds,
             )
         return remove_pli(x, sfreq, params)
-    samples = params["window_length_s"] * sfreq
-    width = (
-        int(np.floor(samples + 0.5))
-        if model["method"] == "cleanline"
-        else int(np.ceil(samples))
-    )
-    if width < 1 or x.shape[-1] < width:
-        raise ValueError(
-            f"{model['method']} requires at least {width} samples "
-            f"({params['window_length_s']:g} s); segment has {x.shape[-1]}."
-        )
     if model["method"] == "cleanline":
         from .cleanline import clean_line
 
