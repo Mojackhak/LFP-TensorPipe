@@ -690,3 +690,63 @@ export.
 | `runtime_metrics_60s.pdf` | Vertical barplot (median wall time with 3 formal repeat points and numeric annotations) across all 11 single metrics (including `fixed`, `knee`, and `fixed_floor` SpecParam), combined 6 undirected metrics, and all 11 metrics combined at 75% CPU (9 slots), grouped into Local, Undirected, Directed, and Combined families using the first four NPG colors. | 96 × 25 mm plotting box |
 | `runtime_cpu_scaling.pdf` | Wall time versus CPU slot budget (`1, 3, 6, 9, 12` slots on the 12-core host) for `All 11 (fixed)`, `TRGC`, `All 6 undirected`, and `PSI`, with a dotted reference line at the default 75% budget (9 slots) and 3 repeat points per setting. | 30 × 25 mm plotting box |
 | `runtime_parameter_scaling.pdf` | 1×4 faceted grouped barplot at 75% CPU comparing `TRGC`, `SpecParam (fixed)`, and `Coherence` across `Hop (s)` (`0.1, 0.05, 0.025`), `Freq. step (Hz)` (`1.0, 0.5`), `Method` (`Morlet, Multitaper`), and `Sample rate (Hz)` (`250, 500`) on a shared 0–45 s y-axis with 3 repeat points per bar. | `(30, 25, 25, 25) × 25 mm` boxes, 3 mm gaps |
+
+### Clinical cross-vendor Build Tensor benchmark
+
+Evaluate cross-tool agreement on six preprocessed clinical DBS recordings spanning
+three manufacturers under `/Volumes/VAL/pd/derivatives/lfptensorpipe/sub-benchmark/`
+(`Medtronic1`, `Medtronic2`, `PINS1`, `PINS2`, `Sceneray1`, `Sceneray2`; 24 usable
+channels, `preproc/finish/raw.fif`, `notches = []`). Both `LFP-TensorPipe` and the
+external comparators consume identical double-precision waveforms and intersect
+strict `BAD`/`EDGE` support-radius masks with estimator finite boundaries.
+
+- **Connectivity pairs (21 ordered pairs shared by undirected and directed metrics)**:
+  - `Medtronic1` (`1_3_L -> 0_2_R`), `Medtronic2` (`0_2_L -> 1_3_R`), and `PINS1`
+    (`2_4 -> 6_8`) each contribute one bilateral left-to-right pair because only one
+    usable channel is present per hemisphere.
+  - `PINS2` (`1–4` left, `5–8` right) and `Sceneray1`/`Sceneray2` (`0–7` left, `8–15`
+    right) retain ipsilateral pairs only, ordered strictly from smaller to larger
+    contact index (6 pairs per record; reverse directions are omitted for directed
+    metrics).
+- **Kernels and grids**:
+  - `morlet_0p3s`: Morlet wavelet, `FWHM = 0.3 s`, `min_cycles = 3.0`, nominal
+    `hop_s = 0.025 s`.
+  - `multitaper_5s_p6`: DPSS multitaper, `T0 = 5.0 s`, `P = 6.0`,
+    `mt_min_cycles = 3.0`, nominal `hop_s = 0.250 s` (FieldTrip sets
+    `cfg.dpsszeromean = 'yes'` and `cfg.dpsscenter = 'earlier'`).
+  - Raw Power and frequency-resolved connectivity (`Coh`, `|imCoh|`, `PLV`, `ciPLV`,
+    `PLI`, `wPLI`, `TRGC`): `2–75 Hz` at `1.0 Hz` step (`74` bins).
+  - `PSI`: Low beta `[13, 20) Hz` and High beta `[20, 35] Hz` from the `2–75 Hz` grid.
+  - `SpecParam` (`fixed` mode only): unsmoothed impulse-calibrated PSD fitted across
+    `1–80 Hz` (`0.5 Hz` step, `peak_width_limits = (2.0, 8.0)`, `max_n_peaks = 8`,
+    `min_peak_height = 0.15`, `peak_threshold = 2.0`, `QC R² >= 0.6`), scored and
+    exported over `2–75 Hz` (`147` bins).
+- **Comparators**: FieldTrip (`/Users/mojackhu/Github/fieldtrip`, `lfp-tensorpipe`
+  branch) for Raw Power, SpecParam `fixed` (`ft_specest_fitparametric`), `Coh`,
+  `|imCoh|`, `PLV`, `wPLI`, `PSI`, and `TRGC`; Brainstorm
+  (`/Users/mojackhu/Github/brainstorm3`) for `ciPLV` and `PLI` (native Brainstorm
+  `morlet_transform` + `bst_phase_sync` for Morlet; FieldTrip DPSS coefficients +
+  `bst_phase_sync` for Multitaper).
+- **Decoupled stages and invalidation**:
+  - `paper/pd/validation/clinical_build_tensor_benchmark.py` (`prepare`, `compute-lfp`,
+    `compute-fieldtrip`, `compute-fieldtrip-spectral`, `compute-brainstorm`, `score`) and
+    `paper/pd/validation/run_fieldtrip_clinical.m` archive matched inputs, paired
+    estimates, and summary tables under
+    `/Volumes/VAL/pd/summary/benchmarks/build_tensor/clinical/{data,tables}/`.
+  - `paper/pd/validation/clinical_build_tensor_viz.py` (`render`) reads only archived
+    `.npz` and `.csv` outputs to generate publication PDFs under
+    `/Volumes/VAL/pd/summary/benchmarks/build_tensor/clinical/figures/{overview,raw_power,specparam,connectivity}/`
+    following [publication plot parameters](PLOT_PARAMETERS.md) (log frequency ticks
+    `2, 5, 10, 20, 50, 75 Hz`, ordered NPG vendor palette `#E64B35` Medtronic /
+    `#4DBBD5` PINS / `#00A087` SceneRay, `#BDBDBD` masked regions). Editing figure
+    styling invalidates only `render`.
+
+```sh
+clinical_out="/Volumes/VAL/pd/summary/benchmarks/build_tensor/clinical"
+conda run -n lfptp env PYTHONPATH=src python -m paper.pd.validation.clinical_build_tensor_benchmark prepare --output "$clinical_out"
+conda run -n lfptp env PYTHONPATH=src python -m paper.pd.validation.clinical_build_tensor_benchmark compute-lfp --output "$clinical_out"
+conda run -n lfptp env PYTHONPATH=src python -m paper.pd.validation.clinical_build_tensor_benchmark compute-fieldtrip --output "$clinical_out" --fieldtrip-root ~/Github/fieldtrip
+conda run -n lfptp env PYTHONPATH=src python -m paper.pd.validation.clinical_build_tensor_benchmark compute-brainstorm --output "$clinical_out" --fieldtrip-root ~/Github/fieldtrip --brainstorm-root ~/Github/brainstorm3
+conda run -n lfptp env PYTHONPATH=src python -m paper.pd.validation.clinical_build_tensor_benchmark score --output "$clinical_out"
+conda run -n lfptp env PYTHONPATH=src python -m paper.pd.validation.clinical_build_tensor_viz --archive "$clinical_out"
+```
