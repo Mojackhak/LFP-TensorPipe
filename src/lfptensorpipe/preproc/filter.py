@@ -284,12 +284,9 @@ def _filter_boundary_support(
         channels=(channel,),
         keep=("bad", "edge"),
         mode="substring" if cleanline_mask else "prefix",
+        omit_physical_tail_edge=True,
     )
-    points = point_boundaries[0]
-    if cleanline_mask:
-        # A physical tail point is already the outer boundary of the data.
-        points = tuple(point for point in points if point < raw.n_times - 1)
-    return invalid[0], points
+    return invalid[0], point_boundaries[0]
 
 
 def _valid_filter_segments(

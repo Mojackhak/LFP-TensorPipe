@@ -461,6 +461,10 @@ def subtract_notch_model(
     params = model["params"]
     if np.any(~np.isfinite(freqs)) or np.any((freqs <= 0) | (freqs >= sfreq / 2)):
         raise ValueError("Model notch frequencies must be positive and below Nyquist.")
+    if not freqs.size:
+        return x.copy()
+    if params.get("limit_over_subtraction") and params["background_bandwidth_hz"] >= sfreq:
+        raise ValueError("Background DPSS bandwidth must be below the sampling frequency.")
     if model["method"] == "removepli":
         from .removepli import remove_pli, scale_removed_harmonics
 

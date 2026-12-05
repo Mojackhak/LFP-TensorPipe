@@ -10,6 +10,7 @@ from copy import deepcopy
 import yaml
 
 from lfptensorpipe.app import load_alignment_epoch_picks
+from lfptensorpipe.app.preproc.paths import rawdata_input_fif_path
 from lfptensorpipe.app.tensor.cpu_budget import DEFAULT_TENSOR_CPU_PERCENT
 from lfptensorpipe.gui.shell.common import (
     Any,
@@ -357,10 +358,10 @@ class MainWindowRecordParamsSnapshotLogsMixin:
             return
         raw_path = preproc_step_raw_path(resolver, "raw", create=False)
         if not raw_path.is_file():
-            return
+            raw_path = rawdata_input_fif_path(resolver.context)
+            if not raw_path.is_file():
+                return
         channel_names = self._read_channel_names_from_raw(raw_path)
-        if not channel_names:
-            return
         snapshot["preproc"]["filter"]["advance"] = filter_cleanline_channel_thresholds(
             advance, channel_names
         )

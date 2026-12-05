@@ -54,7 +54,7 @@ def filter_cleanline_channel_thresholds(
     channel_names: Sequence[str] | None,
 ) -> dict[str, Any]:
     """Scope CleanLine per-channel threshold overrides to the provided channels."""
-    if not isinstance(advance_params, dict) or not channel_names:
+    if not isinstance(advance_params, dict) or channel_names is None:
         return advance_params
     model = advance_params.get("notch_model")
     if not isinstance(model, dict):

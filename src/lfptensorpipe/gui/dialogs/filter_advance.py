@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
+
 from .common import *  # noqa: F403
 from lfptensorpipe.gui.state import filter_cleanline_channel_thresholds
+from lfptensorpipe.gui.state.normalizers import _cleanline_threshold_nodes
 from lfptensorpipe.preproc.notch import (
     MODEL_LABELS,
     default_notch_model,
@@ -37,7 +40,7 @@ class FilterAdvanceDialog(QDialog):
         self._selected_params: dict[str, Any] | None = None
         self._default_params = default_params
         self._set_default_callback = set_default_callback
-        self._channel_names = list(channel_names or [])
+        self._channel_names = channel_names
         self._channel_thresholds = {}
         self._restore_callback: Callable[[], None] | None = None
 
@@ -495,7 +498,7 @@ class FilterAdvanceDialog(QDialog):
         dialog.resize(480, 400)
         layout = QVBoxLayout(dialog)
         layout.addWidget(QLabel("Blank = global Significance threshold."))
-        names = list(dict.fromkeys(self._channel_names))
+        names = list(dict.fromkeys(self._channel_names or ()))
         table = QTableWidget(len(names), 2)
         table.setHorizontalHeaderLabels(["Channel", "Significance threshold"])
         table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
@@ -645,15 +648,22 @@ class FilterAdvanceDialog(QDialog):
                 self._refresh_validation()
                 self._show_warning("Filter Advance", f"Invalid parameters:\n{exc}")
                 return
+            defaults = deepcopy(params)
+            if self._channel_names is not None:
+                previous = _cleanline_threshold_nodes(self._default_params)
+                prior = previous[-1].get("significance_thresholds_by_channel", {}) if previous else {}
+                absent = {ch: p for ch, p in prior.items() if ch not in self._channel_names}
+                for node in _cleanline_threshold_nodes(defaults):
+                    node["significance_thresholds_by_channel"] = absent | node.get("significance_thresholds_by_channel", {})
             if self._set_default_callback is not None:
                 try:
-                    self._set_default_callback(dict(params))
+                    self._set_default_callback(defaults)
                 except Exception as exc:  # noqa: BLE001
                     self._show_warning(
                         self.windowTitle(), f"Set as default failed:\n{exc}"
                     )
                     return
-            self._default_params = dict(params)
+            self._default_params = defaults
             self._selected_action = action
             self._selected_params = params
             return
