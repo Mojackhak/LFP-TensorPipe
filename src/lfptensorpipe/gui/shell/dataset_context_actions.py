@@ -109,7 +109,10 @@ class MainWindowDatasetContextActionsMixin:
             raw_to_import = preview.raw
         synced_raw = getattr(preview, "synced_raw", None)
         use_sync = bool(getattr(dialog, "use_sync", False))
-        if use_sync and synced_raw is not None:
+        if use_sync:
+            if synced_raw is None or dialog.sync_state is None:
+                self._show_warning("Record +", "Configure Sync for the current parsed recording.")
+                return
             raw_to_import = synced_raw
         rows = ()
         if dialog.use_reset_reference and dialog.reset_rows:

@@ -213,6 +213,7 @@ def _on_parse(dialog) -> None:
     try:
         import_type, paths, options, source_path = _collect_parse_request(dialog)
     except Exception as exc:  # noqa: BLE001
+        _invalidate_parse_state(dialog)
         QMessageBox.warning(dialog, "Import Failed", str(exc))
         return
 
@@ -225,8 +226,7 @@ def _on_parse(dialog) -> None:
             source_metadata=metadata,
         )
     except Exception as exc:  # noqa: BLE001
-        if import_type == "Medtronic":
-            _invalidate_parse_state(dialog)
+        _invalidate_parse_state(dialog)
         _show_parse_error(dialog, exc)
         return
 
@@ -288,8 +288,7 @@ def _set_preview(
     metadata,
     recording: SourceRecording | None = None,
 ) -> None:
-    if import_type == "Medtronic":
-        dialog._sync_state = None
+    dialog._sync_state = None
     current_signature = tuple(str(ch) for ch in raw.ch_names)
     if (
         dialog._parsed_channel_signature
@@ -349,11 +348,11 @@ def _on_sync_configure(dialog) -> None:
     state = sync_dialog.selected_state
     if state is None:
         return
-    dialog._sync_state = state
     dialog._parsed.synced_raw = dialog._build_import_synced_raw(
         dialog._parsed.base_raw,
         state.estimate,
     )
+    dialog._sync_state = state
     dialog._parsed.sync_estimate = state.estimate
     dialog._parsed.sync_state = state
     dialog._parsed.sync_figure_data = (

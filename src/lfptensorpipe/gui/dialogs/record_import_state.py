@@ -67,7 +67,9 @@ def _update_confirm_button_state(dialog) -> None:
     if not ok_name:
         dialog._confirm_button.setEnabled(False)
         return
-    if dialog._sync_check.isChecked() and dialog._sync_state is None:
+    if dialog._sync_check.isChecked() and (
+        dialog._sync_state is None or dialog._parsed.synced_raw is None
+    ):
         dialog._confirm_button.setEnabled(False)
         return
     if dialog._reset_check.isChecked() and len(dialog._reset_rows) == 0:

@@ -89,7 +89,7 @@ def _normalize_channel_token(token: str) -> str:
     if "~" in t:
         left, right = t.split("~", 1)
         t = f"{right.strip()}_{left.strip()}"
-    return t
+    return "_".join("C" if field.lower() == "c" else field for field in t.split("_"))
 
 
 def _parse_channel_names(channel_tokens: Sequence[str], n_channels: int) -> list[str]:

@@ -123,6 +123,24 @@ def _persist_record_import(
             )
             source_copy_path.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source_path, source_copy_path)
+            if record_info.import_type == "PINS":
+                from lfptensorpipe.io.pins.brainsense import _resolve_marker_path, _resolve_metadata_path
+
+                if record_info.sidecar_paths is not None:
+                    metadata, marker = record_info.sidecar_paths
+                else:
+                    supplied = {
+                        key: str(source_path.with_name(name))
+                        for key, name in (("metadata_path", record_info.metadata_file),
+                                          ("marker_path", record_info.marker_file)) if name
+                    }
+                    metadata = _resolve_metadata_path(supplied, source_path)
+                    marker = _resolve_marker_path(supplied, source_path)
+                shutil.copy2(metadata, source_copy_path.with_name(source_path.stem + "_Para.txt"))
+                if marker is not None:
+                    stamp = source_path.stem.rsplit("_", 1)[-1]
+                    name = marker.name if marker.match(f"RealTimeMarker_*_{stamp}.txt") else f"RealTimeMarker_imported_{stamp}.txt"
+                    shutil.copy2(marker, source_copy_path.with_name(name))
 
         if sync_state is not None:
             if persist_import_sync_artifacts_fn is None:
