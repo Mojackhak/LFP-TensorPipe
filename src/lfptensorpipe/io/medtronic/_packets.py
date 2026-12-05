@@ -109,8 +109,14 @@ def packet_timeline(
         return (), None
     sequences = _numbers(entry.get("GlobalSequences"))
     seen = set()
+    previous_tick = None
     for i, (seq, tick) in enumerate(zip(sequences, ticks), 1):
-        if seq is None or tick is None:
+        if tick is None:
+            continue
+        if previous_tick is not None and previous_tick - tick > _CLOCK_PERIOD_MS // 2:
+            seen.clear()
+        previous_tick = tick
+        if seq is None:
             continue
         if (seq, tick) in seen:
             raise ValueError(

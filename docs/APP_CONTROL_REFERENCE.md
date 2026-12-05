@@ -364,6 +364,15 @@ Both the import dialog and the direct file import API require a channel-only
 Legacy CSV. A `Time` column is rejected. Compressed `.fif.gz` inputs, like
 `.fif` inputs, are saved as the canonical Raw without an extra Sourcedata copy.
 
+Each Legacy CSV data row must fit its logical header and sample values retain
+float64 parsing precision. Direct bipolar import maps channel-scoped annotations
+onto each output using either affected input. Re-parsing invalidates the previous
+Sync preview and its receipt together. PINS Sourcedata includes the parameter
+file used during Parse and any consumed marker file so that the archived
+recording can be replayed. Case-electrode tokens are canonicalized to `C` in
+PINS and SceneRay records. Record rename updates record-owned video locations
+while preserving frame coordinates and revision identifiers.
+
 Legacy CSV channel names are read from the original logical header, trimmed at
 their outer edges once, and required to be non-empty and case-sensitively
 unique. The importer does not let pandas or MNE repair a blank or duplicate

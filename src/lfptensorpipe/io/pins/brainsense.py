@@ -129,7 +129,7 @@ def is_pins_record_filename(name: str) -> bool:
     return (
         name.startswith("EEGRealTime_")
         and name.lower().endswith(".txt")
-        and not name.endswith("_Para.txt")
+        and not name.lower().endswith("_para.txt")
     )
 
 
@@ -258,8 +258,7 @@ def _normalize_channel_name(raw_name: str) -> str:
                 "Expected form like CH1_8+1- or CH1_8A+1B-_L."
             ),
         )
-    anode = m.group(1)
-    cathode = m.group(2)
+    anode, cathode = ("C" if c.lower() == "c" else c for c in m.groups()[:2])
     side = m.group(3)
     out = f"{anode}_{cathode}"
     if side:
@@ -658,6 +657,9 @@ def parse(
             source_metadata.sampling_rate_hz = meta.sampling_rate_hz
             source_metadata.metadata_file = metadata_path.name
             source_metadata.marker_file = marker_path.name if marker_path else None
+            source_metadata.sidecar_paths = (
+                metadata_path.resolve(), marker_path.resolve() if marker_path else None
+            )
         report = {"vendor": VENDOR_NAME, "version": version, "status": "ok"}
         return raw, report
     except ParseError:

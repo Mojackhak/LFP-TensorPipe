@@ -72,8 +72,8 @@ def _apply_pins_polarity(channel: InputChannel) -> None:
         return
     positive, negative, side = match.groups()
     suffix = f" ({side.upper()})" if side else ""
-    channel.device_positive = positive + suffix
-    channel.device_negative = negative + suffix
+    channel.device_positive = ("C" if positive.lower() == "c" else positive) + suffix
+    channel.device_negative = ("C" if negative.lower() == "c" else negative) + suffix
 
 
 def acquisition_channels(
@@ -107,6 +107,8 @@ class RecordProvenance:
     software: dict[str, Any] | None = None
     recording_number: int | None = None
     recording_start_utc: str | None = None
+    # Paths used only while copying source companions during import.
+    sidecar_paths: tuple[Path, Path | None] | None = field(default=None, repr=False, compare=False)
 
     @classmethod
     def from_parsed(
@@ -119,6 +121,7 @@ class RecordProvenance:
             acquisition_channels(import_type, getattr(raw, "ch_names", ()), metadata),
             metadata_file=metadata.metadata_file,
             marker_file=metadata.marker_file,
+            sidecar_paths=metadata.sidecar_paths,
             source_sampling_rate_hz=metadata.sampling_rate_hz
             or getattr(raw, "info", {}).get("sfreq"),
             software=software_identity(),
@@ -126,6 +129,7 @@ class RecordProvenance:
 
     def save(self, fif_path: Path) -> None:
         data = asdict(self)
+        del data["sidecar_paths"]
         if self.recording_number is None:
             del data["recording_number"], data["recording_start_utc"]
         write_json_atomically(fif_path.with_name("record_info.json"), data)
@@ -192,7 +196,7 @@ class RecordProvenance:
                 # Earlier sidecars reversed the polarity encoded in the source label.
                 for channel in inputs:
                     _apply_sceneray_polarity(channel)
-            return cls(**{**data, "inputs": inputs, "outputs": outputs})
+            return cls(**{**data, "inputs": inputs, "outputs": outputs, "sidecar_paths": None})
         except (TypeError, KeyError, ValueError) as exc:
             raise ValueError(
                 f"Invalid recording information in {path.name}: {exc}"

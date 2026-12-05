@@ -112,7 +112,7 @@ def _validate_legacy_csv_header(csv_path: Path) -> list[str]:
     header_row = pd.read_csv(
         csv_path,
         header=None,
-        nrows=1,
+        nrows=2,
         dtype=str,
         keep_default_na=False,
         encoding="utf-8-sig",
@@ -137,10 +137,16 @@ def _validate_legacy_csv_header(csv_path: Path) -> list[str]:
     return channel_names
 
 
+def _read_legacy_csv_table(csv_path: Path) -> tuple[list[str], pd.DataFrame]:
+    # Treat the header as a row during the width check. Otherwise pandas can
+    # silently make an extra field in the first data row the index.
+    names = _validate_legacy_csv_header(csv_path)
+    return names, pd.read_csv(csv_path, float_precision="round_trip")
+
+
 def _read_channel_df(csv_path: Path) -> pd.DataFrame:
     try:
-        channel_names = _validate_legacy_csv_header(csv_path)
-        df = pd.read_csv(csv_path)
+        channel_names, df = _read_legacy_csv_table(csv_path)
         df.columns = channel_names
     except _InvalidChannelHeaderError as exc:
         raise ParseError(

@@ -7,14 +7,11 @@ import math
 from pathlib import Path
 from typing import Any
 
-import pandas as pd
-
 from lfptensorpipe.io.source_metadata import SourceMetadata
 from lfptensorpipe.io.converter import df2mne
 from lfptensorpipe.io.timeline import (
     format_timeline_normalization,
     normalize_raw_timeline,
-    raw_relative_onsets,
 )
 
 
@@ -86,6 +83,10 @@ def _apply_bipolar_reference(
     if missing:
         raise ValueError(f"Missing bipolar channels after conversion: {missing}")
     bipolar_raw.pick_channels(list(names), ordered=True)
+    mapped = _map_reference_annotations(raw, names, bipolar_pairs)
+    if mapped.orig_time is None:
+        mapped.onset -= raw.first_time
+    bipolar_raw.set_annotations(mapped)
     return bipolar_raw
 
 
@@ -102,10 +103,9 @@ def _load_raw_from_source(
         csv_sr_value = float(csv_sr)
         if not math.isfinite(csv_sr_value) or csv_sr_value <= 0:
             raise ValueError("CSV import requires finite sr > 0.")
-        from lfptensorpipe.io.csv.brainsense import _validate_legacy_csv_header
+        from lfptensorpipe.io.csv.brainsense import _read_legacy_csv_table
 
-        _validate_legacy_csv_header(source_path)
-        df = pd.read_csv(source_path)
+        _, df = _read_legacy_csv_table(source_path)
         return df2mne(df, sr=csv_sr_value, unit=csv_unit), False
 
     import mne
@@ -308,8 +308,17 @@ def apply_reset_reference(
     out = mne.io.RawArray(mat, info, verbose="ERROR")
     # `out` restarts at first_samp == 0, so onsets must be pulled back into the
     # record-relative frame or set_annotations() would crop them away.
+    mapped = _map_reference_annotations(raw, out_names, out_source_channels)
+    mapped.onset -= raw.first_time
+    out.set_annotations(mapped)
+    if raw.first_samp and raw.info["meas_date"] is not None:
+        out.set_meas_date(raw.info["meas_date"] + timedelta(seconds=raw.first_time))
+    return out
+
+
+def _map_reference_annotations(raw, out_names, out_source_channels):
+    """Retain global rows and map scoped rows to every dependent channel."""
     mapped = raw.annotations.copy()
-    mapped.onset = raw_relative_onsets(raw)
     kept: list[int] = []
     for index, ch_names in enumerate(mapped.ch_names):
         source_scope = frozenset(str(channel) for channel in ch_names)
@@ -325,10 +334,7 @@ def apply_reset_reference(
             output_scope = ()
         kept.append(index)
         mapped.ch_names[index] = output_scope
-    out.set_annotations(mapped[kept])
-    if raw.first_samp and raw.info["meas_date"] is not None:
-        out.set_meas_date(raw.info["meas_date"] + timedelta(seconds=raw.first_time))
-    return out
+    return mapped[kept]
 
 
 def load_import_channel_names(

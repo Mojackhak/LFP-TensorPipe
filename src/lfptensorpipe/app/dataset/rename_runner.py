@@ -333,6 +333,9 @@ def _prepare_text_edits(
     if not derivatives_root.exists():
         return {}
     paths = [derivatives_root / "lfptensorpipe_ui_state.json"]
+    video = derivatives_root / "video"
+    video_documents = {video / "videos.json", video / "annotations.json", *(video / "revisions").glob("*.json")}
+    paths.extend(sorted(video_documents))
     for pattern in (*_JSON_CONTRACT_PATTERNS, *_YAML_CONTRACT_PATTERNS):
         paths.extend(sorted(derivatives_root.glob(pattern)))
     localize = derivatives_root / "localize"
@@ -361,12 +364,21 @@ def _prepare_text_edits(
                         raise ValueError("JSON contract must be an object.")
                 else:
                     payload = yaml.safe_load(text)
-                updated, changed = _rewrite_serialized_value(
-                    payload,
-                    old_record=old_record,
-                    new_record=new_record,
-                    path_replacements=path_replacements,
-                )
+                if path in video_documents:
+                    updated, changed = payload, False
+                    for entry in payload.get("videos", []):
+                        location = entry["path"]
+                        relocated = _rewrite_path_prefix(location, path_replacements)
+                        if relocated != location:
+                            entry["path"] = relocated
+                            changed = True
+                else:
+                    updated, changed = _rewrite_serialized_value(
+                        payload,
+                        old_record=old_record,
+                        new_record=new_record,
+                        path_replacements=path_replacements,
+                    )
                 if not changed:
                     continue
                 replacement = (

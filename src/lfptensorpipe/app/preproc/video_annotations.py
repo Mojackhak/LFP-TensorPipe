@@ -447,6 +447,14 @@ def recipe_revisions_dir(recipe: Path) -> Path:
     return recipe.with_suffix(".revisions")
 
 
+def _revision_content(snapshot):
+    """Media locations can move while the immutable video and event IDs stay fixed."""
+    return {
+        **snapshot,
+        "videos": [{k: v for k, v in video.items() if k != "path"} for video in snapshot["videos"]],
+    }
+
+
 def _resolve_revisions(rows, directory, supplied=()):
     references: dict[str, set[str]] = {}
     for row in rows:
@@ -473,10 +481,11 @@ def _resolve_revisions(rows, directory, supplied=()):
                     f"Cannot resolve video reference {ref}: {exc}"
                 ) from exc
             if candidate["revision_id"] != rev or (
-                chosen is not None and chosen != candidate
+                chosen is not None and _revision_content(chosen) != _revision_content(candidate)
             ):
                 raise ValueError(f"Conflicting video revision for {ref} in {path}")
-            chosen = candidate
+            if chosen is None:
+                chosen = candidate
         if chosen is None:
             raise ValueError(f"Missing video revision for {ref}")
         absent = ids.difference(by_id)

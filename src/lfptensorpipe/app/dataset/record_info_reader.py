@@ -57,6 +57,7 @@ def _historical_source(
     if not folder.is_dir():
         return None, None, None
     from lfptensorpipe.io.sceneray.brainsense import csv_layout
+    from lfptensorpipe.io.pins.brainsense import is_pins_record_filename
 
     files = sorted(
         p for p in folder.iterdir() if p.is_file() and not p.name.startswith(".")
@@ -69,9 +70,7 @@ def _historical_source(
         if layout is not None and _vendor_header(f, "Sceneray", first_column=layout[1]):
             identified.append(("Sceneray", f, None))
         elif (
-            f.name.startswith("EEGRealTime_")
-            and f.suffix.lower() == ".txt"
-            and not f.name.endswith("_Para.txt")
+            is_pins_record_filename(f.name)
             and _vendor_header(f, "PINS")
         ):
             identified.append(("PINS", f, None))

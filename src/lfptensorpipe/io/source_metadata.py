@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, field
 from datetime import datetime
+from pathlib import Path
 import re
 
 MEDTRONIC_STIM_SOURCE = "Medtronic.BrainSenseLfp"
@@ -50,3 +51,4 @@ class SourceMetadata:
     marker_file: str | None = None
     sampling_rate_hz: float | None = None
     recordings: tuple[SourceRecording, ...] = ()
+    sidecar_paths: tuple[Path, Path | None] | None = None
