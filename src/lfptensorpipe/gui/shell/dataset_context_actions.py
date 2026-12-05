@@ -168,7 +168,7 @@ class MainWindowDatasetContextActionsMixin:
             self.statusBar().showMessage(result.message)
             return
         self._set_empty_record_context()
-        self.statusBar().showMessage(f"{result.message} 请手动选择 record。")
+        self.statusBar().showMessage(f"{result.message} Select a record manually.")
 
     def _on_record_info(self) -> None:
         from lfptensorpipe.app.dataset.record_info_reader import read_record_information

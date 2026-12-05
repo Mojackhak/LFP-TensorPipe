@@ -17,7 +17,7 @@ from typing import Any, Callable
 import numpy as np
 import pandas as pd
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication, QDialog
+from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
 
 from lfptensorpipe.app.alignment_service import (
     alignment_paradigm_log_path,
@@ -154,6 +154,13 @@ def _override_dialog_sinks(
     warnings: list[str],
     infos: list[str],
 ) -> None:
+    def answer_import_preview(title, message, **kwargs):
+        if title in {"Import Tensor Configs", "Import Features Configs",
+                     "Import Align Epochs Configs", "Import Localize Configs"}:
+            return QMessageBox.Yes
+        raise RuntimeError(f"Unexpected smoke confirmation: {title}: {message}")
+
+    window._ask_question = answer_import_preview
     window._show_warning = (
         lambda title, message: warnings.append(  # type: ignore[method-assign]
             f"{title}: {message}"

@@ -49,5 +49,5 @@ class MainWindowRecordParamsStoreMixin:
             write_ui_state(path, params)
             return True
         except Exception as exc:  # noqa: BLE001
-            self.statusBar().showMessage(f"参数日志写入失败: {exc}")
+            self.statusBar().showMessage(f"Could not write the parameter log: {exc}")
             return False

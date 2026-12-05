@@ -32,6 +32,7 @@ class VideoProbe:
     pts: tuple[int, ...]
     key_pts: tuple[int, ...]
     mtime_ns: int | None = None
+    key_seek_stamps: tuple[tuple[int, int], ...] = ()
 
 
 def _rate_text(value: Fraction) -> str:
@@ -59,12 +60,15 @@ def probe_video(path: Path) -> VideoProbe:
                 )
             pts = []
             keys = []
+            seek_stamps = []
             first = None
             for packet in container.demux(stream):
                 if first is None:
                     frames = packet.decode()
                     if frames:
                         first = frames[0]
+                if packet.size and packet.is_keyframe and packet.pts is not None:
+                    seek_stamps.append((packet.pts, min(packet.pts, packet.dts) if packet.dts is not None else packet.pts))
                 if not packet.size or packet.is_discard:
                     continue
                 if packet.pts is None:
@@ -114,6 +118,7 @@ def probe_video(path: Path) -> VideoProbe:
         tuple(pts),
         tuple(sorted(keys)),
         file_stat.st_mtime_ns,
+        tuple(sorted(seek_stamps)),
     )
 
 
@@ -125,12 +130,16 @@ class VideoFrameReader:
 
         self.probe = probe
         self.container = av.open(str(probe.path))
-        if not self.container.streams.video:
+        try:
+            if not self.container.streams.video:
+                raise ValueError(f"No video stream in {probe.path}")
+            self.stream = self.container.streams.video[0]
+            self.stream.thread_type = "AUTO"
+            self._frames = self.container.decode(self.stream)
+        except BaseException:
             self.container.close()
-            raise ValueError(f"No video stream in {probe.path}")
-        self.stream = self.container.streams.video[0]
-        self.stream.thread_type = "AUTO"
-        self._frames = self.container.decode(self.stream)
+            raise
+        self._seek_stamps = dict(probe.key_seek_stamps)
         self._last = -1
 
     def close(self) -> None:
@@ -144,13 +153,14 @@ class VideoFrameReader:
 
     def _images(self, start: int, end: int):
         key = self._key_index(start)
-        if start <= self._last or self._last + 1 < key:
+        last = self._last
+        self._last = None
+        if last is None or start <= last or last + 1 < key:
             stamp = self.probe.pts[key]
-            if key == 0 and (not self.probe.key_pts or stamp < self.probe.key_pts[0]):
-                stamp = 0
-            self.container.seek(stamp, stream=self.stream, backward=True)
+            first_seek = self.probe.key_seek_stamps[0][1] if self.probe.key_seek_stamps else stamp
+            self.container.seek(self._seek_stamps.get(stamp, min(stamp, first_seek)),
+                                stream=self.stream, backward=True)
             self._frames = self.container.decode(self.stream)
-            self._last = key - 1
         expected = start
         for frame in self._frames:
             stamp = frame.pts
@@ -158,10 +168,12 @@ class VideoFrameReader:
                 continue
             if stamp != self.probe.pts[expected]:
                 break
+            image = self._rgb(frame)
             self._last = expected
-            yield expected, self._rgb(frame)
+            yield expected, image
             if expected == end:
                 return
+            self._last = None
             expected += 1
         raise ValueError(f"Could not decode frame {expected} in {self.probe.path}")
 

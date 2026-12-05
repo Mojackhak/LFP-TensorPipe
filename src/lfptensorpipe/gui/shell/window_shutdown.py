@@ -31,19 +31,12 @@ def track_plot_figure(window: Any, figure: Any) -> None:
     if token in registry:
         return
 
-    entry: dict[str, Any] = {"figure": figure, "closed": False}
+    entry: dict[str, Any] = {"figure": figure}
     registry[token] = entry
 
     def _on_close(event: Any | None = None) -> None:
         _ = event
-        current = registry.get(token)
-        if current is None or bool(current.get("closed", False)):
-            return
-        current["closed"] = True
-        registry.pop(token, None)
-        active_mne = getattr(window, "_active_mne_browsers", None)
-        if not registry and not active_mne:
-            window._set_global_ui_lock("plot", False)
+        untrack_plot_figure(window, figure)
 
     try:
         entry["callback_id"] = canvas.mpl_connect("close_event", _on_close)
@@ -51,6 +44,16 @@ def track_plot_figure(window: Any, figure: Any) -> None:
         registry.pop(token, None)
         return
     window._set_global_ui_lock("plot", True)
+
+
+def untrack_plot_figure(window: Any, figure: Any) -> None:
+    registry = getattr(window, "_active_plot_figures", {})
+    entry = registry.pop(id(figure), None)
+    if entry is None:
+        return
+    figure.canvas.mpl_disconnect(entry["callback_id"])
+    if not registry and not getattr(window, "_active_mne_browsers", None):
+        window._set_global_ui_lock("plot", False)
 
 
 def close_auxiliary_windows(window: Any) -> None:

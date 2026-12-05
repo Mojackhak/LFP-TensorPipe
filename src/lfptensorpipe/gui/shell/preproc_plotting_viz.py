@@ -147,6 +147,7 @@ def _plot_spectral_qc(self, mode):
     if not self._enable_plots:
         return
     raw = None
+    fig = None
     try:
         _, raw_path = source
         opened_source = spectral_qc_source_state(raw_path)
@@ -197,6 +198,7 @@ def _plot_spectral_qc(self, mode):
             self._track_plot_figure(fig)
             fig.tight_layout()
             fig.show()
+            fig = None
         else:
             times = result["times"]
             # Edges follow the actual log or linear centers, including one time cell.
@@ -264,6 +266,7 @@ def _plot_spectral_qc(self, mode):
                 self._track_plot_figure(fig)
                 fig.tight_layout()
                 fig.show()
+                fig = None
         message = (
             f"{title}: {len(result['dropped'])} segments had insufficient support; "
             "missing values remain NaN."
@@ -274,6 +277,12 @@ def _plot_spectral_qc(self, mode):
             message += f" {save_notice}"
         self.statusBar().showMessage(message)
     except Exception as exc:
+        if fig is not None:
+            import matplotlib.pyplot as plt
+            from .window_shutdown import untrack_plot_figure
+
+            untrack_plot_figure(self, fig)
+            plt.close(fig)
         self._show_warning(title, f"Plot failed: {exc}")
     finally:
         if raw is not None:
