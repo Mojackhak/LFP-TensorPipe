@@ -114,7 +114,14 @@ class MainWindowDatasetContextActionsMixin:
         rows = ()
         if dialog.use_reset_reference and dialog.reset_rows:
             rows = tuple(
-                (row.anode, row.cathode, row.name) for row in dialog.reset_rows
+                (
+                    row.anode,
+                    row.cathode,
+                    row.name,
+                    row.invert_anode,
+                    row.invert_cathode,
+                )
+                for row in dialog.reset_rows
             )
             try:
                 raw_to_import = self._apply_reset_reference_runtime(raw_to_import, rows)

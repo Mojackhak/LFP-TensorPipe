@@ -30,9 +30,11 @@ from .common import (
 from .dataset_types import ResetReferenceRow
 
 
-def _display_endpoint(value: str) -> str:
+def _display_endpoint(value: str, *, inverted: bool = False) -> str:
     """Render a reset-reference endpoint for table display."""
-    return value if value else "-"
+    if not value:
+        return "-"
+    return f"−{value}" if inverted else value
 
 
 class ResetReferenceDialog(QDialog):
@@ -121,11 +123,20 @@ class ResetReferenceDialog(QDialog):
         draft_layout.setContentsMargins(0, 0, 0, 0)
         draft_layout.setHorizontalSpacing(6)
         draft_layout.setVerticalSpacing(4)
+        draft_layout.setColumnStretch(1, 1)
         draft_layout.addWidget(QLabel("Signal channel"), 0, 0)
         self._draft_anode_edit = QLineEdit()
         self._draft_anode_edit.textChanged.connect(self._on_draft_anode_changed)
         self._draft_anode_edit.setToolTip("The waveform to keep or subtract from.")
         draft_layout.addWidget(self._draft_anode_edit, 0, 1)
+        self._draft_anode_invert_button = QPushButton("Invert")
+        self._draft_anode_invert_button.setAutoDefault(False)
+        self._draft_anode_invert_button.setCheckable(True)
+        self._draft_anode_invert_button.setEnabled(False)
+        self._draft_anode_invert_button.setToolTip(
+            "Negate the signal channel waveform (-Signal)."
+        )
+        draft_layout.addWidget(self._draft_anode_invert_button, 0, 2)
         draft_layout.addWidget(QLabel("Reference channel"), 1, 0)
         self._draft_cathode_edit = QLineEdit()
         self._draft_cathode_edit.textChanged.connect(self._update_apply_state)
@@ -133,20 +144,24 @@ class ResetReferenceDialog(QDialog):
             "Subtract this waveform. Used alone, it is sign-reversed."
         )
         draft_layout.addWidget(self._draft_cathode_edit, 1, 1)
+        self._draft_cathode_invert_button = QPushButton("Invert")
+        self._draft_cathode_invert_button.setAutoDefault(False)
+        self._draft_cathode_invert_button.setCheckable(True)
+        self._draft_cathode_invert_button.setEnabled(False)
+        self._draft_cathode_invert_button.setToolTip(
+            "Negate the reference channel waveform before subtraction "
+            "(Signal - (-Reference) = Signal + Reference)."
+        )
+        draft_layout.addWidget(self._draft_cathode_invert_button, 1, 2)
         draft_layout.addWidget(QLabel("Output name"), 2, 0)
-        name_row = QWidget()
-        name_row_layout = QHBoxLayout(name_row)
-        name_row_layout.setContentsMargins(0, 0, 0, 0)
-        name_row_layout.setSpacing(6)
         self._draft_name_edit = QLineEdit()
         self._draft_name_edit.textChanged.connect(self._update_apply_state)
         self._draft_name_edit.setToolTip("Name of the imported output channel.")
+        draft_layout.addWidget(self._draft_name_edit, 2, 1)
         self._draft_apply_button = QPushButton("Apply")
         self._draft_apply_button.clicked.connect(self._on_apply_draft)
         self._draft_apply_button.setToolTip("Add this output to the configuration.")
-        name_row_layout.addWidget(self._draft_name_edit, stretch=1)
-        name_row_layout.addWidget(self._draft_apply_button)
-        draft_layout.addWidget(name_row, 2, 1)
+        draft_layout.addWidget(self._draft_apply_button, 2, 2)
         root.addWidget(draft)
 
         footer = QWidget()
@@ -197,7 +212,6 @@ class ResetReferenceDialog(QDialog):
         rows: tuple[ResetReferenceRow, ...],
     ) -> tuple[ResetReferenceRow, ...]:
         valid_channels = set(self._channel_names)
-        seen_pairs: set[tuple[str, str]] = set()
         seen_names: set[str] = set()
         normalized: list[ResetReferenceRow] = []
         for row in rows:
@@ -212,16 +226,16 @@ class ResetReferenceDialog(QDialog):
                 continue
             if anode and cathode and anode == cathode:
                 continue
-            pair_key = (anode, cathode)
-            if pair_key in seen_pairs or name in seen_names:
+            if name in seen_names:
                 continue
-            seen_pairs.add(pair_key)
             seen_names.add(name)
             normalized.append(
                 ResetReferenceRow(
                     anode=anode,
                     cathode=cathode,
                     name=name,
+                    invert_anode=bool(row.invert_anode) if anode else False,
+                    invert_cathode=bool(row.invert_cathode) if cathode else False,
                 )
             )
         return tuple(normalized)
@@ -252,7 +266,12 @@ class ResetReferenceDialog(QDialog):
             if not token:
                 rows.append(row)
                 continue
-            joined = f"{row.anode} {row.cathode} {row.name}".lower()
+            anode_display = _display_endpoint(row.anode, inverted=row.invert_anode)
+            cathode_display = _display_endpoint(row.cathode, inverted=row.invert_cathode)
+            joined = (
+                f"{row.anode} {anode_display} {row.cathode} {cathode_display} "
+                f"{row.name}"
+            ).lower()
             if token in joined:
                 rows.append(row)
 
@@ -264,12 +283,16 @@ class ResetReferenceDialog(QDialog):
             self._pair_table.setItem(
                 row_idx,
                 1,
-                QTableWidgetItem(_display_endpoint(row.anode)),
+                QTableWidgetItem(
+                    _display_endpoint(row.anode, inverted=row.invert_anode)
+                ),
             )
             self._pair_table.setItem(
                 row_idx,
                 2,
-                QTableWidgetItem(_display_endpoint(row.cathode)),
+                QTableWidgetItem(
+                    _display_endpoint(row.cathode, inverted=row.invert_cathode)
+                ),
             )
             self._pair_table.setItem(row_idx, 3, QTableWidgetItem(row.name))
             self._pair_table.setItem(
@@ -277,7 +300,13 @@ class ResetReferenceDialog(QDialog):
                 4,
                 make_action_table_item(
                     "Del",
-                    (row.anode, row.cathode, row.name),
+                    (
+                        row.anode,
+                        row.cathode,
+                        row.name,
+                        row.invert_anode,
+                        row.invert_cathode,
+                    ),
                     tool_tip="Delete this output.",
                 ),
             )
@@ -309,6 +338,12 @@ class ResetReferenceDialog(QDialog):
         anode = self._draft_anode_edit.text().strip()
         cathode = self._draft_cathode_edit.text().strip()
         name = self._draft_name_edit.text().strip()
+        if not anode:
+            self._draft_anode_invert_button.setChecked(False)
+        self._draft_anode_invert_button.setEnabled(bool(anode))
+        if not cathode:
+            self._draft_cathode_invert_button.setChecked(False)
+        self._draft_cathode_invert_button.setEnabled(bool(cathode))
         self._draft_apply_button.setEnabled(bool((anode or cathode) and name))
         has_draft = bool(anode or cathode or name)
         set_control_validation_error(
@@ -365,21 +400,23 @@ class ResetReferenceDialog(QDialog):
                 "Signal channel and reference channel must be different.",
             )
             return
-        pair_key = (anode, cathode)
-        existing_keys = {(row.anode, row.cathode) for row in self._rows}
-        if pair_key in existing_keys:
-            self._show_warning(
-                "Reset Reference",
-                "These input channels are already configured in this order.",
-            )
-            return
         existing_names = {row.name for row in self._rows}
         if name in existing_names:
             self._show_warning(
                 "Reset Reference", "Duplicate output channel name is not allowed."
             )
             return
-        self._rows.append(ResetReferenceRow(anode=anode, cathode=cathode, name=name))
+        invert_anode = bool(anode) and self._draft_anode_invert_button.isChecked()
+        invert_cathode = bool(cathode) and self._draft_cathode_invert_button.isChecked()
+        self._rows.append(
+            ResetReferenceRow(
+                anode=anode,
+                cathode=cathode,
+                name=name,
+                invert_anode=invert_anode,
+                invert_cathode=invert_cathode,
+            )
+        )
         self._on_clear_draft()
         self._render_pairs()
 
@@ -390,13 +427,15 @@ class ResetReferenceDialog(QDialog):
         if action_item is None:
             return
         payload = action_item.data(ACTION_PAYLOAD_ROLE)
-        if not isinstance(payload, (tuple, list)) or len(payload) != 3:
+        if not isinstance(payload, (tuple, list)) or len(payload) != 5:
             return
         self._on_remove_row(
             ResetReferenceRow(
                 anode=str(payload[0]),
                 cathode=str(payload[1]),
                 name=str(payload[2]),
+                invert_anode=bool(payload[3]),
+                invert_cathode=bool(payload[4]),
             )
         )
 
@@ -408,6 +447,8 @@ class ResetReferenceDialog(QDialog):
         self._draft_anode_edit.clear()
         self._draft_cathode_edit.clear()
         self._draft_name_edit.clear()
+        self._draft_anode_invert_button.setChecked(False)
+        self._draft_cathode_invert_button.setChecked(False)
         self._render_channels()
         self._update_apply_state()
         self._update_footer_states()

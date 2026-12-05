@@ -453,9 +453,22 @@ explicitly select `"ols"`, `"median"` (median delta or Theil–Sen), or
 
 ### 3.3 Reset Reference
 
-This dialog defines an ordered list of output channels. A signal channel alone
-passes through. A reference channel alone is sign-reversed. With both inputs
-present, the reference waveform is subtracted from the signal waveform.
+This dialog defines an ordered list of output channels. By default, a signal
+channel alone passes through, a reference channel alone is sign-reversed, and
+when both inputs are present the reference waveform is subtracted from the
+signal waveform. Each input field (`Signal channel` and `Reference channel`)
+also provides a checkable `Invert` button on its right that negates that
+channel's sample values (`× −1`) before subtraction (`output = ±Signal − (±Reference)`).
+Inverting `Signal channel` alone produces `−Signal`; inverting `Reference channel`
+alone produces `−(−Reference) = +Reference`; with both channels present,
+inverting `Reference channel` produces `Signal + Reference`, inverting
+`Signal channel` produces `−Signal − Reference`, and inverting both produces
+`−Signal + Reference`. Inverted endpoints are displayed with a leading `−` in
+`Configured outputs`, saved and restored with `Set as Default` / `Restore Default`,
+and reflected in `Record Information` (`Recording contact`, `Reference contact`,
+and `Recorded signal`). Input channel combinations are not deduplicated; each
+row requires a unique `Output name`, and when both inputs are specified they
+must reference different channels.
 Parsing again or selecting another Medtronic recording compares the ordered
 input channel names with the previous selection. If the names or their order
 change, the dialog clears existing output definitions and prompts once to
@@ -473,17 +486,19 @@ The table below uses the current field names.
 | --- | --- | --- | --- |
 | `Search` | Filters parsed channels and configured pairs. | Dialog browsing only. | Always available. |
 | Channel list | Provides the parsed input channels used to draft pairs. | Draft signal and reference channels. | Requires parsed channels. |
-| Configured outputs | Lists the output channels in import order. | Saved reset-reference payload. | Read-only except for delete actions. |
-| `Signal channel` | Selects the input waveform to keep or subtract from. | Current output draft. | May be used alone for pass-through. |
-| `Reference channel` | Selects the waveform to subtract. | Current output draft. | May be used alone for sign reversal. |
-| `Output name` | Output channel name written into the imported record. | Imported channel naming. | Required for every saved pair. |
-| `Apply` | Adds the draft pair to the table. | Pair table rows. | Requires a valid draft. |
-| `Clear Draft` | Clears the current draft row. | Draft fields only. | Always available. |
-| `Clear All` | Removes all configured pairs. | Pair table rows. | Always available. |
-| `Set as Default` | Saves the current pair list as the app default. | Future reset-reference defaults. | Requires at least one valid committed pair; an empty initial table is a draft template, not an app default. |
-| `Restore Default` | Restores the saved default pair list. | Current draft table. | Always available; falls back to an empty list if no default exists. |
-| `Save` | Saves the pair list back to Import Record. | Import gating and imported channel names. | May retain an empty red draft; Import confirmation remains blocked until valid. |
-| `Cancel` | Closes the dialog without saving pair changes. | No reset-reference update. | Always available. |
+| Configured outputs | Lists the output channels in import order, marking inverted inputs with a leading `−`. | Saved reset-reference payload. | Read-only except for delete actions. |
+| `Signal channel` | Selects the input waveform to keep or subtract from. | Current output draft. | May be used alone for pass-through (or negation when inverted). |
+| `Invert` (`Signal channel`) | Toggles sign negation (`−Signal`) for the draft signal channel; stays pressed while active. | Signal channel sign in the current draft. | Enabled only when `Signal channel` is non-empty; resets when cleared or applied. |
+| `Reference channel` | Selects the waveform to subtract. | Current output draft. | May be used alone for sign reversal (or pass-through when inverted). |
+| `Invert` (`Reference channel`) | Toggles sign negation (`−Reference`) before subtraction (`Signal − (−Reference) = Signal + Reference`); stays pressed while active. | Reference channel sign in the current draft. | Enabled only when `Reference channel` is non-empty; resets when cleared or applied. |
+| `Output name` | Output channel name written into the imported record. | Imported channel naming. | Required and unique for every saved output. |
+| `Apply` | Adds the draft output to the table and resets the draft fields and `Invert` toggles. | Output table rows. | Requires a valid draft. |
+| `Clear Draft` | Clears the current draft row and resets both `Invert` toggles. | Draft fields only. | Always available. |
+| `Clear All` | Removes all configured outputs. | Output table rows. | Always available. |
+| `Set as Default` | Saves the current output list (including inversion flags) as the app default. | Future reset-reference defaults. | Requires at least one valid committed output; an empty initial table is a draft template, not an app default. |
+| `Restore Default` | Restores the saved default output list (including inversion flags). | Current draft table. | Always available; falls back to an empty list if no default exists. |
+| `Save` | Saves the output list back to Import Record. | Import gating and imported channel names. | May retain an empty red draft; Import confirmation remains blocked until valid. |
+| `Cancel` | Closes the dialog without saving output changes. | No reset-reference update. | Always available. |
 
 ## 4. Localize
 
