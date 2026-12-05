@@ -253,6 +253,15 @@ after a new import starts writing, rollback removes only standard record roots
 created by that import call and preserves pre-existing paths, the caller's source
 file, shared subject directories, and unrelated records.
 
+For `PINS`, **Browse** for **File Path** opens the standard system file chooser.
+On macOS, the `PINS TXT (EEGRealTime_.*(?<!_Para)\.txt$)` option shows
+`*_Para.txt` parameter files as disabled entries. The chooser matches suffixes
+case-insensitively. **Text Files (*.txt)** and **All Files (*.*)** apply their
+displayed patterns. The import dialog checks the selected recording name and
+rejects `*_Para.txt` before filling **File Path**. The parser looks for
+`<record>_Para.txt` beside the selected recording by default. Use
+**Advanced → Metadata** to select a different parameter file.
+
 For `Sceneray`, choose either `*_uv.csv` or `*_uv_reorg.csv` in **Browse**.
 The filename selects the packet or sample-row reader. Both look for the same
 optional `<record>.txt` beside the selected CSV. **Advanced → Metadata** can
