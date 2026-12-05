@@ -48,6 +48,7 @@ from .indicator import (
     preproc_ecg_panel_state,
     preproc_filter_panel_state,
     preproc_filter_review_required,
+    preproc_signal_repair_panel_state,
     preproc_step_indicator_state,
 )
 from .lineage import preproc_step_is_skipped
@@ -88,6 +89,7 @@ __all__ = [
     "preproc_ecg_panel_state",
     "preproc_filter_panel_state",
     "preproc_filter_review_required",
+    "preproc_signal_repair_panel_state",
     "preproc_step_indicator_state",
     "rawdata_input_fif_path",
     "resolve_finish_source",

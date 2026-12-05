@@ -106,6 +106,58 @@ def preproc_step_indicator_state(resolver: PathResolver, step: str) -> str:
     return "green"
 
 
+def _signal_repair_signature(
+    params: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    if not isinstance(params, dict):
+        return None
+    from lfptensorpipe.preproc.signal_repair import normalize_signal_repair_params
+
+    try:
+        effective = normalize_signal_repair_params(params)
+    except (TypeError, ValueError, KeyError):
+        return None
+    if not any(group["enabled"] for group in effective.values()):
+        return None
+    return effective
+
+
+def _signal_repair_signature_from_log(
+    payload: dict[str, Any],
+) -> dict[str, Any] | None:
+    params = payload.get("params")
+    if not isinstance(params, dict):
+        return None
+    recorded = params.get("effective_params")
+    if not isinstance(recorded, dict):
+        recorded = params.get("settings")
+    return _signal_repair_signature(recorded)
+
+
+def preproc_signal_repair_panel_state(
+    resolver: PathResolver,
+    *,
+    params: dict[str, Any] | None,
+) -> str:
+    """Return `gray|yellow|green` for the editable Signal Repair panel."""
+    payload = _read_payload(_step_log_path(resolver, "signal_repair"))
+    state = _preproc_log_state(resolver, "signal_repair", payload)
+    if state == "gray":
+        return "gray"
+    if state == "yellow":
+        return "yellow"
+    assert payload is not None
+    if not preproc_step_lineage_is_current(resolver, "signal_repair"):
+        return "yellow"
+    completed_signature = _signal_repair_signature_from_log(payload)
+    current_signature = _signal_repair_signature(params)
+    if completed_signature is None:
+        return "yellow"
+    if current_signature is None:
+        return "yellow"
+    return "green" if current_signature == completed_signature else "yellow"
+
+
 def _filter_signature(
     *,
     notches: Any,
@@ -413,5 +465,6 @@ __all__ = [
     "preproc_annotations_panel_state",
     "preproc_ecg_panel_state",
     "preproc_filter_panel_state",
+    "preproc_signal_repair_panel_state",
     "preproc_step_indicator_state",
 ]

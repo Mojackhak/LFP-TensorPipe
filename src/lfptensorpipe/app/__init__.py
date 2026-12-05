@@ -97,6 +97,7 @@ _PREPROC_EXPORTS = (
     "preproc_filter_panel_state",
     "preproc_filter_preview_raw_path",
     "preproc_filter_review_required",
+    "preproc_signal_repair_panel_state",
     "preproc_step_indicator_state",
     "preproc_step_config_path",
     "preproc_step_log_path",
