@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 import math
 from typing import Any
 
@@ -9,11 +10,91 @@ from typing import Any
 def deep_merge_dict(base: dict[str, Any], overlay: dict[str, Any]) -> dict[str, Any]:
     merged: dict[str, Any] = dict(base)
     for key, value in overlay.items():
-        if isinstance(value, dict) and isinstance(merged.get(key), dict):
+        if (
+            key != "significance_thresholds_by_channel"
+            and isinstance(value, dict)
+            and isinstance(merged.get(key), dict)
+        ):
             merged[key] = deep_merge_dict(dict(merged.get(key, {})), dict(value))
+        elif key == "significance_thresholds_by_channel" and isinstance(value, dict):
+            merged[key] = dict(value)
         else:
             merged[key] = value
     return merged
+
+
+def _cleanline_threshold_nodes(advance_params: Any) -> list[dict[str, Any]]:
+    if not isinstance(advance_params, dict):
+        return []
+    model = advance_params.get("notch_model")
+    if not isinstance(model, dict):
+        return []
+    nodes: list[dict[str, Any]] = []
+    params_by_method = model.get("params_by_method")
+    if isinstance(params_by_method, dict) and isinstance(
+        params_by_method.get("cleanline"), dict
+    ):
+        nodes.append(params_by_method["cleanline"])
+    if model.get("method") == "cleanline" and isinstance(model.get("params"), dict):
+        nodes.append(model["params"])
+    return nodes
+
+
+def has_cleanline_channel_thresholds(advance_params: Any) -> bool:
+    """Return whether Filter Advance params contain any CleanLine channel overrides."""
+    return any(
+        isinstance(node.get("significance_thresholds_by_channel"), dict)
+        and bool(node["significance_thresholds_by_channel"])
+        for node in _cleanline_threshold_nodes(advance_params)
+    )
+
+
+def filter_cleanline_channel_thresholds(
+    advance_params: dict[str, Any],
+    channel_names: Sequence[str] | None,
+) -> dict[str, Any]:
+    """Scope CleanLine per-channel threshold overrides to the provided channels."""
+    if not isinstance(advance_params, dict) or not channel_names:
+        return advance_params
+    model = advance_params.get("notch_model")
+    if not isinstance(model, dict):
+        return advance_params
+    allowed = set(channel_names)
+    updated_model: dict[str, Any] | None = None
+
+    params_by_method = model.get("params_by_method")
+    if isinstance(params_by_method, dict):
+        cleanline = params_by_method.get("cleanline")
+        if isinstance(cleanline, dict):
+            overrides = cleanline.get("significance_thresholds_by_channel")
+            if isinstance(overrides, dict):
+                filtered = {
+                    name: value for name, value in overrides.items() if name in allowed
+                }
+                if filtered != overrides:
+                    updated_model = dict(model)
+                    updated_methods = dict(params_by_method)
+                    updated_cleanline = dict(cleanline)
+                    updated_cleanline["significance_thresholds_by_channel"] = filtered
+                    updated_methods["cleanline"] = updated_cleanline
+                    updated_model["params_by_method"] = updated_methods
+
+    if model.get("method") == "cleanline" and isinstance(model.get("params"), dict):
+        params = model["params"]
+        overrides = params.get("significance_thresholds_by_channel")
+        if isinstance(overrides, dict):
+            filtered = {
+                name: value for name, value in overrides.items() if name in allowed
+            }
+            if filtered != overrides:
+                updated_model = dict(updated_model or model)
+                updated_params = dict(params)
+                updated_params["significance_thresholds_by_channel"] = filtered
+                updated_model["params"] = updated_params
+
+    if updated_model is None:
+        return advance_params
+    return {**advance_params, "notch_model": updated_model}
 
 
 def nested_get(payload: dict[str, Any], path: tuple[str, ...]) -> Any:
@@ -297,6 +378,8 @@ def normalize_preproc_viz_tfr_params(params):
 
 __all__ = [
     "deep_merge_dict",
+    "filter_cleanline_channel_thresholds",
+    "has_cleanline_channel_thresholds",
     "nested_get",
     "nested_set",
     "default_preproc_viz_psd_params",

@@ -28,6 +28,7 @@ from lfptensorpipe.gui.shell.common import (
     read_run_log,
     resolve_preproc_step_source,
 )
+from lfptensorpipe.gui.state import filter_cleanline_channel_thresholds
 
 
 class MainWindowPreprocActionsMixin:
@@ -128,7 +129,7 @@ class MainWindowPreprocActionsMixin:
             )
 
         channel_names = self._read_channel_names_from_raw(
-            preproc_step_raw_path(PathResolver(context), "raw")
+            preproc_step_raw_path(PathResolver(context), "raw", create=False)
         )
         dialog = self._create_filter_advance_dialog(
             channel_names=channel_names,
@@ -188,6 +189,7 @@ class MainWindowPreprocActionsMixin:
             raw_path = preproc_step_raw_path(PathResolver(context), "raw")
             raw = self._read_raw_fif(raw_path, preload=False, verbose="ERROR")
             try:
+                raw_ch_names = getattr(raw, "ch_names", None)
                 nyquist_warning = self._filter_nyquist_warning_runtime(
                     sfreq_hz=raw.info["sfreq"],
                     notches=notches,
@@ -211,6 +213,9 @@ class MainWindowPreprocActionsMixin:
                 "Filter Apply cancelled: unsupported frequency."
             )
             return
+        normalized_advance = filter_cleanline_channel_thresholds(
+            normalized_advance, raw_ch_names
+        )
         self._preproc_filter_advance_params = normalized_advance
         ok, message = self._run_with_busy(
             "Filter Apply",

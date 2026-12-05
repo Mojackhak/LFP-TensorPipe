@@ -1012,7 +1012,7 @@ detection basis ([references](#filter-model-references)).
 | `Search radius (Hz)` | `0.5` | Positive radius around each center for search. Also defines exclusion around detected peaks during background-scaled subtraction, so it remains active when Limit over-subtraction is on. |
 | `Significance threshold` | `0.01` | Global F-test p-value threshold, strictly between 0 and 1. Smaller values remove fewer components. Exposed by More model parameters. |
 | `Per-channel thresholds` | Off | Enables channel-name overrides edited with Configure. |
-| `Configure...` | No overrides | Opens channel thresholds. Blank cells inherit the global threshold; explicit values must be strictly between 0 and 1. |
+| `Configure...` | No overrides | Opens channel thresholds for the current record's Filter input channels. Blank cells inherit the global threshold; explicit values must be strictly between 0 and 1. |
 | `Multitaper bandwidth (Hz)` | `2` | Positive full bandwidth for line fitting, independent of search radius. Exposed by More model parameters. |
 | `Limit over-subtraction` | Off | Enables background-scaled subtraction. |
 | `Background radius (Hz)` | `10` | Positive radius for background candidates on both sides; active only with Limit over-subtraction. |
@@ -1038,10 +1038,16 @@ as a dash. These measurements use the limiter's windowed multitaper PSD and
 bandwidth. A whole-segment PSD can show a different height at the same peak.
 The QC readout does not participate in fitting.
 
-An active override for an absent channel blocks Apply until it is cleared or
-overrides are disabled. Disabling overrides retains their drafts. Only effective
-threshold changes make Filter stale; inactive drafts and overrides equal to the
-global threshold do not. Run reports record each channel's effective threshold.
+In the GUI, loading defaults, restoring defaults, loading record UI state,
+opening `Filter Advance` / `Configure...`, and applying Filter scope
+per-channel threshold overrides to channels present in the current record's
+Filter input; absent channels are omitted from the list without modifying saved
+global defaults, which retain all configured channels for records that contain
+them. In CLI recipes and direct Python API calls, an active override for a
+channel absent from the Filter input still raises an error. Disabling overrides
+retains their drafts. Only effective threshold changes make Filter stale;
+inactive drafts and overrides equal to the global threshold do not. Run reports
+record each channel's effective threshold.
 
 ##### removePLI
 

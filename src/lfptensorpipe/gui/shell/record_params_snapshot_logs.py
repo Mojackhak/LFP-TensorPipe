@@ -21,9 +21,14 @@ from lfptensorpipe.gui.shell.common import (
     _nested_get,
     build_tensor_metric_notch_payload,
     load_annotations_csv_rows,
+    preproc_step_raw_path,
     read_run_log,
     normalize_ecg_method_params,
     tensor_metric_log_path,
+)
+from lfptensorpipe.gui.state import (
+    filter_cleanline_channel_thresholds,
+    has_cleanline_channel_thresholds,
 )
 
 
@@ -344,6 +349,22 @@ class MainWindowRecordParamsSnapshotLogsMixin:
                 str(item).strip() for item in selected_regions if str(item).strip()
             ]
 
+    def _scope_filter_channel_thresholds_in_snapshot(
+        self, snapshot: dict[str, Any], resolver: PathResolver
+    ) -> None:
+        advance = _nested_get(snapshot, ("preproc", "filter", "advance"))
+        if not has_cleanline_channel_thresholds(advance):
+            return
+        raw_path = preproc_step_raw_path(resolver, "raw", create=False)
+        if not raw_path.is_file():
+            return
+        channel_names = self._read_channel_names_from_raw(raw_path)
+        if not channel_names:
+            return
+        snapshot["preproc"]["filter"]["advance"] = filter_cleanline_channel_thresholds(
+            advance, channel_names
+        )
+
     def _build_log_priority_snapshot(
         self, context: RecordContext, *, include_master: bool
     ) -> dict[str, Any]:
@@ -364,4 +385,5 @@ class MainWindowRecordParamsSnapshotLogsMixin:
             else:
                 self.statusBar().showMessage("log读取失败，加载默认值")
         self._merge_alignment_epoch_picks_into_snapshot(snapshot, resolver)
+        self._scope_filter_channel_thresholds_in_snapshot(snapshot, resolver)
         return snapshot
