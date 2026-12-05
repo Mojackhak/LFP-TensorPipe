@@ -61,6 +61,19 @@ def _apply_sceneray_polarity(channel: InputChannel) -> None:
             channel.device_negative = negative
 
 
+def _apply_pins_polarity(channel: InputChannel) -> None:
+    """Read the device terminals from the original PINS channel label."""
+    from lfptensorpipe.io.pins.brainsense import PINS_RAW_CHANNEL_RE
+
+    match = PINS_RAW_CHANNEL_RE.fullmatch(channel.source_label.strip())
+    if match is None:
+        return
+    positive, negative, side = match.groups()
+    suffix = f" ({side.upper()})" if side else ""
+    channel.device_positive = positive + suffix
+    channel.device_negative = negative + suffix
+
+
 def acquisition_channels(
     import_type: str, names: Iterable[str], metadata: SourceMetadata
 ) -> list[InputChannel]:
@@ -74,9 +87,8 @@ def acquisition_channels(
                 row.recording_contact_source = row.reference_contact_source = "device"
                 if import_type == "Sceneray":
                     _apply_sceneray_polarity(row)
-                elif import_type == "PINS" and "+" in label and "-" in label:
-                    row.device_positive = row.reference_contact
-                    row.device_negative = row.recording_contact
+                elif import_type == "PINS":
+                    _apply_pins_polarity(row)
         channels.append(row)
     return channels
 

@@ -231,7 +231,12 @@ positive recording contact after it. PINS marks each contact with its polarity.
 | Vendor | Original label | Normalized channel | Positive terminal | Negative terminal | Recorded voltage |
 | --- | --- | --- | --- | --- | --- |
 | SceneRay | `a~b` | `b_a` | `b` | `a` | `V(b) − V(a)` |
-| PINS | `CHx_a+b-` | `b_a` | `a` | `b` | `V(a) − V(b)` |
+| PINS | `CHx_a+b-` | `a_b` | `a` | `b` | `V(a) − V(b)` |
+
+PINS imports use the positive contact first and retain the voltage direction
+of the export. For example, `CH1_8+1-` becomes `8_1` with signal `V(8) − V(1)`.
+When re-importing a PINS source, choose the current input names in
+`Reset reference`. Existing imported records use the names saved in their FIF.
 
 Check `Reset reference`, then open `Configure...`.
 
@@ -256,9 +261,9 @@ When both are ready, click `Confirm Import`.
 Select the imported record and click `I` below `R` to see its Record Information.
 For this SceneRay example, subtracting `2_7` from `1_7` gives the output
 `1_2`. Its `Recorded signal` is `(1 − 7) − (2 − 7)`, with recording contact 1
-and reference contact 2. For two PINS inputs `CHx_a+b-` and `CHy_a+c-` sharing
-positive contact `a`, subtracting the second waveform from the first gives
-`(V(a) − V(b)) − (V(a) − V(c))`.
+and reference contact 2. For two PINS inputs `a_b` and `a_c` sharing positive
+contact `a`, subtracting the second waveform from the first gives
+`(V(a) − V(b)) − (V(a) − V(c)) = V(c) − V(b)`, which corresponds to `c_b`.
 The input tab identifies the original channels used for each derivation.
 
 Expected imported channels:

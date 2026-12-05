@@ -247,7 +247,7 @@ def _resolve_sampling_rate(
 
 
 def _normalize_channel_name(raw_name: str) -> str:
-    # Example: CH1_8+1- -> 1_8 (cathode first, then anode)
+    # Keep the positive contact first, as in CH1_8+1- -> 8_1.
     # Relaxed canonical rule also allows contact suffix letters and optional _L/_R side.
     m = PINS_RAW_CHANNEL_RE.fullmatch(str(raw_name).strip())
     if m is None:
@@ -261,7 +261,7 @@ def _normalize_channel_name(raw_name: str) -> str:
     anode = m.group(1)
     cathode = m.group(2)
     side = m.group(3)
-    out = f"{cathode}_{anode}"
+    out = f"{anode}_{cathode}"
     if side:
         out = f"{out}_{side.upper()}"
     if CANONICAL_CHANNEL_RE.fullmatch(out) is None:
