@@ -269,7 +269,7 @@ def _whittle_lwr_recursion(autocov: np.ndarray) -> tuple[np.ndarray, np.ndarray]
     n_signals = int(autocov.shape[2])
     qn = n_signals * n_lags
 
-    if np.any(np.linalg.det(autocov) == 0):
+    if np.any(np.linalg.det(autocov[:, 0]) == 0):
         raise RuntimeError(
             "the autocovariance matrix is singular; check if your data is rank "
             "deficient"
@@ -385,7 +385,7 @@ def state_space_gc_from_csd(
     if n_lags_int < 1:
         raise ValueError(f"n_lags must be >= 1, got {n_lags_int}.")
 
-    n_times, n_freqs = int(csd_arr.shape[0]), int(csd_arr.shape[1])
+    n_freqs = csd_arr.shape[1]
     autocov = _compute_autocov_from_csd(csd_arr, n_lags=n_lags_int)
     a_f_4d, v_res = _whittle_lwr_recursion(autocov)
 
@@ -451,6 +451,8 @@ def _create_smoothing_kernel(
             dtype=np.float64,
         )
     if sm_kernel == "hanning":
+        if 2 in (sm_times_samp, sm_freqs_samp):
+            raise ValueError("A Hann smoothing window of two samples has zero total weight.")
         hann_t = np.hanning(sm_times_samp)
         hann_f = np.hanning(sm_freqs_samp)
         kernel = np.outer(hann_f, hann_t)

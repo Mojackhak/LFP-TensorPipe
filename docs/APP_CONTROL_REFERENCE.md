@@ -1585,6 +1585,10 @@ and the execution of tensor generation.
 | Morlet and Multitaper Burst | None (default), Linear, PCHIP | Optional dB fill before the square root of mean linear power |
 
 PCHIP uses its adjacent clean slope donors in the frequency-specific mask.
+Linear notch reconstruction copies measured bins verbatim, including missing
+measurements. A new bin needs its two adjacent finite donors. GC accepts
+zero cross-lag covariances in a full-rank system. A requested two-sample Hann
+kernel has zero total weight and is rejected.
 Raw Power and undirected metrics retain NaN at exterior gaps. For spectral
 Burst with interpolation, the notch must be interior to the band after clipping
 to the active frequency range, with measured anchors on both sides. Threshold
