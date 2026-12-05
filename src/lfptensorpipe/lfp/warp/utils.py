@@ -60,8 +60,11 @@ def interp_along_last_axis(data: np.ndarray, idx_grid: np.ndarray) -> np.ndarray
         # Degenerate: repeat the only sample.
         return np.repeat(x, idx.size, axis=-1)
 
-    # Clip to valid [0, T-1] range and clamp i1 to stay in bounds even at the endpoint.
+    # Recover the native center when roundoff would give a NaN neighbor weight.
     idx = np.clip(idx, 0.0, T - 1)
+    nearest = np.rint(idx)
+    roundoff = np.maximum(1e-12, 4.0 * np.spacing(nearest))
+    idx = np.where(np.abs(idx - nearest) <= roundoff, nearest, idx)
     i0 = np.floor(idx).astype(int)
     i1 = np.minimum(i0 + 1, T - 1)
     lead = int(np.prod(x.shape[:-1])) if x.ndim > 1 else 1
