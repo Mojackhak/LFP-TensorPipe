@@ -141,21 +141,16 @@ class MainWindowFeaturesPlottingMixin:
         return normalized
 
     @staticmethod
-    def _flatten_cell_for_xlsx(value: Any) -> str:
-        if isinstance(value, pd.DataFrame):
-            return value.to_json(orient="split")
-        if isinstance(value, pd.Series):
-            return value.to_json(orient="split")
-        if value is None:
-            return ""
-        if isinstance(value, float) and np.isnan(value):
-            return ""
-        return str(value)
+    def _flatten_cell_for_xlsx(value: Any) -> Any:
+        from lfptensorpipe.app.features.table_io import _flatten_value_for_xlsx
+
+        return _flatten_value_for_xlsx(value)
 
     def _save_plot_data_xlsx(self, payload: pd.DataFrame, path: Path) -> None:
         xlsx_df = payload.copy()
-        if "Value" in xlsx_df.columns:
-            xlsx_df["Value"] = xlsx_df["Value"].map(self._flatten_cell_for_xlsx)
+        for column in ("Value", "Value_grid"):
+            if column in xlsx_df:
+                xlsx_df[column] = xlsx_df[column].map(self._flatten_cell_for_xlsx)
         xlsx_df.to_excel(path, index=False)
 
     def _tighten_features_plot_figure(

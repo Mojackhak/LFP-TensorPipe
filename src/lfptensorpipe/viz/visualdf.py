@@ -145,8 +145,24 @@ def _build_color_map(levels, palette):
     return dict(zip(levels, cols))
 
 
+def _series_categories(series_list):
+    indices = [s.index for s in series_list if isinstance(s, pd.Series) and not s.empty]
+    for index in indices:
+        if pd.api.types.is_numeric_dtype(
+            index.dtype
+        ) or pd.api.types.is_datetime64_any_dtype(index.dtype):
+            continue
+        if (
+            pd.to_numeric(index, errors="coerce").notna().all()
+            or _coerce_datetime_index(index.to_numpy()) is not None
+        ):
+            continue
+        return list(dict.fromkeys(label for labels in indices for label in labels))
+    return None
+
+
 def _series_grid_stats(
-    series_list: List[pd.Series], n_grid: int = 400, ribbon: str = "sem"
+    series_list: List[pd.Series], n_grid: int = 400, ribbon: str = "sem", *, categories=None
 ):
     """
     Aggregate multiple pd.Series on a common x-grid.
@@ -154,10 +170,16 @@ def _series_grid_stats(
     Returns:
         x, mean, low, high  (arrays)
     """
+    if categories is None:
+        categories = _series_categories(series_list)
     samples = []
     for series in series_list:
         if isinstance(series, pd.Series) and not series.empty:
-            x = series.index.to_numpy(dtype=float)
+            if categories is not None:
+                series = series.reindex(categories)
+                x = np.arange(len(categories), dtype=float)
+            else:
+                x = _to_numeric_index(series.index)
             keep = np.isfinite(x)
             if keep.any():
                 order = np.argsort(x[keep], kind="stable")
@@ -168,14 +190,20 @@ def _series_grid_stats(
 
     x_min = min(x[0] for x, _ in samples)
     x_max = max(x[-1] for x, _ in samples)
-    if x_min == x_max:
-        return np.array([]), np.array([]), np.array([]), np.array([])
-
-    x_grid = np.linspace(x_min, x_max, int(n_grid))
-
-    aligned = pd.DataFrame(
-        [np.interp(x_grid, x, y, left=np.nan, right=np.nan) for x, y in samples]
-    )
+    if categories is not None:
+        x_grid = np.arange(len(categories), dtype=float)
+        aligned = pd.DataFrame([y for _, y in samples])
+    else:
+        x_grid = np.linspace(x_min, x_max, int(n_grid)) if x_min < x_max else np.array([x_min])
+        # Include the edges of each finite run, including isolated observations.
+        for x, y in samples:
+            finite = np.isfinite(y)
+            if not finite.all():
+                endpoints = finite & (~np.r_[False, finite[:-1]] | ~np.r_[finite[1:], False])
+                x_grid = np.union1d(x_grid, x[endpoints])
+        aligned = pd.DataFrame(
+            [np.interp(x_grid, x, y, left=np.nan, right=np.nan) for x, y in samples]
+        )
     mean = aligned.mean().to_numpy()
     sd = aligned.std(ddof=1).to_numpy()
     sem = sd / np.sqrt(aligned.count().clip(lower=1).to_numpy())
@@ -1249,8 +1277,9 @@ def _auto_y_limits_scalar(
         if v.size:
             ymax = max(ymax, float(np.max(v)))
 
-    if not np.isfinite(ymin) or not np.isfinite(ymax) or ymin == ymax:
-        return (0.0, 1.0)
+    if ymin == ymax:
+        pad = max(abs(ymin) * 0.05, 0.5)
+        return ymin - pad, ymax + pad
 
     yr = ymax - ymin
     return (ymin - 0.10 * yr, ymax + 0.3 * yr)
@@ -2579,6 +2608,7 @@ def _auto_limits_series(
     ymins: List[float] = []
     ymaxs: List[float] = []
 
+    categories = _series_categories(dfw[value_col])
     # Prefer limits based on the rendered mean/ribbon curves.
     for row_lv in row_levels_use:
         for col_lv in col_levels_use:
@@ -2602,7 +2632,7 @@ def _auto_limits_series(
                     if isinstance(s, pd.Series) and not s.empty
                 ]
                 xg, mean, low, high = _series_grid_stats(
-                    series_list, n_grid=n_grid, ribbon=ribbon
+                    series_list, n_grid=n_grid, ribbon=ribbon, categories=categories
                 )
                 if xg.size == 0:
                     continue
@@ -2745,6 +2775,7 @@ def _plot_interaction_series_grid(
     """Core series grid plotter."""
     plt.rcParams["font.family"] = font_family
     dfw = df.copy()
+    categories = _series_categories(dfw[value_col])
 
     # Levels
     if line_levels is None:
@@ -2847,7 +2878,7 @@ def _plot_interaction_series_grid(
                 series_list = [
                     s for s in sub[value_col].tolist() if isinstance(s, pd.Series)
                 ]
-                xg, mean, low, high = _series_grid_stats(series_list, ribbon=ribbon)
+                xg, mean, low, high = _series_grid_stats(series_list, ribbon=ribbon, categories=categories)
                 if xg.size == 0:
                     continue
 
@@ -2895,9 +2926,10 @@ def _plot_interaction_series_grid(
                         zorder=4,
                     )
 
+            if categories is not None:
+                ax.set_xticks(np.arange(len(categories)), labels=[str(label) for label in categories])
             ax.set_xlim(*x_limits_use)
             ax.set_ylim(*y_limits_use)
-
 
             if y_tick_labels is not None:
                 labels = [str(v) for v in y_tick_labels]

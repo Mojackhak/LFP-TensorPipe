@@ -28,7 +28,7 @@ from lfptensorpipe.lfp.burst.semantics import (
 )
 
 from .derive_defaults import _metric_uses_auto_bands
-from .indicator import features_derivatives_log_path, features_derivatives_root
+from .indicator import _normalize_slug, features_derivatives_log_path, features_derivatives_root
 
 FEATURE_MANIFEST_RERUN_MESSAGE = (
     "Latest Extract Features result uses a legacy or incomplete output manifest. "
@@ -95,7 +95,7 @@ def capture_feature_input_generations(
     outputs_by_metric: Mapping[str, Sequence[str | Path]],
 ) -> dict[str, str | None] | None:
     """Capture the accepted generations directly read by one Feature run."""
-    slug = str(trial_slug).strip()
+    slug = _normalize_slug(trial_slug)
     method = str(alignment_method).strip()
     if not slug or not method:
         return None
@@ -237,6 +237,7 @@ def accepted_feature_artifact_paths(
     trial_slug: str,
 ) -> list[tuple[str, Path]]:
     """Return only artifacts declared by the accepted Feature generation."""
+    trial_slug = _normalize_slug(trial_slug)
     log_path = features_derivatives_log_path(resolver, trial_slug=trial_slug)
     try:
         payload = read_run_log(log_path)

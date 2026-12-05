@@ -2719,6 +2719,13 @@ The Phases Configure button shows a validation warning when saved seconds window
 - Phase-dependent PKLs carry the named intervals and their unit in `phase_windows`. Scalar Excel workbooks include a `Phases` sheet. Extract reuses accepted numerical outputs with matching inputs, reducer settings and effective intervals. An equivalent unit change updates their window descriptions.
 - If a scalar workbook export fails, the log identifies the affected output. Close the workbook and run Extract again to write it from the accepted PKL. Extract also refreshes a missing workbook or one that predates the PKL. A successful export clears its warning.
 
+Scalar worksheet values are numeric. For numeric interval means, point queries
+within a set have equal weights and positive intervals are weighted by duration.
+Submit disjoint points and positive-width intervals as separate queries.
+Percent baselines use half-open sample ranges. Plots use common band labels for
+categorical series and preserve gaps in numeric series. Saving defaults from
+a restricted plot view preserves settings that were unavailable there.
+
 ### 9.5 Plot Advance
 
 Baseline normalization processes each available trace or grid. Epochs whose

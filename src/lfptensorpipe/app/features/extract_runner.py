@@ -26,6 +26,7 @@ from lfptensorpipe.app.shared.atomic_outputs import (
     write_outputs_atomically,
 )
 from lfptensorpipe.app.shared.generation_lineage import (
+    accepted_result_generation_id,
     new_result_generation_id,
     params_with_generation_lineage,
 )
@@ -924,6 +925,21 @@ def run_extract_features(
         failed_exports = {
             warning.partition(":")[0] for warning in prior_export_warnings
         }
+        same_workbook_axes = {}
+        if reuse_from is not None and keep:
+            from .indicator import _read_payload
+
+            destination = _read_payload(log_path) or {}
+            source_generation = accepted_result_generation_id(prior_log_payload)
+            if (
+                source_generation
+                and accepted_result_generation_id(destination) == source_generation
+            ):
+                dest_params = destination["params"]
+                same_workbook_axes = dest_params.get("axes_by_metric", {})
+                failed_exports.update(
+                    w.partition(":")[0] for w in dest_params.get("xlsx_warnings", [])
+                )
         workbook_exports = {
             f"{metric}/{stem}"
             for metric, paths in final_paths_by_metric.items()
@@ -931,6 +947,13 @@ def run_extract_features(
             if stem.endswith("-scalar")
             and (
                 path not in keep
+                or (
+                    reuse_from is not None
+                    and (
+                        metric not in same_workbook_axes
+                        or same_workbook_axes[metric] != previous_axes.get(metric)
+                    )
+                )
                 or f"{metric}/{stem}" in failed_exports
                 or not _workbook_is_newer_than_table(path)
             )
