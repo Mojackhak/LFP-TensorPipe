@@ -1604,6 +1604,13 @@ interpolation selection together.
 
 ### 7.1 Metrics Selection
 
+New factory configurations use the 100 ms TRGC model lag and contain general
+metric defaults. Recording-specific channel selectors, demo notch frequencies
+and run statistics belong to individual records or explicit demo configurations.
+The runtime preview compares the realized model orders against existing M6
+measurements. An unequal order receives an estimate. Invalid lag and notch
+boundaries are reported before a run is launched.
+
 The Build Tensor status bar summarizes the checked metrics, the union of
 their usable channels, distinct directed and undirected pairs, and estimated
 numeric array data in decimal MB. Open **Details…** to inspect each output

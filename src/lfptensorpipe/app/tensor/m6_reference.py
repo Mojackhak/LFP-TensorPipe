@@ -40,6 +40,7 @@ def make_profile(
     pairs,
     bands,
     interpolation_applied=None,
+    group_orders=(),
 ):
     """Describe effective work without embedding subject, channel, or atlas names."""
     method = params.get("method", "hilbert" if key == "burst" else "morlet")
@@ -57,6 +58,8 @@ def make_profile(
         "selected_channels",
         "selected_pairs",
         "gc_n_lags",
+        "gc_lag_ms",
+        "gc_lag_conversion",
         "thresholds_source_path",
         "thresholds",
     }
@@ -84,7 +87,14 @@ def make_profile(
     if pairs:
         details["channels"] = len(channels)
     if key == "trgc":
+        if not group_orders and "gc_lag_ms" in params:
+            from .trgc_lag import resolved_trgc_lag_groups
+
+            _, groups = resolved_trgc_lag_groups(params, sfreq=sfreq)
+            group_orders = tuple(order for _, _, order in groups)
         details["internal_pairs"] = len({tuple(sorted(pair)) for pair in pairs})
+        if len(set(group_orders)) > 1:
+            details["group_orders"] = list(group_orders)
     if params.get("thresholds") is not None:
         details["thresholds"] = "provided"
     return Profile(
@@ -96,7 +106,7 @@ def make_profile(
         frequencies,
         len(pairs) if pairs else len(channels),
         len(bands),
-        params.get("gc_n_lags", 20) if key == "trgc" else 0,
+        (max(group_orders) if group_orders else params.get("gc_n_lags", 20)) if key == "trgc" else 0,
         json.dumps(details, sort_keys=True, separators=(",", ":")),
     )
 

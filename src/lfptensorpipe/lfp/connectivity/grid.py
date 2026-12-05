@@ -376,7 +376,7 @@ def _frequency_window_groups(
     return groups, half_per_freq
 
 
-def _validate_gc_lag_target(freqs: np.ndarray, lag_ms: float) -> None:
+def validate_gc_lag_target(freqs: np.ndarray, lag_ms: float) -> None:
     if not np.isfinite(lag_ms) or lag_ms <= 0.0:
         raise ValueError("gc_lag_ms must be finite and > 0.")
     if freqs.size < 2:
@@ -459,7 +459,7 @@ def gc_frequency_group_plan(
 ) -> list[tuple[np.ndarray, np.ndarray, int]]:
     """Plan the Build Tensor GC frequency groups without loading signal samples."""
     if gc_lag_ms is not None:
-        _validate_gc_lag_target(freqs, gc_lag_ms)
+        validate_gc_lag_target(freqs, gc_lag_ms)
     _, window_s, _, _ = _spectral_window_parameters(
         freqs,
         _normalize_spectral_mode(spectral_mode),
@@ -477,6 +477,8 @@ def gc_frequency_group_plan(
         round_ms=round_ms,
     )
     notch_mask = _notch_frequency_mask(freqs, notch_intervals)
+    if notch_mask[0] or notch_mask[-1]:
+        raise ValueError("TRGC notch intervals must stay strictly inside the frequency grid.")
     minimum_count = (
         _gc_target_freqs(gc_n_lags, 3.0, freqs.size) if gc_lag_ms is None else 2
     )
@@ -782,7 +784,7 @@ def grid(
     is_gc_call = bool(is_gc_method) and bool(multivariate)
     if is_gc_call and gc_lag_ms is not None:
         gc_lag_ms = float(gc_lag_ms)
-        _validate_gc_lag_target(freqs, gc_lag_ms)
+        validate_gc_lag_target(freqs, gc_lag_ms)
     notch_mask = _notch_frequency_mask(freqs, notch_intervals)
     has_gc_notch = bool(is_gc_call) and bool(np.any(notch_mask))
     if has_gc_notch:

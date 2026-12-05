@@ -136,7 +136,7 @@ def plan_trgc_lag_groups(
         mt_time_bandwidth_product=params.get("mt_time_bandwidth_product", 4.0),
         mt_min_cycles=params.get("mt_min_cycles", 3.0),
         mt_max_cycles=params.get("mt_max_cycles"),
-        group_by_samples=params["group_by_samples"],
+        group_by_samples=params.get("group_by_samples", False),
         round_ms=params.get("round_ms", 50.0),
         notch_intervals=notch_intervals,
         **trgc_grid_lag_params(params),
@@ -150,20 +150,25 @@ def preview_trgc_lag_range(
     nyquist = _load_finish_nyquist_hz(context)
     if nyquist is None:
         return None
-    low = params["low_freq_hz"]
-    high = min(params["high_freq_hz"], nyquist)
-    frequencies = _build_frequency_grid(low, high, params["freq_step_hz"])
-    notches = tuple(params["notches"])
-    intervals = _compute_notch_intervals(
-        low_freq=low,
-        high_freq=high,
-        notches=notches,
-        notch_radii=_expand_notch_radii(params["notch_radii"], len(notches)),
-    )
-    groups = plan_trgc_lag_groups(
-        frequencies, sfreq=2.0 * nyquist, params=params, notch_intervals=intervals
-    )
+    frequencies, groups = resolved_trgc_lag_groups(params, sfreq=2.0 * nyquist)
     effective = [
         order * gc_lag_step_ms(frequencies[fitted]) for _, fitted, order in groups
     ]
     return min(effective), max(effective)
+
+
+def resolved_trgc_lag_groups(params: dict[str, Any], *, sfreq: float):
+    """Resolve the requested windows and model orders on the record's fitting grid."""
+    low = params["low_freq_hz"]
+    high = min(params["high_freq_hz"], sfreq / 2)
+    frequencies = _build_frequency_grid(low, high, params["freq_step_hz"])
+    notches = tuple(params.get("notches", ()))
+    intervals = _compute_notch_intervals(
+        low_freq=low,
+        high_freq=high,
+        notches=notches,
+        notch_radii=_expand_notch_radii(params.get("notch_radii", 2.0), len(notches)),
+    )
+    return frequencies, plan_trgc_lag_groups(
+        frequencies, sfreq=sfreq, params=params, notch_intervals=intervals
+    )
