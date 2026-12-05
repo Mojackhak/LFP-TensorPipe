@@ -263,7 +263,7 @@ def normalize_channel_key(name: str, vendor: str) -> str:
             flags=re.IGNORECASE,
         )
         if m_plus is not None:
-            out = f"{m_plus.group(2)}_{m_plus.group(1)}"
+            out = f"{m_plus.group(1)}_{m_plus.group(2)}"
             if m_plus.group(3):
                 out = f"{out}_{m_plus.group(3).upper()}"
             return out
