@@ -228,7 +228,8 @@ def _compute_datetime_offset(
         return None
 
     earliest: datetime | None = None
-    for key, value in _iter_datetime_candidates(dict(report)):
+    retained = {key: value for key, value in report.items() if key != PATIENT_SUBTREE_ROOT}
+    for key, value in _iter_datetime_candidates(retained):
         if not _is_datetime_key(key) or not isinstance(value, str):
             continue
         parsed = _parse_iso_datetime(value)
@@ -243,7 +244,10 @@ def _compute_datetime_offset(
         earliest = min(
             (stamp for stamp in timestamps if stamp is not None), default=None
         )
-    return cfg.anchor_datetime - earliest if earliest is not None else None
+    anchor = cfg.anchor_datetime
+    if anchor.tzinfo is None:
+        anchor = anchor.replace(tzinfo=timezone.utc)
+    return anchor - earliest if earliest is not None else None
 
 
 def _iter_datetime_candidates(node: JsonValue) -> list[tuple[str, JsonValue]]:

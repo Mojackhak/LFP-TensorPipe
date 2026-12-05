@@ -2612,6 +2612,8 @@ changing the Tensor timestamps or detected values.
 | `Plot` | Plots the selected feature using the current subset and plot settings. | Plot figure only. | Requires a selected feature and compatible subset. |
 | `Export` | Exports the last plotted figure and its plotting data. | Output files only. | Requires an existing plot result. |
 
+Figure export proposes a distinct plot filename. The figure and both plot-data sidecars must have destinations separate from accepted feature tables and their workbooks. A collision is reported before creating the figure.
+
 ### 9.3 Features Bands Editor
 
 ![Features Bands dialog.](assets/app-control-reference/controlref-advance-features-bands-dialog.png)

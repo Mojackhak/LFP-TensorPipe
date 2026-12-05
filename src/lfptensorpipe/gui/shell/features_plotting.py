@@ -313,22 +313,49 @@ class MainWindowFeaturesPlottingMixin:
                 default_dir = Path.cwd()
             else:
                 default_dir = PathResolver(context).features_root / slug
-        default_name = self._features_last_plot_name or "features-plot"
+        default_name = self._features_last_plot_name or "features"
         fig_path_text, _ = self._save_file_name(
             "Export Plot Figure",
-            str((default_dir / f"{default_name}.png").resolve()),
+            str((default_dir / f"{default_name}-plot.png").resolve()),
             "PNG (*.png);;PDF (*.pdf);;SVG (*.svg);;All files (*)",
         )
         if not fig_path_text:
             return
         fig_path = Path(fig_path_text)
-        fig_path.parent.mkdir(parents=True, exist_ok=True)
         try:
+            from lfptensorpipe.app.features.generation import outputs_from_features_entry
+            from lfptensorpipe.app.runlog_store import read_run_log
+
+            data_pkl = fig_path.with_suffix(".pkl")
+            data_xlsx = fig_path.with_suffix(".xlsx")
+            tables = {
+                Path(item["path"]).resolve()
+                for item in [*getattr(self, "_features_files", ()), selected]
+                if isinstance(item, dict) and "path" in item
+            }
+            destinations = {p.resolve() for p in (fig_path, data_pkl, data_xlsx)}
+            logs = set()
+            for root in {p.parent.parent for p in destinations | tables}:
+                log_path = root / "lfptensorpipe_log.json"
+                if log_path.is_file():
+                    logs.add(log_path.resolve())
+                    outputs = outputs_from_features_entry(read_run_log(log_path) or {})
+                    for paths in (outputs or {}).values():
+                        tables.update((root / path).resolve() for path in paths)
+            reserved = logs | tables | {p.with_suffix(".xlsx").resolve() for p in tables}
+            if destinations & reserved or any(
+                dest.samefile(path)
+                for dest in destinations if dest.is_file()
+                for path in reserved if path.is_file()
+            ):
+                self._show_warning(
+                    "Export", "Choose a different filename. This export would replace an accepted feature artifact."
+                )
+                return
+            fig_path.parent.mkdir(parents=True, exist_ok=True)
             self._features_last_plot_figure.savefig(
                 fig_path, dpi=300, bbox_inches="tight"
             )
-            data_pkl = fig_path.with_suffix(".pkl")
-            data_xlsx = fig_path.with_suffix(".xlsx")
             self._save_pickle(self._features_last_plot_data, data_pkl)
             self._save_plot_data_xlsx(self._features_last_plot_data, data_xlsx)
             self.statusBar().showMessage(

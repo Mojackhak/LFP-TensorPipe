@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -182,7 +183,7 @@ def compute_pins_timestamp_offset(
 
     if not candidates:
         return None
-    return cfg.anchor_datetime - min(candidates)
+    return cfg.anchor_datetime.replace(microsecond=0) - min(candidates).replace(microsecond=0)
 
 
 def deidentify_pins_files(
@@ -218,33 +219,28 @@ def deidentify_pins_files(
     target_dir = Path(output_dir)
     target_dir.mkdir(parents=True, exist_ok=True)
     written_paths: list[Path] = []
-    for source_path in recognized:
-        target_name = deidentify_pins_filename(
-            source_path.name,
-            timestamp_offset=effective_offset,
-            config=cfg,
-        )
-        target_path = target_dir / target_name
-        if source_path.suffix == ".data":
-            raw_bytes = source_path.read_bytes()
-            target_path.write_bytes(
-                deidentify_pins_data_bytes(
-                    raw_bytes,
-                    timestamp_offset=effective_offset,
-                    config=cfg,
+    with ExitStack() as rollback:
+        for source_path in recognized:
+            target_path = target_dir / deidentify_pins_filename(
+                source_path.name, timestamp_offset=effective_offset, config=cfg
+            )
+            if source_path.suffix == ".data":
+                data = deidentify_pins_data_bytes(
+                    source_path.read_bytes(), timestamp_offset=effective_offset, config=cfg
                 )
-            )
-        else:
-            with source_path.open("r", encoding="utf-8", newline="") as handle:
-                source_text = handle.read()
-            target_text = deidentify_pins_text(
-                source_text,
-                timestamp_offset=effective_offset,
-                config=cfg,
-            )
-            with target_path.open("w", encoding="utf-8", newline="") as handle:
-                handle.write(target_text)
-        written_paths.append(target_path)
+                with target_path.open("xb") as handle:
+                    rollback.callback(target_path.unlink, missing_ok=True)
+                    handle.write(data)
+            else:
+                with source_path.open("r", encoding="utf-8", newline="") as handle:
+                    text = deidentify_pins_text(
+                        handle.read(), timestamp_offset=effective_offset, config=cfg
+                    )
+                with target_path.open("x", encoding="utf-8", newline="") as handle:
+                    rollback.callback(target_path.unlink, missing_ok=True)
+                    handle.write(text)
+            written_paths.append(target_path)
+        rollback.pop_all()
 
     return written_paths
 

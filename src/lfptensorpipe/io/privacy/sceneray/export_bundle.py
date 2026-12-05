@@ -10,12 +10,17 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 SCENERAY_FILENAME_PATTERN = re.compile(
-    r"^(?P<serial>[^_]+)_(?P<timestamp>\d{14})(?P<suffix>_uv(?:_reorg)?\.csv|\.txt)$"
+    r"^(?P<serial>.+)_(?P<timestamp>\d{14})(?P<suffix>_uv(?:_reorg)?\.csv|\.txt)$"
 )
 
 TEXT_DATETIME_PATTERN = re.compile(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d{3})?")
 TEXT_IPG_BLOCK_PATTERN = re.compile(r"(?ms)(\[\s*IPG SN\s*\]\s*\r?\n)([^\r\n]+)")
-CSV_IPG_ROW_PATTERN = re.compile(r"(?m)^(IPG SN,)([^,\r\n]+)(.*)$")
+CSV_IPG_ROW_PATTERN = re.compile(r"(?m)^(\ufeff?IPG SN,)([^,\r\n]+)(.*)$")
+STUDY_RECORD_LABEL = re.compile(
+    r"(?:gait|rest|walk|sit|stand|turn|cycle|motor|med)(?:[-_]?\d+)?"
+    r"|r\d+_(?:adj|bipolar|case|far)(?:_(?:orig|bip))?|record-\d{3,}",
+    re.IGNORECASE | re.ASCII,
+)
 
 
 @dataclass(frozen=True)
@@ -194,11 +199,20 @@ def deidentify_sceneray_subject(
         raise ValueError("A SceneRay subject export requires one source device.")
     offset = compute_sceneray_timestamp_offset(sidecars, config=config)
     written: list[Path] = []
+    reserved = {p.name.casefold() for p in recordings if STUDY_RECORD_LABEL.fullmatch(p.name)}
+    next_number = 1
     with ExitStack() as rollback:
         target_dir.mkdir(parents=True, exist_ok=False)
         rollback.callback(target_dir.rmdir)
-        for recording in recordings:
-            target = target_dir / recording.name
+        for sidecar in sorted(sidecars, key=lambda p: p.stem.rsplit("_", 1)[-1]):
+            recording = sidecar.parent
+            label = recording.name
+            if not STUDY_RECORD_LABEL.fullmatch(label):
+                while f"record-{next_number:03d}" in reserved:
+                    next_number += 1
+                label = f"record-{next_number:03d}"
+                next_number += 1
+            target = target_dir / label
             target.mkdir()
             rollback.callback(target.rmdir)
             exported = deidentify_sceneray_bundle(
