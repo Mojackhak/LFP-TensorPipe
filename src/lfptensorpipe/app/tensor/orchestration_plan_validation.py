@@ -14,6 +14,8 @@ from lfptensorpipe.lfp.burst.semantics import (
 
 from lfptensorpipe.lfp.interp.registry import notch_method
 from lfptensorpipe.lfp.connectivity.lag import DEFAULT_GC_LAG_MS
+from lfptensorpipe.lfp.connectivity.grid import validate_gc_lag_target
+from lfptensorpipe.utils.freqs import regular_frequency_grid
 from .frequency import (
     validate_burst_notch_bounds,
     build_tensor_metric_notch_payload,
@@ -682,6 +684,7 @@ def _resolve_metric_frequency_params(
         migrate_trgc_lag_params(
             metric_params, nyquist_freq=getattr(bounds, "nyquist_freq", None)
         )
+        validate_gc_lag_target(regular_frequency_grid(metric_low, metric_high, metric_step), metric_params["gc_lag_ms"])
     return metric_low, metric_high, metric_step
 
 

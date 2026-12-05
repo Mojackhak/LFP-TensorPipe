@@ -219,6 +219,7 @@ def build_task_summary(context: RecordContext, params, mask_edge_effects, cpu_pe
             compute_bins = 1
             parameter_bins = 0
             window_groups = 1
+            group_orders = ()
             interpolation_applied = False
             sharing: Any = key
             if key in TENSOR_UNDIRECTED_SELECTOR_KEYS:
@@ -264,6 +265,7 @@ def build_task_summary(context: RecordContext, params, mask_edge_effects, cpu_pe
                 ]
                 row.work_details = _connection_work_details(state["group_descriptors"])
                 row.frequency_groups = len(state["descriptions"]["gc"]["groups"])
+                group_orders = tuple(g["gc_n_lags"] for g in state["metadata"]["gc"]["params"]["window_group_counts"])
                 work = sum(counts)
             elif key == "psi":
                 state = _prepare_psi(svc, context, plan)["prepared"]["metadata"]
@@ -367,6 +369,7 @@ def build_task_summary(context: RecordContext, params, mask_edge_effects, cpu_pe
                 sfreq=sfreq,
                 frequencies=compute_bins,
                 interpolation_applied=interpolation_applied,
+                group_orders=group_orders,
                 channels=row.channels,
                 pairs=row.pairs,
                 bands=bands,

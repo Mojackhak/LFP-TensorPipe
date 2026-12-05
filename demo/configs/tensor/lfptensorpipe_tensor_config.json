@@ -379,7 +379,7 @@
         "mt_max_cycles": null,
         "min_cycles": 3.0,
         "max_cycles": null,
-        "gc_n_lags": 20,
+        "gc_lag_ms": 100.0,
         "group_by_samples": false,
         "round_ms": 50.0,
         "notches": [
