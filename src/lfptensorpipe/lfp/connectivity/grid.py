@@ -561,7 +561,9 @@ def grid(
     Spectral estimation mode:
       - `spectral_mode="cwt_morlet"` uses CWT-Morlet kernels.
       - `spectral_mode="multitaper"` uses multitaper kernels
-        (optionally with `mt_adaptive` and `mt_low_bias`).
+        The time-domain MNE connectivity backend in the supported environment
+        exposes neither adaptive DPSS weighting nor low-bias taper selection.
+        These optional flags have no effect there, including on notch reconstruction.
 
     Notes
     -----

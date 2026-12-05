@@ -243,7 +243,7 @@ def fill_fixed_frequency_gaps(
     return np.moveaxis(output, -1, axis)
 
 
-def _pchip_subset(data, freqs_out, mapping, axis, transform_mode):
+def _interpolate_subset(data, freqs_out, mapping, axis, transform_mode, method):
     if not mapping["is_subset"]:
         raise ValueError("PCHIP notch interpolation requires a subset frequency grid.")
     keep = np.ones(len(freqs_out), dtype=bool)
@@ -253,7 +253,7 @@ def _pchip_subset(data, freqs_out, mapping, axis, transform_mode):
         np.asarray(freqs_out),
         keep,
         axis=axis,
-        method="pchip",
+        method=method,
         transform_mode=transform_mode,
     )
 
@@ -311,9 +311,9 @@ def interpolate_freq_axis(
             "freqs_in must be a subset of freqs_out within the matching tolerance. "
             "Set on_mismatch='interpolate' to resample onto a different grid."
         )
-    if method == "pchip":
+    if method == "pchip" or (method == "linear" and is_subset):
         data = np.asarray(tensor)
-        filled = _pchip_subset(data, x_out, info, axis_i, "none")
+        filled = _interpolate_subset(data, x_out, info, axis_i, "none", method)
         return (
             filled.astype(data.dtype, copy=False) if data.dtype.kind == "f" else filled
         )
@@ -339,6 +339,9 @@ def interpolate_freq_axis(
     y_out = np.full((n_series, x_out.size), np.nan, dtype=float)
     for i in range(n_series):
         yi = y_in[i]
+        if method == "linear":
+            y_out[i] = np.interp(x_out, x_in, np.where(np.isfinite(yi), yi, np.nan), left=np.nan, right=np.nan)
+            continue
         finite = np.isfinite(yi)
         if int(np.sum(finite)) < 2:
             continue
@@ -430,11 +433,12 @@ def interpolate_freq_axis_transformed(
             on_mismatch=on_mismatch,
         )
 
-    if method == "pchip":
+    if method in {"linear", "pchip"}:
         mapping = diff_freq_grids(freqs_in, freqs_out, tol_hz=freq_match_tol_hz)
-        return _pchip_subset(
-            np.asarray(tensor, dtype=float), freqs_out, mapping, axis, transform_mode
-        )
+        if method == "pchip" or mapping["is_subset"]:
+            return _interpolate_subset(
+                np.asarray(tensor, dtype=float), freqs_out, mapping, axis, transform_mode, method
+            )
 
     forward, inverse = get_transform_pair(transform_mode)
 
