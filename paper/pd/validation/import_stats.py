@@ -776,7 +776,8 @@ def _load_mat_record(
         if not isinstance(sole, np.ndarray) or sole.dtype == object:
             payload = sole
 
-    raw_data = _extract_mat_field(payload, ("data_uv", "data", "lfp", "signal", "trial"))
+    microvolts = _extract_mat_field(payload, ("data_uv",))
+    raw_data = microvolts if microvolts is not None else _extract_mat_field(payload, ("data", "lfp", "signal", "trial"))
     if isinstance(raw_data, np.ndarray) and raw_data.dtype == object and raw_data.size > 0:
         # FieldTrip cell array of trials: pick the first or concatenate single trial.
         items = [np.asarray(x, dtype=float) for x in raw_data.ravel()]
@@ -791,7 +792,7 @@ def _load_mat_record(
 
     unit_raw = _extract_mat_field(payload, ("unit", "declared_unit", "units"))
     declared_unit = str(unit if unit is not None else (unit_raw or "uV")).strip()
-    scale = _unit_scale_to_uv(declared_unit)
+    scale = 1.0 if microvolts is not None and unit is None else _unit_scale_to_uv(declared_unit)
 
     data_uv = _coerce_2d_signal(raw_data, n_channels=len(ch_names) or None) * scale
     if not ch_names:

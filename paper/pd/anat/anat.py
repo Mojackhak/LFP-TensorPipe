@@ -94,9 +94,11 @@ def _validate_frame(frame: pd.DataFrame, source_path: Path) -> None:
 
 def _compute_region(frame: pd.DataFrame) -> pd.Series:
     """Return region labels derived from SNr/STN inclusion flags."""
-    flags = zip(frame["SNr_in"].astype(bool), frame["STN_in"].astype(bool))
+    flag_values = {"true": True, "1": True, "1.0": True, "false": False, "0": False, "0.0": False}
+    flags = zip(*(frame[key].astype("string").str.strip().str.lower().map(flag_values)
+                  for key in ("SNr_in", "STN_in")), strict=True)
     return pd.Series(
-        [REGION_BY_FLAGS[flag_pair] for flag_pair in flags],
+        [REGION_BY_FLAGS.get(flag_pair, pd.NA) for flag_pair in flags],
         index=frame.index,
         dtype="string",
     )

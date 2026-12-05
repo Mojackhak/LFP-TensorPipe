@@ -204,7 +204,7 @@ def _strict_mask(
     raw: mne.io.BaseRaw,
     times_s: np.ndarray,
     freqs: np.ndarray,
-    names: Sequence[str],
+    names: Sequence[str | tuple[str, str]],
     radii_s: np.ndarray,
 ) -> np.ndarray:
     tensor = np.ones((1, len(names), len(freqs), len(times_s)), dtype=float)
@@ -288,7 +288,6 @@ def prepare(derivatives: Path, output: Path) -> None:
         channels = list(raw.ch_names)
         pairs = select_clinical_pairs(spec.vendor, channels)
         pair_indices = np.array([[channels.index(a), channels.index(b)] for a, b in pairs], dtype=int)
-        pair_names = [f"{a}-{b}" for a, b in pairs]
         pair_labels = [pair_label(p) for p in pairs]
 
         # Export matched double-precision FIF and FieldTrip struct
@@ -356,7 +355,7 @@ def prepare(derivatives: Path, output: Path) -> None:
                 geom = grp["support_geometry"]
                 conn_avg[idx] = geom["analysis_radius_samples"]
                 conn_sup[idx] = geom["input_epoch_radius_samples"]
-            mask_conn = _strict_mask(raw, times_s, FREQS_MAIN, pair_names, conn_sup / sfreq)
+            mask_conn = _strict_mask(raw, times_s, FREQS_MAIN, pairs, conn_sup / sfreq)
 
             # 4) PSI geometry & strict mask
             psi_plan = psi_prepare_grid(
@@ -394,7 +393,7 @@ def prepare(derivatives: Path, output: Path) -> None:
                 np.flatnonzero(np.isin(FREQS_MAIN, psi_freqs_by_band[b])).astype(int)
                 for b in PSI_BAND_NAMES
             ]
-            mask_psi = _strict_mask(raw, times_s, np.array([16.0, 27.0]), pair_names, psi_sup / sfreq)
+            mask_psi = _strict_mask(raw, times_s, np.array([16.0, 27.0]), pairs, psi_sup / sfreq)
 
             # 5) TRGC geometry & strict mask
             ordered_pairs_both = [p for pair in pairs for p in (pair, (pair[1], pair[0]))]
@@ -443,7 +442,7 @@ def prepare(derivatives: Path, output: Path) -> None:
                         "input_radius": int(geom["input_epoch_radius_samples"]),
                     }
                 )
-            mask_trgc = _strict_mask(raw, times_s, FREQS_MAIN, pair_names, trgc_sup / sfreq)
+            mask_trgc = _strict_mask(raw, times_s, FREQS_MAIN, pairs, trgc_sup / sfreq)
 
             # Save setting x record design for Python and MATLAB
             np.savez_compressed(
@@ -726,19 +725,24 @@ def _compute_trgc_pair_lfp(
     """Compute LFP-TensorPipe state-space TRGC (A->B) on unmasked columns for one pair."""
     n_t = centers.size
     out_trgc = np.full((FREQS_MAIN.size, n_t), np.nan, dtype=float)
-    cols = np.flatnonzero(valid_cols)
-    if cols.size == 0:
-        return pair_idx, out_trgc
-    active_centers = centers[cols]
     pair_sig = signals[[a_idx, b_idx]]
     n_samples = pair_sig.shape[-1]
-
-    csds = [
-        np.empty((2, active_centers.size, len(grp["fit_indices"]), 2, 2), dtype=complex)
+    group_cols = [
+        np.flatnonzero(
+            np.any(valid_cols[grp["output_indices"]], axis=0)
+            & (centers >= grp["input_radius_samples"])
+            & (centers < n_samples - grp["input_radius_samples"])
+        )
         for grp in trgc_groups
     ]
+    if not any(cols.size for cols in group_cols):
+        return pair_idx, out_trgc
+    csds = [
+        np.empty((2, cols.size, len(grp["fit_indices"]), 2, 2), dtype=complex)
+        for grp, cols in zip(trgc_groups, group_cols, strict=True)
+    ]
     for orientation, sig in enumerate((pair_sig, pair_sig[:, ::-1])):
-        c_use = active_centers if orientation == 0 else (n_samples - 1 - active_centers)
+        oriented_centers = centers if orientation == 0 else (n_samples - 1 - centers)
         for first in range(0, FREQS_MAIN.size, FREQUENCY_BATCH):
             stop = min(first + FREQUENCY_BATCH, FREQS_MAIN.size)
             block = slice(first, stop)
@@ -755,7 +759,10 @@ def _compute_trgc_pair_lfp(
             )
             if weights is not None:
                 moments *= (2.0 / np.square(weights).sum(axis=0))[None, :, None]
-            for grp, csd in zip(trgc_groups, csds, strict=True):
+            for grp, cols, csd in zip(trgc_groups, group_cols, csds, strict=True):
+                if not cols.size:
+                    continue
+                c_use = oriented_centers[cols]
                 fit_arr = np.asarray(grp["fit_indices"], dtype=int)
                 target = np.flatnonzero((fit_arr >= first) & (fit_arr < stop))
                 if target.size == 0:
@@ -778,8 +785,9 @@ def _compute_trgc_pair_lfp(
                 csd[orientation, :, target, 0, 1] = cross.T
                 csd[orientation, :, target, 1, 0] = cross.conj().T
 
-    gc = np.full((2, 2, FREQS_MAIN.size, active_centers.size), np.nan, dtype=float)
-    for grp, csd in zip(trgc_groups, csds, strict=True):
+    for grp, cols, csd in zip(trgc_groups, group_cols, csds, strict=True):
+        if not cols.size:
+            continue
         out_idx = np.asarray(grp["output_indices"], dtype=int)
         keep = np.asarray(grp["keep_positions"], dtype=int)
         n_times_act, n_fit = csd.shape[1:3]
@@ -790,10 +798,10 @@ def _compute_trgc_pair_lfp(
             (a_to_b.reshape(2, n_times_act, n_fit), b_to_a.reshape(2, n_times_act, n_fit)),
             axis=1,
         )
-        gc[:, :, out_idx, :] = np.take(fit_gc, keep, axis=-1).swapaxes(-1, -2)
-
-    trgc_active = (gc[0, 0] - gc[0, 1]) - (gc[1, 0] - gc[1, 1])
-    out_trgc[:, cols] = trgc_active
+        gc = np.take(fit_gc, keep, axis=-1).swapaxes(-1, -2)
+        contrast = (gc[0, 0] - gc[0, 1]) - (gc[1, 0] - gc[1, 1])
+        cells = np.ix_(out_idx, cols)
+        out_trgc[cells] = np.where(valid_cols[cells], contrast, np.nan)
     return pair_idx, out_trgc
 
 
@@ -951,6 +959,7 @@ def compute_lfp(output: Path, *, workers: int) -> None:
             for m in ALL_UNDIRECTED_METRICS:
                 actual_u = np.take(undirected[m], probe_cols, axis=-1)
                 expected_u = np.take(direct_u[m][0], probe_cols, axis=-1)
+                expected_u = np.where(np.take(design["mask_conn"], probe_cols, axis=-1), expected_u, np.nan)
                 err = float(np.nanmax(np.abs(actual_u - expected_u)))
                 np.testing.assert_allclose(actual_u, expected_u, rtol=0, atol=1e-10)
                 u_max_err[m] = err
@@ -967,6 +976,7 @@ def compute_lfp(output: Path, *, workers: int) -> None:
                 _, idx_out, expected_psi = psi_run_coherency_block(raw, **(task | {"time_indices": probe_cols}))
                 np.testing.assert_array_equal(idx_out, probe_cols)
                 actual_psi = np.take(psi_out[:, b_idx], probe_cols, axis=-1)
+                expected_psi = np.where(np.take(design["mask_psi"][:, b_idx], probe_cols, axis=-1), expected_psi, np.nan)
                 err = float(np.nanmax(np.abs(actual_psi - expected_psi)))
                 np.testing.assert_allclose(actual_psi, expected_psi, rtol=0, atol=1e-10)
                 psi_max_err = max(psi_max_err, err)
@@ -988,7 +998,7 @@ def compute_lfp(output: Path, *, workers: int) -> None:
                         cycles_main,
                         centers,
                         trgc_groups,
-                        np.any(mask_trgc[p_i], axis=0),
+                        mask_trgc[p_i],
                     )
                     for p_i, (a_i, b_i) in enumerate(pair_indices)
                 ]

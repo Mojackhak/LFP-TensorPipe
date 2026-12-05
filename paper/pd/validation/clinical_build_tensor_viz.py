@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
-from typing import Sequence
 
 import matplotlib
 matplotlib.use("Agg")
@@ -19,7 +18,6 @@ import pandas as pd
 from ..viz import visualpaper as vp
 from .clinical_build_tensor_benchmark import (
     DEFAULT_OUTPUT,
-    METRIC_METADATA,
     RECORD_SPECS,
     SETTINGS,
     VENDOR_ORDER,
@@ -490,8 +488,8 @@ def _render_metric_tfr(
         comp_list.append(c_arr)
         diff_list.append(l_arr - c_arr)
 
-    all_main = np.concatenate([a[np.isfinite(a)] for a in (*ltp_list, *comp_list) if np.any(np.isfinite(a))])
-    all_diff = np.concatenate([a[np.isfinite(a)] for a in diff_list if np.any(np.isfinite(a))])
+    all_main = np.concatenate([a[np.isfinite(a)] for a in (*ltp_list, *comp_list)])
+    all_diff = np.concatenate([a[np.isfinite(a)] for a in diff_list])
     if unit_range is not None:
         vmin, vmax = unit_range
     elif signed_main:

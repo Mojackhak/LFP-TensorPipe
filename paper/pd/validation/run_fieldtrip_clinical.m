@@ -223,13 +223,16 @@ for s_idx = 1:numel(settings)
             mask_trgc = reshape(mask_trgc, 1, n_f, n_t);
         end
         % Pre-allocate group CSDs per pair on active TRGC columns
-        pair_active_cols = cell(n_pairs, 1);
+        pair_active_cols = cell(n_pairs, n_grp);
         pair_grp_csds = cell(n_pairs, n_grp);
         for p_i = 1:n_pairs
-            active_cols = find(any(squeeze(mask_trgc(p_i, :, :)), 1));
-            pair_active_cols{p_i} = active_cols;
             for g_i = 1:n_grp
-                nf_g = numel(trgc_groups{g_i}.fit_index);
+                grp = trgc_groups{g_i};
+                group_mask = reshape(mask_trgc(p_i, double(grp.output_index), :), [], n_t);
+                radius = double(grp.input_radius);
+                active_cols = find(any(group_mask, 1) & centers >= radius & centers < n_samples - radius);
+                pair_active_cols{p_i, g_i} = active_cols;
+                nf_g = numel(grp.fit_index);
                 pair_grp_csds{p_i, g_i} = struct( ...
                     'auto_a', nan(nf_g, numel(active_cols), 2), ...
                     'auto_b', nan(nf_g, numel(active_cols), 2), ...
@@ -305,14 +308,16 @@ for s_idx = 1:numel(settings)
                     pa_r = reshape(spec_rev.powspctrm(a_i, loc_i, :), 1, []);
                     pb_r = reshape(spec_rev.powspctrm(b_i, loc_i, :), 1, []);
                     cr_r = reshape(spec_rev.crsspctrm(p_i, loc_i, :), 1, []);
-                    active_cols = pair_active_cols{p_i};
-                    if ~isempty(active_cols)
+                    for g_i = 1:n_grp
+                        active_cols = pair_active_cols{p_i, g_i};
+                        if isempty(active_cols)
+                            continue;
+                        end
                         c_fwd = centers(active_cols);
                         c_rev = (n_samples - 1) - c_fwd;
-                        for g_i = 1:n_grp
-                            fit_idx = double(trgc_groups{g_i}.fit_index(:)');
-                            pos_g = find(fit_idx == f_i, 1);
-                            if ~isempty(pos_g)
+                        fit_idx = double(trgc_groups{g_i}.fit_index(:)');
+                        pos_g = find(fit_idx == f_i, 1);
+                        if ~isempty(pos_g)
                                 rg = double(trgc_groups{g_i}.analysis_radius);
                                 pair_grp_csds{p_i, g_i}.auto_a(pos_g, :, 1) = 1e12 * window_mean_1d(pa, c_fwd, rg);
                                 pair_grp_csds{p_i, g_i}.auto_b(pos_g, :, 1) = 1e12 * window_mean_1d(pb, c_fwd, rg);
@@ -320,7 +325,6 @@ for s_idx = 1:numel(settings)
                                 pair_grp_csds{p_i, g_i}.auto_a(pos_g, :, 2) = 1e12 * window_mean_1d(pa_r, c_rev, rg);
                                 pair_grp_csds{p_i, g_i}.auto_b(pos_g, :, 2) = 1e12 * window_mean_1d(pb_r, c_rev, rg);
                                 pair_grp_csds{p_i, g_i}.cross_ab(pos_g, :, 2) = 1e12 * window_mean_1d(cr_r, c_rev, rg);
-                            end
                         end
                     end
                 end
@@ -380,24 +384,30 @@ for s_idx = 1:numel(settings)
         subdivisions = 4;
         iterations = 20;
         parfor (p_i = 1:n_pairs, workers * (workers > 1))
-            active_cols = pair_active_cols{p_i};
             pair_trgc = nan(n_f, n_t);
-            if ~isempty(active_cols)
-                gc_p = nan(2, 2, n_f, numel(active_cols));
-                for g_i = 1:n_grp
-                    grp_meta = trgc_groups{g_i};
-                    csd_s = pair_grp_csds{p_i, g_i};
-                    [fit_gc, ~] = group_gc_wilson( ...
-                        double(grp_meta.fit_hz(:)'), csd_s.auto_a, csd_s.auto_b, csd_s.cross_ab, ...
-                        residual_limit, subdivisions, iterations);
-                    gc_p(:, :, double(grp_meta.output_index(:)'), :) = ...
-                        fit_gc(:, :, double(grp_meta.keep_index(:)'), :);
+            eligible_count = 0;
+            for g_i = 1:n_grp
+                active_cols = pair_active_cols{p_i, g_i};
+                if isempty(active_cols)
+                    continue;
                 end
+                grp_meta = trgc_groups{g_i};
+                csd_s = pair_grp_csds{p_i, g_i};
+                [fit_gc, ~] = group_gc_wilson( ...
+                    double(grp_meta.fit_hz(:)'), csd_s.auto_a, csd_s.auto_b, csd_s.cross_ab, ...
+                    residual_limit, subdivisions, iterations);
+                gc_p = fit_gc(:, :, double(grp_meta.keep_index(:)'), :);
+                output_idx = double(grp_meta.output_index(:)');
                 contrast = reshape( ...
                     (gc_p(1, 1, :, :) - gc_p(1, 2, :, :)) - (gc_p(2, 1, :, :) - gc_p(2, 2, :, :)), ...
-                    n_f, numel(active_cols));
-                pair_trgc(:, active_cols) = contrast;
-                trgc_cov(p_i) = mean(isfinite(contrast(:)));
+                    numel(output_idx), numel(active_cols));
+                valid_cells = reshape(mask_trgc(p_i, output_idx, active_cols), size(contrast));
+                contrast(~valid_cells) = nan;
+                pair_trgc(output_idx, active_cols) = contrast;
+                eligible_count = eligible_count + nnz(valid_cells);
+            end
+            if eligible_count
+                trgc_cov(p_i) = nnz(isfinite(pair_trgc)) / eligible_count;
             end
             trgc_cells{p_i} = pair_trgc;
         end

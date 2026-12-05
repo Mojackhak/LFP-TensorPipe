@@ -1,4 +1,4 @@
-"""Scalar baseline normalization for maintained PD paper tables."""
+"""Phase baseline normalization for scalar and frequency-indexed PD tables."""
 
 from __future__ import annotations
 
@@ -18,10 +18,11 @@ def normalize_df(
     baseline: Mapping[str, Any],
     value_col: str = "Value",
 ) -> pd.DataFrame:
-    """Subtract each group's scalar baseline mean and drop baseline-less groups."""
+    """Subtract each group's baseline at matching coordinates and preserve row order."""
     group_keys = [group_cols] if isinstance(group_cols, str) else list(group_cols)
     work = df.reset_index(drop=True)
-    normalized = np.full(len(work), np.nan, dtype=float)
+    spectral = any(isinstance(cell, pd.Series) for cell in work[value_col])
+    normalized = np.full(len(work), np.nan, dtype=object if spectral else float)
     drop_mask = np.zeros(len(work), dtype=bool)
 
     for _, group in work.groupby(group_keys, observed=True, dropna=False):
@@ -29,6 +30,20 @@ def normalize_df(
         baseline_mask = np.ones(len(group), dtype=bool)
         for key, value in baseline.items():
             baseline_mask &= group[key].to_numpy() == value
+
+        if spectral:
+            references = [
+                cell for cell in group.loc[baseline_mask, value_col]
+                if isinstance(cell, pd.Series) and not cell_is_empty_or_all_nan(cell)
+            ]
+            if not references:
+                drop_mask[positions] = True
+                continue
+            center = pd.concat(references, axis=1).mean(axis=1)
+            for position, cell in zip(positions, group[value_col], strict=True):
+                if isinstance(cell, pd.Series):
+                    normalized[position] = (cell - center.reindex(cell.index)).rename(cell.name)
+            continue
 
         scalar_values = pd.Series(
             [

@@ -716,7 +716,9 @@ strict `BAD`/`EDGE` support-radius masks with estimator finite boundaries.
     `cfg.dpsszeromean = 'yes'` and `cfg.dpsscenter = 'earlier'`).
   - Raw Power and frequency-resolved connectivity (`Coh`, `|imCoh|`, `PLV`, `ciPLV`,
     `PLI`, `wPLI`, `TRGC`): `2–75 Hz` at `1.0 Hz` step (`74` bins).
-  - `PSI`: Low beta `[13, 20) Hz` and High beta `[20, 35] Hz` from the `2–75 Hz` grid.
+  - `PSI` uses frequencies strictly inside each beta band. The 1 Hz grid supplies
+    14–19 Hz for low beta (five adjacent products) and 21–34 Hz for high beta
+    (thirteen adjacent products).
   - `SpecParam` (`fixed` mode only): unsmoothed impulse-calibrated PSD fitted across
     `1–80 Hz` (`0.5 Hz` step, `peak_width_limits = (2.0, 8.0)`, `max_n_peaks = 8`,
     `min_peak_height = 0.15`, `peak_threshold = 2.0`, `QC R² >= 0.6`), scored and
@@ -727,7 +729,22 @@ strict `BAD`/`EDGE` support-radius masks with estimator finite boundaries.
   (`/Users/mojackhu/Github/brainstorm3`) for `ciPLV` and `PLI` (native Brainstorm
   `morlet_transform` + `bst_phase_sync` for Morlet; FieldTrip DPSS coefficients +
   `bst_phase_sync` for Multitaper).
+- **SpecParam QC agreement.** For each channel and estimator setting, pair the
+  LFP-TensorPipe and FieldTrip pass/fail decisions at the same eligible time
+  points (`mask_specparam`). Report the percentage of matching decisions and
+  Cohen’s κ. When both tools always pass or both always fail on a nonempty set
+  of eligible times, observed and expected agreement both equal 1. The standard
+  κ formula then gives `0/0`. By benchmark convention, report **κ = 1.0** for
+  that channel and include it in the channel median. With no eligible paired
+  times, both agreement measures are undefined (`NaN`).
+  - In the archived Multitaper results, both tools passed at every eligible time
+    on 13 of 24 channels (100% observed agreement on each). The median κ across
+    all 24 channels is **1.0** under this convention. The median for the other
+    11 channels, where the standard formula is defined, is **0.315794**.
 - **Decoupled stages and invalidation**:
+  - Clinical pair masks use both constituent channel identities. Each TRGC fit
+    group uses its own valid window centers in forward and reversed time.
+    Fully masked representative surfaces are rendered as missing data.
   - `paper/pd/validation/clinical_build_tensor_benchmark.py` (`prepare`, `compute-lfp`,
     `compute-fieldtrip`, `compute-fieldtrip-spectral`, `compute-brainstorm`, `score`) and
     `paper/pd/validation/run_fieldtrip_clinical.m` archive matched inputs, paired

@@ -16,7 +16,7 @@ from lfptensorpipe.ground_truth.connectivity import coherency_truth, coupling_sc
 
 from .connectivity_stats import COMPARISONS, STATES, TOOLS, _band_agreement
 from .connectivity_undirected import BRAINSTORM_METRICS, FIELDTRIP_METRICS, LABELS, load_design
-from .connectivity_viz import render_truth_figures
+from .connectivity_viz import _phase_comparisons, render_truth_figures
 
 
 CONDITIONS = ("Coupled", "Independent")
@@ -24,12 +24,6 @@ BRAINSTORM_TOOLS = {
     "morlet": ("LFP-TensorPipe", "Brainstorm"),
     "multitaper": ("LFP-TensorPipe", "FieldTrip DPSS + Brainstorm"),
 }
-
-
-def _phase_comparisons(tools):
-    baseline, comparator = tools
-    right = f"({comparator})" if " + " in comparator else comparator
-    return f"{baseline} − truth", f"{comparator} − truth", f"{baseline} − {right}"
 
 
 def _analytic_truth(metric, archive, design):
@@ -236,25 +230,29 @@ def _score(metric, archive, output, design, *, use_brainstorm=False):
     return values, frequency_errors, seed_errors, comparisons
 
 
+def render_scored_metric(metric: str, data: Path, figures: Path) -> list[Path]:
+    """Render an archived C1 comparison into a fresh figure directory."""
+    with np.load(data / "surfaces.npz") as archive:
+        values = dict(archive)
+    protocol = json.loads((data / "protocol.json").read_text())
+    if "tools_by_setting" in protocol:
+        values["tools_by_setting"] = np.asarray([
+            protocol["tools_by_setting"][str(setting)] for setting in values["setting_ids"]
+        ])
+    values["estimates"] = values["estimates"][:, :, 0]
+    values["steady"] = values["steady"][:, :, :, 0]
+    return render_truth_figures(
+        figures, metric, values, pd.read_csv(data / "frequency_mae.csv"),
+        pd.read_csv(data / "seed_mae.csv"), metric_label=LABELS[metric],
+        tools=tuple(values["tools"]), comparisons=tuple(protocol["comparison_labels"]),
+    )
+
+
 def _render_comparison_metric(metric, archive, output, design, *, use_brainstorm=False):
-    values, frequency_errors, seed_errors, comparisons = _score(
-        metric, archive, output, design, use_brainstorm=use_brainstorm,
-    )
-    if use_brainstorm:
-        display = {
-            source: target
-            for names in BRAINSTORM_TOOLS.values()
-            for source, target in zip(_phase_comparisons(names), comparisons, strict=True)
-        }
-        frequency_errors = frequency_errors.assign(comparison=frequency_errors.comparison.map(display))
-        seed_errors = seed_errors.assign(comparison=seed_errors.comparison.map(display))
-    views = values | {"estimates": values["estimates"][:, :, 0], "steady": values["steady"][:, :, :, 0]}
-    paths = render_truth_figures(
-        output / metric / "figures", metric, views, frequency_errors, seed_errors,
-        metric_label=LABELS[metric], tools=tuple(values["tools"]), comparisons=comparisons,
-    )
-    print(f"Scored and rendered {LABELS[metric]}.", flush=True)
-    return paths
+    data = output / metric / "data"
+    if not (data / "surfaces.npz").exists():
+        _score(metric, archive, output, design, use_brainstorm=use_brainstorm)
+    return render_scored_metric(metric, data, output / metric / "figures")
 
 
 def render(archive: Path, output: Path) -> list[Path]:

@@ -249,6 +249,12 @@ def _seed_error(
     _save_pdf(fig, path, top_label=method.title())
 
 
+def _phase_comparisons(tools):
+    baseline, comparator = tools
+    right = f"({comparator})" if " + " in comparator else comparator
+    return f"{baseline} − truth", f"{comparator} − truth", f"{baseline} − {right}"
+
+
 def render_truth_figures(
     figures, metric, values, frequency_errors, seed_errors, *, metric_label="Coherence",
     tools=TOOLS, comparisons=COMPARISONS,
@@ -284,6 +290,9 @@ def render_truth_figures(
         for method in ("morlet", "multitaper"):
             suffix = f"_{method}"
             indices = order[methods[order] == method]
+            if "tools_by_setting" in values and len(indices):
+                tools = tuple(values["tools_by_setting"][indices[0]])
+                comparisons = _phase_comparisons(tools)
             names = [labels[index] for index in indices]
             path = figures / f"{metric}_tfr_estimates{suffix}.pdf"
             _heatmap(path, values, estimates[indices], names, tools, 1, metric_label=metric_label)
