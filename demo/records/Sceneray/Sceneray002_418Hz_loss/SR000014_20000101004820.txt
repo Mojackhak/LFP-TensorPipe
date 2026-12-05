@@ -1,0 +1,50 @@
+[Version Info]
+App Version                   1.1.0.23836                   
+Firmware Version              1.0.3.3953                    
+
+[IPG SN]
+SR000014
+
+[Parameters]
+Brain                         left, right                   
+Gain                          200                           
+Time Out                      5 minute                      
+Channel                       13                            
+Total Time                    0h,5m,30s                     
+Electrodes                    7-0,7-1,7-2,7-3,15-8,15-9,15-10,15-11
+
+[FFT]
+Sample Frequency              418.4                           
+Sample Number                 2048                          
+Sample Step                   256                           
+
+[Start Time (Beijing)]
+2000-01-01 00:48:22.000
+
+[End Time (Beijing)]
+2000-01-01 00:50:15.000
+
+[Exit State]
+State                         Force Exit                    
+Time                          2000-01-01 00:50:15           
+
+[Package Loss]
+7575
+7597
+7727
+7739
+7781
+9254
+9276
+Loss Rate                     0.0742863%                    
+
+[BaseLine]
+Channel 1                     133.405                       
+Channel 2                     1337.73                       
+Channel 3                     -910.013                      
+Channel 4                     1091.96                       
+Channel 5                     -450.478                      
+Channel 6                     36.9173                       
+Channel 7                     1486.47                       
+Channel 8                     1020.88                       
+

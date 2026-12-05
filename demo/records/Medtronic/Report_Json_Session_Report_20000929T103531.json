@@ -10,16 +10,16 @@
   "ProgrammerVersion": "3.0.1098",
   "PatientInformation": {
     "Initial": {
-      "PatientFirstName": "PATIENT_NAME_REDACTED",
-      "PatientLastName": "PATIENT_NAME_REDACTED",
+      "PatientFirstName": "Medtronic001",
+      "PatientLastName": "Medtronic001",
       "PatientGender": "PATIENT_FIELD_REDACTED",
       "PatientId": "",
       "ClinicianNotes": "",
       "Diagnosis": "PATIENT_FIELD_REDACTED"
     },
     "Final": {
-      "PatientFirstName": "PATIENT_NAME_REDACTED",
-      "PatientLastName": "PATIENT_NAME_REDACTED",
+      "PatientFirstName": "Medtronic001",
+      "PatientLastName": "Medtronic001",
       "PatientGender": "PATIENT_FIELD_REDACTED",
       "PatientId": "",
       "ClinicianNotes": "",
@@ -30,7 +30,7 @@
     "Initial": {
       "Neurostimulator": "Percept PC",
       "NeurostimulatorModel": "B35200",
-      "NeurostimulatorSerialNumber": "DEVICE_SERIAL_REDACTED",
+      "NeurostimulatorSerialNumber": "DEMO000001",
       "NeurostimulatorLocation": "InsLocation.CHEST_RIGHT",
       "ImplantDate": "2000-08-23T13:45:32Z",
       "DeviceDateTime": "2000-09-29T10:35:54Z",
@@ -48,7 +48,7 @@
     "Final": {
       "Neurostimulator": "Percept PC",
       "NeurostimulatorModel": "B35200",
-      "NeurostimulatorSerialNumber": "DEVICE_SERIAL_REDACTED",
+      "NeurostimulatorSerialNumber": "DEMO000001",
       "NeurostimulatorLocation": "InsLocation.CHEST_RIGHT",
       "ImplantDate": "2000-08-23T13:45:32Z",
       "DeviceDateTime": "2000-09-29T11:51:05Z",
@@ -1753001,13 +1753001,13 @@
   "PatientEvents": {
     "Initial": [
       {
-        "EventName": "外周刺激",
+        "EventName": "Event 1",
         "Additional Behavior": "LFP"
       }
     ],
     "Final": [
       {
-        "EventName": "外周刺激",
+        "EventName": "Event 1",
         "Additional Behavior": "LFP"
       }
     ]

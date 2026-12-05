@@ -1,0 +1,32 @@
+Part 1: Information
+IPG SN: PINS000002
+IPG version: 01-V1.0.1.1,02-V1.0.1.0
+PCBA SN: 000002
+PCBA version: G106RS_V4
+Sampling device: S502
+Sampling device version: V2.3.3
+---------------------------------------------
+Part 2: Sampling parameter
+Sampling channel: CH1_8+1-,CH2_8+2-,CH3_8+3-,CH4_8+4-,CH5_8+5-,CH6_8+6-,CH7_8+7-
+Sampling mode: Fixed frequency sampling
+Sampling rate: 500Hz
+Active charge balanced: ON
+Sense blanking duration: 1500μs
+ECG artifact correction: ON
+Sampling start time: 2001-01-01 00:00:01.024
+Sampling duration: 15min
+---------------------------------------------
+Part 3: Initial stimulation parameter
+Stimulation output: OFF
+Stimulation mode: Voltage
+Lead information: Lead 1-Left Brain,Lead 2-Right Brain
+Stimulation parameters: Program,Electrode,Amp,PW,Freq
+Lead 1-P1,C+3-,3.50,90,130
+Lead 1-P2,C+1-,1.00,60,130
+Lead 2-P1,C+7-,3.50,100,130
+Lead 2-P2,C+5-,1.00,60,130
+---------------------------------------------
+Part 4: Packet loss
+Packet loss count: 40
+Packet loss rate: 0.47%
+Packet loss detail: 7493,7894~7898,7900,7930~7931,8247~8249,8254~8257,8261,8294~8299,8312~8328
