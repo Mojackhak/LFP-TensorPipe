@@ -658,3 +658,35 @@ To regenerate the 20 F4 inputs, run `f4_equivalence.run_implementation_equivalen
   under `/Volumes/VAL/pd/summary/benchmarks/signal_repair_validation/`.
 - Workflow position: standalone `compute` / `plot` / `all` validation runner
   for `Signal Repair` single-sample peak interpolation.
+
+### Build Tensor runtime benchmark figures
+
+Render three unnumbered transparent vector PDF panels from the archived 60 s
+Apple M6 Mac mini `Build Tensor` timing run
+(`/Volumes/VAL/pd/summary/benchmarks/build_tensor/mac_mini_macos/60s/`,
+reading `single_runs.csv` and `group_runs.csv`) using
+`paper/pd/validation/build_tensor_runtime_viz.py`.
+
+```sh
+conda run -n lfptp python -m paper.pd.validation.build_tensor_runtime_viz
+```
+
+Pass `--benchmark` to select another 60 s archive root and `--output` to
+override the default destination
+(`/Volumes/VAL/pd/summary/benchmarks/build_tensor/mac_mini_macos/figures/`).
+Rendering reads archived CSV measurements only and does not trigger benchmark
+recomputation.
+
+All three panels follow [publication plot parameters](PLOT_PARAMETERS.md):
+Arial Unicode MS (`pdf.fonttype = 42`), 7 pt axis and bold top-strip labels,
+6 pt tick labels and legends, 0.60 pt left/bottom spines, major ticks, bar
+outlines, and legend frames, 1.00 pt data curves, `grid=False`, ordered NPG
+colors starting at `#E64B35`, 4.5 mm `#D7E3E0` top strips with 2.0 mm padding
+drawn via `visualpaper._add_strips_mm`, and transparent 600 dpi vector PDF
+export.
+
+| Output PDF | Content (60 s, 500 Hz, 8 ch / 6 pairs, 5–45 Hz baseline) | Geometry |
+| --- | --- | --- |
+| `runtime_metrics_60s.pdf` | Vertical barplot (median wall time with 3 formal repeat points and numeric annotations) across all 11 single metrics (including `fixed`, `knee`, and `fixed_floor` SpecParam), combined 6 undirected metrics, and all 11 metrics combined at 75% CPU (9 slots), grouped into Local, Undirected, Directed, and Combined families using the first four NPG colors. | 96 × 25 mm plotting box |
+| `runtime_cpu_scaling.pdf` | Wall time versus CPU slot budget (`1, 3, 6, 9, 12` slots on the 12-core host) for `All 11 (fixed)`, `TRGC`, `All 6 undirected`, and `PSI`, with a dotted reference line at the default 75% budget (9 slots) and 3 repeat points per setting. | 30 × 25 mm plotting box |
+| `runtime_parameter_scaling.pdf` | 1×4 faceted grouped barplot at 75% CPU comparing `TRGC`, `SpecParam (fixed)`, and `Coherence` across `Hop (s)` (`0.1, 0.05, 0.025`), `Freq. step (Hz)` (`1.0, 0.5`), `Method` (`Morlet, Multitaper`), and `Sample rate (Hz)` (`250, 500`) on a shared 0–45 s y-axis with 3 repeat points per bar. | `(30, 25, 25, 25) × 25 mm` boxes, 3 mm gaps |
