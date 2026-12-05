@@ -105,7 +105,6 @@ class MainWindowPreprocChannelsMixin:
         source = resolve_preproc_step_source(context, "ecg_artifact_removal")
         if source is None:
             self._preproc_ecg_available_channels = ()
-            self._preproc_ecg_selected_channels = ()
             if self._preproc_ecg_channels_button is not None:
                 self._preproc_ecg_channels_button.setText("Select Channels (0/0)")
                 self._preproc_ecg_channels_button.setEnabled(False)
@@ -113,17 +112,18 @@ class MainWindowPreprocChannelsMixin:
         _, raw_path = source
         channels = tuple(self._read_channel_names_from_raw(raw_path))
         self._preproc_ecg_available_channels = channels
-        self._preproc_ecg_selected_channels = self._intersect_channels(
-            channels,
-            self._preproc_ecg_selected_channels,
-            preserve_empty=True,
-        )
+        if channels:
+            self._preproc_ecg_selected_channels = self._intersect_channels(
+                channels,
+                self._preproc_ecg_selected_channels,
+                preserve_empty=True,
+            )
         if self._preproc_ecg_channels_button is not None:
             self._preproc_ecg_channels_button.setEnabled(bool(channels))
             self._preproc_ecg_channels_button.setText(
                 self._format_channel_button_text(
                     "Select Channels",
-                    self._preproc_ecg_selected_channels,
+                    self._preproc_ecg_selected_channels if channels else (),
                     channels,
                 )
             )

@@ -231,7 +231,11 @@ class MainWindowPreprocStageMixin:
             self._preproc_annotations_mark_filter_edges
             or self._preproc_ecg_review_params.get("mark_filter_edges")
         )
-        if marking_requested and not filter_edge_marking_available(resolver):
+        if (
+            marking_requested
+            and filter_route_ready
+            and not filter_edge_marking_available(resolver)
+        ):
             self._preproc_annotations_mark_filter_edges = False
             self._preproc_ecg_review_params = {"mark_filter_edges": False}
         annotation_rows, _ = self._annotations_table_rows()
