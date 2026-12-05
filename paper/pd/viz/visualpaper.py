@@ -1472,7 +1472,6 @@ def _plot_interaction_scalar_grid(
     )
 
     x_offset = int(x_log)
-    x_to_num = {str(lv): i + x_offset for i, lv in enumerate(x_levels)}
 
     global_y_limits_spec = y_limits if not isinstance(y_limits, dict) else None
     y_limits_use = (

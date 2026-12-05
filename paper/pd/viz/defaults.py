@@ -5,9 +5,8 @@ import pandas as pd
 from pathlib import Path
 from paper.pd.viz import visualpaper as vdf
 import matplotlib.pyplot as plt
-import nibabel as nib
 from cmcrameri import cm
-from typing import Any, Final, Literal, List
+from typing import Final, Literal
 
 
 #%% configuration
@@ -364,9 +363,6 @@ series_cfg = {
     'title_fontsize': font_size,
     'axis_label_fontsize': font_size,
     'tick_label_fontsize': tick_label_size,
-
-    # legend
-    'legend_fontsize': font_size,
 
     # absolute gaps between panels (inner-box to inner-box)
     'boxsize': boxsize,

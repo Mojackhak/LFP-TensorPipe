@@ -17,12 +17,12 @@ for _path in (_REPO_ROOT, _SRC_ROOT):
     if _path.exists() and _path_text not in sys.path:
         sys.path.insert(0, _path_text)
 
-from paper.pd.merge.core import (
+from paper.pd.merge.core import (  # noqa: E402 (standalone source entry point)
     collect_feature_inventory,
     export_merge_tables,
     inventory_frame,
 )
-from paper.pd.specs import (
+from paper.pd.specs import (  # noqa: E402 (standalone source entry point)
     DEFAULT_MERGE_SPEC,
     DEFAULT_PROJECT_ROOT,
     DEFAULT_STRICT_SELECTION,

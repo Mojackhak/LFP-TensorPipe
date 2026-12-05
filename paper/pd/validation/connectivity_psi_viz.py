@@ -17,7 +17,7 @@ from ..viz import visualpaper as vp
 from .connectivity_stats import COMPARISONS, STATES, TOOLS
 from .connectivity_trgc_viz import _limit
 from .connectivity_viz import COLORS, COMMON_STYLE, PLOT_STYLE, _setting_labels
-from .spectral_viz import DPI, TOP_STRIP_STYLE, _save_pdf
+from .spectral_viz import DPI, _save_pdf
 
 
 BAND_LABELS = ("Low β", "High β")

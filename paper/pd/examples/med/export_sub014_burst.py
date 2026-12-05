@@ -13,7 +13,7 @@ for _path in (_REPO_ROOT, _SRC_ROOT):
     if _path_str not in sys.path:
         sys.path.insert(0, _path_str)
 
-from paper.pd.examples.med.workflow import EXAMPLE_SUBJECT, export_subject_burst_example
+from paper.pd.examples.med.workflow import EXAMPLE_SUBJECT, export_subject_burst_example  # noqa: E402 (standalone source entry point)
 
 
 def _build_parser() -> argparse.ArgumentParser:
