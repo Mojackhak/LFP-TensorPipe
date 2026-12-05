@@ -372,14 +372,9 @@ class AlignmentMethodParamsDialog(QDialog):
             )
 
     def _on_cue_pair_apply(self, *, update: bool = False) -> None:
-        cue = self._cue_label_combo.currentData()
-        response = self._response_label_combo.currentData()
-        if (
-            not cue
-            or not response
-            or self._cue_label_combo.currentText() != cue
-            or self._response_label_combo.currentText() != response
-        ):
+        cue = self._cue_label_combo.currentText().strip()
+        response = self._response_label_combo.currentText().strip()
+        if self._cue_label_combo.findData(cue) < 0 or self._response_label_combo.findData(response) < 0:
             self._show_warning(
                 "Align Epochs Params", "Select a unique cue and response label."
             )
@@ -621,8 +616,8 @@ class AlignmentMethodParamsDialog(QDialog):
     def _draft_text(value: Any) -> str:
         if value is None:
             return ""
-        if isinstance(value, (int, float)) and not isinstance(value, bool):
-            return f"{value:g}"
+        if isinstance(value, float):
+            return str(value).removesuffix(".0")
         return str(value)
 
     def _collect_candidate_params(self, *, strict: bool = True) -> dict[str, Any]:

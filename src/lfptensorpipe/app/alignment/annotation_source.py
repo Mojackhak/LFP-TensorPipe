@@ -23,7 +23,7 @@ def _load_unique_annotation_labels(
             read_raw_fif_fn = mne.io.read_raw_fif
         raw = read_raw_fif_fn(str(raw_path), preload=False, verbose="ERROR")
         labels = sorted(
-            set(str(item) for item in raw.annotations.description if str(item).strip())
+            {str(item).strip() for item in raw.annotations.description if str(item).strip()}
         )
         if hasattr(raw, "close"):
             raw.close()
@@ -53,7 +53,7 @@ def load_alignment_annotation_events(
     try:
         events: dict[str, list[float]] = {}
         for label, onset in zip(raw.annotations.description, raw_relative_onsets(raw)):
-            events.setdefault(str(label), []).append(float(onset))
+            events.setdefault(str(label).strip(), []).append(float(onset))
         return {label: tuple(onsets) for label, onsets in events.items()}
     finally:
         raw.close()
@@ -91,14 +91,18 @@ def explicit_alignment_annotation_error(
     """Resolve the actual source labels of a normalized explicit configuration."""
     if "cue_response" in params:
         return cue_response_annotation_error(params["cue_response"], events)
-    counts: dict[str, int] = {}
+    by_label: dict[str, list[float]] = {}
     for label, onsets in events.items():
-        key = label.strip().lower()
-        counts[key] = counts.get(key, 0) + len(onsets)
+        by_label.setdefault(label.strip().lower(), []).extend(onsets)
     for group in params["event_groups"]:
+        previous = None
         for label in group:
-            if counts.get(label.lower()) != 1:
+            times = by_label.get(label.lower(), [])
+            if len(times) != 1:
                 return f"Expected one annotation per event-group label: {label}."
+            if previous is not None and times[0] <= previous:
+                return f"Event-group annotations must occur in order: {group}."
+            previous = times[0]
     return None
 
 

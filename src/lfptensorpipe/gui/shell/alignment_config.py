@@ -83,6 +83,15 @@ class MainWindowAlignmentConfigMixin:
         )
         if not ok:
             raise ValueError(message)
+        if "cue_response" in normalized_params or "event_groups" in normalized_params:
+            context = self._record_context()
+            if context is None:
+                raise ValueError("Select a record before exporting explicit annotations.")
+            message = explicit_alignment_annotation_error(
+                normalized_params, self._load_alignment_annotation_events_runtime(context)
+            )
+            if message:
+                raise ValueError(message)
         anchor_error = linear_anchor_selection_error(method_key, normalized_params)
         if anchor_error:
             raise ValueError(anchor_error)

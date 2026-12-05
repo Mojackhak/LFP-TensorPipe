@@ -39,7 +39,7 @@ class StackEpoch:
 
 
 def _match_label(desc: str, keep: Sequence[str], *, mode: MatchMode) -> str | None:
-    d = str(desc).lower()
+    d = str(desc).strip().lower()
     if mode == "exact":
         for k in keep:
             if d == str(k).lower():

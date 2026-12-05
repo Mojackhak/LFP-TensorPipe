@@ -1422,6 +1422,10 @@ Alignment/Features dependents stale. Other records remain unaffected.
 
 ### 6.7 PSD and TFR QC
 
+The time selection includes its first sample and excludes its upper bound.
+An even Multitaper window is centered on its right middle sample. For example,
+a 100-sample kernel fits at sample 50 of a 100-sample recording.
+
 | Control | What it does | What it affects | Availability / blocking rule |
 | --- | --- | --- | --- |
 | `Step` (Visualization) | Chooses which preprocess output the PSD/TFR QC views should read. | QC plotting source. | Always available once at least one eligible step exists. |
@@ -2246,6 +2250,11 @@ the default `bad` and `edge`. The checkbox tooltip lists the current fields.
 ![Align Epochs page.](assets/app-control-reference/controlref-basic-align-epochs.png)
 
 ### 8.1 Trials and Method Block
+
+Event selection trims surrounding whitespace from annotation labels. Explicit
+groups and cue/response pairs must identify unique events in chronological
+order in the selected record before export or execution. Clip duration limits
+include both endpoints and use the recorded annotation duration.
 
 | Control | What it does | What it affects | Availability / blocking rule |
 | --- | --- | --- | --- |

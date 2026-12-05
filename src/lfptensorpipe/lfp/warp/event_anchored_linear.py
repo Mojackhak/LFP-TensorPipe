@@ -51,7 +51,7 @@ def has_drop_annotations_between(
     for onset, dur, desc in zip(
         raw_relative_onsets(raw), raw.annotations.duration, raw.annotations.description
     ):
-        d = str(desc).lower()
+        d = str(desc).strip().lower()
         if not any((d == s) if drop_mode == "exact" else (s in d) for s in drop):
             continue
         a0, a1 = float(onset), float(onset) + float(dur)
@@ -117,7 +117,6 @@ def _extract_named_events_from_annotations(
     event_tokens: Sequence[str],
     *,
     mode: MatchMode = "exact",
-    strip_descriptions: bool = False,
 ) -> Dict[str, np.ndarray]:
     """Collect onset times (seconds) for each event token using match mode."""
     if mode not in ("substring", "exact"):
@@ -135,9 +134,7 @@ def _extract_named_events_from_annotations(
 
     out: Dict[str, List[float]] = {name: [] for name in keys}
     for onset, desc in zip(raw_relative_onsets(raw), raw.annotations.description):
-        d = str(desc).lower()
-        if strip_descriptions:
-            d = d.strip()
+        d = str(desc).strip().lower()
         for token in keys:
             is_match = (d == token) if mode == "exact" else (token in d)
             if is_match:
@@ -513,7 +510,6 @@ def grouped_linear_warper(
         raw,
         [label for group in event_groups for label in group],
         mode="exact",
-        strip_descriptions=True,
     )
     epochs = []
     diagnostics = {
@@ -643,7 +639,7 @@ def cue_response_warper(raw, *, config, anno_drop=None, drop_mode="substring"):
     target, _tokens, keys = _resolve_linear_anchor_config(anchors)
     events = {}
     for onset, label in zip(raw_relative_onsets(raw), raw.annotations.description):
-        events.setdefault(str(label), []).append(float(onset))
+        events.setdefault(str(label).strip(), []).append(float(onset))
     epochs = []
     tolerance = config.get("response_tolerance_s")
     target_rt = config["response_target_s"]
