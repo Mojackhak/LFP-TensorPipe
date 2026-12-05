@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from .common import *  # noqa: F403
+from lfptensorpipe.gui.state import filter_cleanline_channel_thresholds
 from lfptensorpipe.preproc.notch import (
     MODEL_LABELS,
     default_notch_model,
@@ -326,6 +327,7 @@ class FilterAdvanceDialog(QDialog):
 
     def _apply_to_fields(self, params: dict[str, Any]) -> None:
         self._loading_fields = True
+        params = filter_cleanline_channel_thresholds(params, self._channel_names)
         model = params.get("notch_model") or default_notch_model()
         self._model_enabled.setChecked(model.get("enabled", False))
         method = model.get("method", default_notch_model()["method"])
@@ -492,22 +494,14 @@ class FilterAdvanceDialog(QDialog):
         dialog.setWindowTitle("CleanLine channel thresholds")
         dialog.resize(480, 400)
         layout = QVBoxLayout(dialog)
-        layout.addWidget(
-            QLabel(
-                "Blank = global Significance threshold. Clear absent-channel overrides to remove them."
-            )
-        )
-        names = list(dict.fromkeys([*self._channel_names, *self._channel_thresholds]))
+        layout.addWidget(QLabel("Blank = global Significance threshold."))
+        names = list(dict.fromkeys(self._channel_names))
         table = QTableWidget(len(names), 2)
         table.setHorizontalHeaderLabels(["Channel", "Significance threshold"])
         table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         for row, name in enumerate(names):
             item = QTableWidgetItem(name)
             item.setFlags(item.flags() & ~Qt.ItemIsEditable)
-            if name not in self._channel_names:
-                item.setToolTip(
-                    "Absent from current Filter input; clear the override to remove it."
-                )
             table.setItem(row, 0, item)
             table.setItem(
                 row,

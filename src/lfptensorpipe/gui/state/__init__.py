@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from .normalizers import (
     deep_merge_dict,
+    filter_cleanline_channel_thresholds,
+    has_cleanline_channel_thresholds,
     nested_get,
     nested_set,
     default_preproc_filter_basic_params,
@@ -21,6 +23,8 @@ from .normalizers import (
 
 __all__ = [
     "deep_merge_dict",
+    "filter_cleanline_channel_thresholds",
+    "has_cleanline_channel_thresholds",
     "nested_get",
     "nested_set",
     "default_preproc_filter_basic_params",

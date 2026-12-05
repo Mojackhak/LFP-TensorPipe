@@ -743,10 +743,12 @@ detections. CleanLine refits amplitude and phase before subtraction. Whole-segme
 `mark filter edges` in Filter and in reviews using that Filter's support.
 
 CleanLine's Significance threshold is an F-test p-value threshold: smaller values
-remove fewer components. Configure accepts per-channel values, or blank cells
-that inherit the global threshold. An active override for an absent channel must
-be cleared. Search radius controls frequency search and noise-band exclusion
-when Limit over-subtraction is enabled.
+remove fewer components. Configure lists the current record's channels and
+accepts per-channel values, or blank cells that inherit the global threshold.
+Overrides for channels absent from the current record (for example, from saved
+defaults) are automatically omitted in the GUI while remaining in saved
+defaults for records that include those channels. Search radius controls
+frequency search and noise-band exclusion when Limit over-subtraction is enabled.
 
 All four models have independent Limit over-subtraction controls. Regression
 uses its fitting windows to scale each reconstructed target. removePLI scales
