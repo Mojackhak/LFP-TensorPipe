@@ -70,6 +70,7 @@ CONTRACT_CHECK_ORDER: tuple[str, ...] = (
 
 _REWEIGHTED_LTS_MAD_SCALE: float = 1.4826
 _REWEIGHTED_LTS_INLIER_Z: float = 3.5
+_REWEIGHTED_LTS_MIN_SPAN_RATIO: float = 0.25
 EQUIVALENCE_AUDIT_TOL_MS: float = 1e-8
 
 
@@ -607,6 +608,7 @@ def _vectorized_estimate_batch(
         return intercept / slope, slope
 
     h = (n // 2) + 1
+    min_span = _REWEIGHTED_LTS_MIN_SPAN_RATIO * float(np.ptp(ext_times))
     idx_i, idx_j = np.triu_indices(n, k=1)
     dx = ext_times[idx_j] - ext_times[idx_i]
     cand_span = np.abs(dx)
@@ -618,7 +620,16 @@ def _vectorized_estimate_batch(
         - (cand_k[:, :, None] * ext_times[None, None, :] + cand_b[:, :, None])
     ) ** 2
     res2_masked = np.where(cand_k[:, :, None] > 0.0, res2, np.inf)
-    trimmed_sse = np.sum(np.partition(res2_masked, h - 1, axis=-1)[:, :, :h], axis=-1)
+    rank_res2 = res2_masked.copy()
+    cand_cols = np.arange(idx_i.size)
+    rank_res2[:, cand_cols, idx_i] = -1.0
+    rank_res2[:, cand_cols, idx_j] = -1.0
+    h_order = np.argsort(rank_res2, axis=-1, kind="stable")[:, :, :h]
+    trimmed_sse = np.sum(np.take_along_axis(res2_masked, h_order, axis=-1), axis=-1)
+    h_spans = np.ptp(ext_times[h_order], axis=-1)
+    span_ok = (h_spans >= min_span) & np.isfinite(trimmed_sse)
+    has_span_ok = np.any(span_ok, axis=-1, keepdims=True)
+    trimmed_sse = np.where(has_span_ok & ~span_ok, np.inf, trimmed_sse)
 
     min_sse = np.min(trimmed_sse, axis=-1, keepdims=True)
     tol = 1e-18 * np.maximum(1.0, min_sse)
@@ -627,8 +638,7 @@ def _vectorized_estimate_batch(
     best_c = np.argmax(tied_span, axis=-1)
 
     row_idx = np.arange(batch_size)
-    best_res2 = res2[row_idx, best_c, :]
-    h_idx = np.argsort(best_res2, axis=-1, kind="stable")[:, :h]
+    h_idx = h_order[row_idx, best_c, :]
     x_h = ext_times[h_idx]
     y_h = np.take_along_axis(y, h_idx, axis=-1)
     xh_mean = np.mean(x_h, axis=-1, keepdims=True)
@@ -644,13 +654,16 @@ def _vectorized_estimate_batch(
     )
     inliers = res_s <= (_REWEIGHTED_LTS_INLIER_Z * scale_s[:, None])
     counts = np.sum(inliers, axis=-1)
+    inlier_max = np.max(np.where(inliers, ext_times[None, :], -np.inf), axis=-1)
+    inlier_min = np.min(np.where(inliers, ext_times[None, :], np.inf), axis=-1)
+    inlier_span = inlier_max - inlier_min
     w = inliers.astype(float)
     w_sum = np.maximum(np.sum(w, axis=-1), 1.0)
     x_bar = np.sum(w * ext_times[None, :], axis=-1) / w_sum
     y_bar = np.sum(w * y, axis=-1) / w_sum
     dx_in = ext_times[None, :] - x_bar[:, None]
     denom = np.sum(w * (dx_in**2), axis=-1)
-    valid_refit = (counts >= h) & (denom > 0.0)
+    valid_refit = (counts >= h) & (denom > 0.0) & (inlier_span >= min_span)
     k_final = np.where(
         valid_refit,
         np.sum(w * dx_in * (y - y_bar[:, None]), axis=-1)

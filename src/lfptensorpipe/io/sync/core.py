@@ -34,6 +34,7 @@ DEFAULT_SYNC_ESTIMATOR_BY_MODE: dict[bool, SyncEstimator] = {
 _REWEIGHTED_LTS_MAD_SCALE: float = 1.4826
 _REWEIGHTED_LTS_INLIER_Z: float = 3.5
 _EXACT_2D_LTS_MAX_PAIRS: int = 30
+_REWEIGHTED_LTS_MIN_SPAN_RATIO: float = 0.25
 
 
 def resolve_sync_estimator(
@@ -86,12 +87,16 @@ def _fit_lag_only_reweighted_lts(
 def _fit_linear_theil_sen(
     ext_arr: np.ndarray,
     y: np.ndarray,
+    *,
+    min_span: float = 0.0,
 ) -> tuple[float, float]:
     """Standard Theil-Sen median-slope linear estimator."""
     n = int(ext_arr.size)
     idx_i, idx_j = np.triu_indices(n, k=1)
     dx = ext_arr[idx_j] - ext_arr[idx_i]
-    valid = dx != 0.0
+    valid = (np.abs(dx) >= min_span) & (dx != 0.0) if min_span > 0.0 else dx != 0.0
+    if not np.any(valid):
+        valid = dx != 0.0
     if not np.any(valid):
         raise ValueError(
             "Correct sfreq requires distinct paired times on both clocks."
@@ -107,13 +112,14 @@ def _fit_linear_reweighted_lts(
     y: np.ndarray,
     sfreq_before_hz: float,
 ) -> tuple[float, float]:
-    """Deterministic 2D Reweighted-LTS linear estimator with half-sample scale floor."""
+    """Deterministic 2D Reweighted-LTS linear estimator with span and scale guards."""
     n = int(ext_arr.size)
     if n <= 3:
         slope, intercept = np.polyfit(ext_arr, y, 1)
         return float(slope), float(intercept)
 
     h = (n // 2) + 1
+    min_span = _REWEIGHTED_LTS_MIN_SPAN_RATIO * float(np.ptp(ext_arr))
     if n <= _EXACT_2D_LTS_MAX_PAIRS:
         idx_i, idx_j = np.triu_indices(n, k=1)
         dx = ext_arr[idx_j] - ext_arr[idx_i]
@@ -125,27 +131,38 @@ def _fit_linear_reweighted_lts(
         if not np.any(pos):
             slope, intercept = np.polyfit(ext_arr, y, 1)
             return float(slope), float(intercept)
+        cand_i = idx_i[valid][pos]
+        cand_j = idx_j[valid][pos]
         cand_k = cand_k[pos]
         cand_b = cand_b[pos]
         cand_span = cand_span[pos]
 
         res2 = (y[None, :] - (cand_k[:, None] * ext_arr[None, :] + cand_b[:, None])) ** 2
-        trimmed_sse = np.sum(np.partition(res2, h - 1, axis=1)[:, :h], axis=1)
+        rank_res2 = res2.copy()
+        cand_rows = np.arange(cand_k.size)
+        rank_res2[cand_rows, cand_i] = -1.0
+        rank_res2[cand_rows, cand_j] = -1.0
+        h_order = np.argsort(rank_res2, axis=1, kind="stable")[:, :h]
+        trimmed_sse = np.sum(np.take_along_axis(res2, h_order, axis=1), axis=1)
+        h_spans = np.ptp(ext_arr[h_order], axis=1)
+        span_ok = h_spans >= min_span
+        if np.any(span_ok):
+            trimmed_sse = np.where(span_ok, trimmed_sse, np.inf)
         min_sse = float(np.min(trimmed_sse))
         tol = 1e-18 * max(1.0, min_sse)
         tied = np.where(trimmed_sse <= min_sse + tol)[0]
         best_idx = int(tied[int(np.argmax(cand_span[tied]))])
-        h_idx = np.argsort(res2[best_idx], kind="stable")[:h]
+        h_idx = h_order[best_idx]
         if np.ptp(ext_arr[h_idx]) > 0.0:
             k0_raw, b0_raw = np.polyfit(ext_arr[h_idx], y[h_idx], 1)
             k0, b0 = float(k0_raw), float(b0_raw)
         else:
             k0, b0 = float(cand_k[best_idx]), float(cand_b[best_idx])
     else:
-        k_ts, b_ts = _fit_linear_theil_sen(ext_arr, y)
+        k_ts, b_ts = _fit_linear_theil_sen(ext_arr, y, min_span=min_span)
         res2 = (y - (k_ts * ext_arr + b_ts)) ** 2
         h_idx = np.argsort(res2, kind="stable")[:h]
-        if np.ptp(ext_arr[h_idx]) > 0.0:
+        if np.ptp(ext_arr[h_idx]) >= min_span:
             k0_raw, b0_raw = np.polyfit(ext_arr[h_idx], y[h_idx], 1)
             k0, b0 = float(k0_raw), float(b0_raw)
         else:
@@ -161,7 +178,7 @@ def _fit_linear_reweighted_lts(
         0.5 / float(sfreq_before_hz),
     )
     inliers = res_s <= (_REWEIGHTED_LTS_INLIER_Z * scale_s)
-    if int(np.count_nonzero(inliers)) >= h and np.ptp(ext_arr[inliers]) > 0.0:
+    if int(np.count_nonzero(inliers)) >= h and np.ptp(ext_arr[inliers]) >= min_span:
         slope, intercept = np.polyfit(ext_arr[inliers], y[inliers], 1)
         return float(slope), float(intercept)
     return k0, b0

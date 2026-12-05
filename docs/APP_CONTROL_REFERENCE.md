@@ -453,12 +453,16 @@ Both GUI modes (`Correct sfreq` unchecked and checked) use deterministic
 **Reweighted-LTS** (`reweighted_lts`) by default so isolated mispaired markers
 do not bias the lag or sampling-rate estimate (falling back to `median` in
 lag-only mode and `ols` in `Correct sfreq` mode when fewer than four pairs are
-provided). Fit diagnostics (`rmse_ms` and `r2`) are always evaluated over all
-paired markers so mispaired outliers remain visible in QC, and the resolved
-estimator name is recorded in `sync/config.yml` and `lfptensorpipe_log.json`.
-Programmatic callers using `estimate_sync_from_pairs(..., estimator=...)` may
-explicitly select `"ols"`, `"median"` (median delta or Theil–Sen), or
-`"reweighted_lts"`.
+provided). In `Correct sfreq` mode, candidate $h$-subsets (and the final
+inlier refit, as well as the long-baseline Theil–Sen seed when $N > 30$) are
+constrained to cover at least 25% of the paired external-time span so tightly
+clustered burst markers at one end of a recording cannot collapse the slope
+estimate and reject the opposite end. Fit diagnostics (`rmse_ms` and `r2`) are
+always evaluated over all paired markers so mispaired outliers remain visible
+in QC, and the resolved estimator name is recorded in `sync/config.yml` and
+`lfptensorpipe_log.json`. Programmatic callers using
+`estimate_sync_from_pairs(..., estimator=...)` may explicitly select `"ols"`,
+`"median"` (median delta or Theil–Sen), or `"reweighted_lts"`.
 
 ### 3.3 Reset Reference
 

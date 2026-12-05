@@ -179,8 +179,12 @@ The GUI automatically uses deterministic **Reweighted-LTS** (`reweighted_lts`)
 for both `Correct sfreq` unchecked (lag-only) and `Correct sfreq` checked
 (lag + sampling-rate correction). When fewer than four marker pairs are
 supplied (such as the two-pair demo above), lag-only mode falls back to
-`median` and `Correct sfreq` falls back to `ols`. Fit residuals (`rmse_ms` and
-`r2`) are always reported across all original pairs so any mispaired marker
+`median` and `Correct sfreq` falls back to `ols`. In `Correct sfreq` mode,
+both the trimmed $h$-subset selection (plus the long-baseline seed for $N > 30$)
+and the final MAD-inlier refit require at least 25% of the full paired
+external-time span so short marker bursts at one end of a recording cannot
+collapse the slope fit and discard the opposite end. Fit residuals (`rmse_ms`
+and `r2`) are always reported across all original pairs so any mispaired marker
 remains visible during QC.
 
 The drift heatmap shows how alignment error changes with recording duration
