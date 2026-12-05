@@ -37,6 +37,8 @@ class OutputChannel:
     signal_channel: str | None = None
     reference_channel: str | None = None
     operation_source: str | None = None
+    invert_signal: bool = False
+    invert_reference: bool = False
 
 
 def contact_roles(name: str) -> tuple[str | None, str | None]:
@@ -134,14 +136,26 @@ class RecordProvenance:
             data = json.loads(path.read_text(encoding="utf-8"))
             inputs = [InputChannel(**row) for row in data["inputs"]]
             outputs = [OutputChannel(**row) for row in data["outputs"]]
-            channels: list[InputChannel | OutputChannel] = [*inputs, *outputs]
-            for row in channels:
+            for row in inputs:
                 if not isinstance(row.name, str) or not row.name:
                     raise ValueError("Invalid channel name.")
                 if any(
                     v is not None and not isinstance(v, str) for v in vars(row).values()
                 ):
                     raise ValueError("Invalid channel metadata.")
+            for row in outputs:
+                if not isinstance(row.name, str) or not row.name:
+                    raise ValueError("Invalid channel name.")
+                for key, value in vars(row).items():
+                    if key in ("invert_signal", "invert_reference"):
+                        if not isinstance(value, bool):
+                            raise ValueError("Invalid channel metadata.")
+                    elif value is not None and not isinstance(value, str):
+                        raise ValueError("Invalid channel metadata.")
+                if (row.invert_signal and not row.signal_channel) or (
+                    row.invert_reference and not row.reference_channel
+                ):
+                    raise ValueError("Invalid channel inversion metadata.")
             if len({r.name for r in inputs}) != len(inputs) or len(
                 {r.name for r in outputs}
             ) != len(outputs):
@@ -186,13 +200,28 @@ class RecordProvenance:
 
 
 def imported_outputs(
-    input_names: Iterable[str], rows: Iterable[tuple[str, str, str]]
+    input_names: Iterable[str],
+    rows: Iterable[tuple[str, str, str] | tuple[str, str, str, bool, bool]],
 ) -> list[OutputChannel]:
     """Use exactly the rows applied to the Raw, including unary operations."""
-    configured = [
-        OutputChannel(name, signal or None, reference or None, "import")
-        for signal, reference, name in rows
-    ]
+    configured: list[OutputChannel] = []
+    for row in rows:
+        if len(row) == 3:
+            signal, reference, name = row
+            invert_signal = False
+            invert_reference = False
+        else:
+            signal, reference, name, invert_signal, invert_reference = row
+        configured.append(
+            OutputChannel(
+                name,
+                signal or None,
+                reference or None,
+                "import",
+                invert_signal=bool(invert_signal) if signal else False,
+                invert_reference=bool(invert_reference) if reference else False,
+            )
+        )
     return configured or [
         OutputChannel(name, signal_channel=name, operation_source="import")
         for name in input_names
@@ -214,20 +243,26 @@ def _contact_expression(row: InputChannel) -> str | None:
 
 
 def _difference_roles(
-    signal: InputChannel, reference: InputChannel
+    signal: InputChannel,
+    reference: InputChannel,
+    *,
+    invert_signal: bool = False,
+    invert_reference: bool = False,
 ) -> tuple[str | None, str | None]:
-    if (
-        signal.reference_contact
-        and signal.reference_contact == reference.reference_contact
-        and signal.recording_contact != reference.recording_contact
-    ):
-        return signal.recording_contact, reference.recording_contact
-    if (
-        signal.recording_contact
-        and signal.recording_contact == reference.recording_contact
-        and reference.reference_contact != signal.reference_contact
-    ):
-        return reference.reference_contact, signal.reference_contact
+    sig_rec, sig_ref = (
+        (signal.reference_contact, signal.recording_contact)
+        if invert_signal
+        else (signal.recording_contact, signal.reference_contact)
+    )
+    ref_rec, ref_ref = (
+        (reference.reference_contact, reference.recording_contact)
+        if invert_reference
+        else (reference.recording_contact, reference.reference_contact)
+    )
+    if sig_ref and sig_ref == ref_ref and sig_rec != ref_rec:
+        return sig_rec, ref_rec
+    if sig_rec and sig_rec == ref_rec and ref_ref != sig_ref:
+        return ref_ref, sig_ref
     return None, None
 
 
@@ -260,22 +295,40 @@ def channel_tables(
         recording = ref = None
         expression = UNKNOWN
         if signal and reference:
-            recording, ref = _difference_roles(signal, reference)
+            recording, ref = _difference_roles(
+                signal,
+                reference,
+                invert_signal=bool(op and op.invert_signal),
+                invert_reference=bool(op and op.invert_reference),
+            )
             signal_expr, ref_expr = _contact_expression(signal), _contact_expression(
                 reference
             )
-            expression = (
-                f"({signal_expr}) − ({ref_expr})"
-                if signal_expr and ref_expr
-                else f"{signal.name} − {reference.name}"
-            )
+            invert_signal = bool(op and op.invert_signal)
+            invert_reference = bool(op and op.invert_reference)
+            joiner = "+" if invert_reference else "−"
+            if signal_expr and ref_expr:
+                left = f"−({signal_expr})" if invert_signal else f"({signal_expr})"
+                expression = f"{left} {joiner} ({ref_expr})"
+            else:
+                left = f"−{signal.name}" if invert_signal else signal.name
+                expression = f"{left} {joiner} {reference.name}"
         elif signal:
-            recording, ref = signal.recording_contact, signal.reference_contact
-            expression = _contact_expression(signal) or signal.source_label
+            if op and op.invert_signal:
+                recording, ref = signal.reference_contact, signal.recording_contact
+                operand = _contact_expression(signal)
+                expression = f"−({operand})" if operand else f"−{signal.name}"
+            else:
+                recording, ref = signal.recording_contact, signal.reference_contact
+                expression = _contact_expression(signal) or signal.source_label
         elif reference:
-            recording, ref = reference.reference_contact, reference.recording_contact
-            operand = _contact_expression(reference)
-            expression = f"−({operand})" if operand else f"−{reference.name}"
+            if op and op.invert_reference:
+                recording, ref = reference.recording_contact, reference.reference_contact
+                expression = _contact_expression(reference) or reference.source_label
+            else:
+                recording, ref = reference.reference_contact, reference.recording_contact
+                operand = _contact_expression(reference)
+                expression = f"−({operand})" if operand else f"−{reference.name}"
         out_rows.append(
             ChannelDisplay(name, recording or UNKNOWN, ref or UNKNOWN, expression)
         )

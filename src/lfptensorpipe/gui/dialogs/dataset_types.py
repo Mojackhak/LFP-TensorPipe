@@ -12,6 +12,8 @@ class ResetReferenceRow:
     anode: str
     cathode: str
     name: str
+    invert_anode: bool = False
+    invert_cathode: bool = False
 
 
 @dataclass

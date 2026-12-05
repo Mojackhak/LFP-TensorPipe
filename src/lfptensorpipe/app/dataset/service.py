@@ -21,6 +21,7 @@ from .import_sync import (
     persist_import_sync_artifacts as _persist_import_sync_artifacts_impl,
 )
 from .source_parser import (
+    ResetReferenceSpec,
     _apply_bipolar_reference as _apply_bipolar_reference_impl,
     _is_fif_like_path as _is_fif_like_path_impl,
     _load_raw_from_source as _load_raw_from_source_impl,
@@ -159,7 +160,7 @@ def parse_record_source(
 
 def apply_reset_reference(
     raw: Any,
-    reset_rows: tuple[tuple[str, str, str], ...],
+    reset_rows: tuple[ResetReferenceSpec, ...],
 ) -> Any:
     return _apply_reset_reference_impl(raw, reset_rows)
 

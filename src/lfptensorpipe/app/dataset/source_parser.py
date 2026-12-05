@@ -165,9 +165,37 @@ def parse_record_source(
     return raw, report, is_fif_input
 
 
+ResetReferenceSpec = tuple[str, str, str] | tuple[str, str, str, bool, bool]
+
+
+def _unpack_reset_reference_row(
+    row: Any,
+    idx: int,
+) -> tuple[str, str, str, bool, bool]:
+    """Unpack one 3-tuple or 5-tuple reset-reference specification."""
+    if len(row) == 3:
+        anode_raw, cathode_raw, name_raw = row
+        invert_anode_raw = False
+        invert_cathode_raw = False
+    elif len(row) == 5:
+        anode_raw, cathode_raw, name_raw, invert_anode_raw, invert_cathode_raw = row
+        if not isinstance(invert_anode_raw, bool) or not isinstance(
+            invert_cathode_raw, bool
+        ):
+            raise ValueError(f"Invalid reset reference row at {idx}: {row!r}")
+    else:
+        raise ValueError(f"Invalid reset reference row at {idx}: {row!r}")
+    anode = str(anode_raw).strip()
+    cathode = str(cathode_raw).strip()
+    name = str(name_raw).strip()
+    invert_anode = invert_anode_raw if anode else False
+    invert_cathode = invert_cathode_raw if cathode else False
+    return anode, cathode, name, invert_anode, invert_cathode
+
+
 def apply_reset_reference(
     raw: Any,
-    reset_rows: tuple[tuple[str, str, str], ...],
+    reset_rows: tuple[ResetReferenceSpec, ...],
 ) -> Any:
     """Apply reset-reference rows to one raw."""
     if not reset_rows:
@@ -177,7 +205,6 @@ def apply_reset_reference(
     import numpy as np
 
     available = set(str(ch) for ch in raw.ch_names)
-    seen_pairs: set[tuple[str, str]] = set()
     seen_names: set[str] = set()
 
     out_names: list[str] = []
@@ -194,11 +221,9 @@ def apply_reset_reference(
     )
 
     for idx, row in enumerate(reset_rows, start=1):
-        if len(row) != 3:
-            raise ValueError(f"Invalid reset reference row at {idx}: {row!r}")
-        anode = str(row[0]).strip()
-        cathode = str(row[1]).strip()
-        name = str(row[2]).strip()
+        anode, cathode, name, invert_anode, invert_cathode = (
+            _unpack_reset_reference_row(row, idx)
+        )
 
         if not anode and not cathode:
             raise ValueError("A signal or reference channel is required.")
@@ -213,15 +238,15 @@ def apply_reset_reference(
         if anode and cathode and cathode == anode:
             raise ValueError("Signal channel and reference channel must be different.")
 
-        key = (anode, cathode)
-        if key in seen_pairs:
-            raise ValueError("Duplicate pair is not allowed.")
-        seen_pairs.add(key)
         seen_names.add(name)
 
         if anode and cathode:
             data_anode = raw.get_data(picks=[anode])[0]
+            if invert_anode:
+                data_anode = -data_anode
             data_cathode = raw.get_data(picks=[cathode])[0]
+            if invert_cathode:
+                data_cathode = -data_cathode
             data_out = data_anode - data_cathode
             internal_name = name
             if internal_name in available:
@@ -243,12 +268,14 @@ def apply_reset_reference(
                 row_raw.rename_channels({internal_name: name})
             bipolar_row_indices.append(len(row_raws))
         elif anode:
-            data_out = raw.get_data(picks=[anode])[0].copy()
+            data_anode = raw.get_data(picks=[anode])[0]
+            data_out = -data_anode if invert_anode else data_anode.copy()
             row_raw = metadata_template.copy().pick([anode])
             if anode != name:
                 row_raw.rename_channels({anode: name})
         else:
-            data_out = -raw.get_data(picks=[cathode])[0]
+            data_cathode = raw.get_data(picks=[cathode])[0]
+            data_out = data_cathode.copy() if invert_cathode else -data_cathode
             row_raw = metadata_template.copy().pick([cathode])
             if cathode != name:
                 row_raw.rename_channels({cathode: name})

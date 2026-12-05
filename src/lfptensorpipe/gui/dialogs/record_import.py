@@ -439,6 +439,8 @@ class RecordImportDialog(QDialog):
                     anode=anode,
                     cathode=cathode,
                     name=name,
+                    invert_anode=bool(anode and item.get("invert_anode") is True),
+                    invert_cathode=bool(cathode and item.get("invert_cathode") is True),
                 )
             )
         return tuple(rows)
@@ -450,14 +452,19 @@ class RecordImportDialog(QDialog):
         payload = self._config_store.read_yaml(RECORD_CONFIG_FILENAME, default={})
         if not isinstance(payload, dict):
             payload = {}
-        payload[RECORD_RESET_REFERENCE_DEFAULTS_KEY] = [
-            {
+        serialized: list[dict[str, Any]] = []
+        for row in rows:
+            entry: dict[str, Any] = {
                 "anode": row.anode,
                 "cathode": row.cathode,
                 "name": row.name,
             }
-            for row in rows
-        ]
+            if row.anode and row.invert_anode:
+                entry["invert_anode"] = True
+            if row.cathode and row.invert_cathode:
+                entry["invert_cathode"] = True
+            serialized.append(entry)
+        payload[RECORD_RESET_REFERENCE_DEFAULTS_KEY] = serialized
         self._config_store.write_yaml(RECORD_CONFIG_FILENAME, payload)
 
     def _set_reset_summary(self) -> None:

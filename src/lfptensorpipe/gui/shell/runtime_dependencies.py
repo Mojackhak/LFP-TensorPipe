@@ -253,7 +253,7 @@ class MainWindowRuntimeDependenciesMixin:
     def _apply_reset_reference_runtime(
         self,
         raw: Any,
-        rows: tuple[tuple[str, str, str], ...],
+        rows: tuple[tuple[str, str, str] | tuple[str, str, str, bool, bool], ...],
     ) -> Any:
         return apply_reset_reference(raw, rows)
 
