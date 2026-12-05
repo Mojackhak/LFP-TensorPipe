@@ -707,7 +707,19 @@ def _load_finish_nyquist_hz(
 def load_tensor_filter_inheritance(context: RecordContext) -> TensorFilterInheritance:
     """Load frequency/notch defaults inherited from preprocess filter log."""
     resolver = PathResolver(context)
-    payload = read_run_log(preproc_step_log_path(resolver, "filter", create=False))
+    from lfptensorpipe.app.preproc.lineage import (
+        preproc_step_is_skipped,
+        preproc_accepted_ancestor_payload,
+    )
+    from lfptensorpipe.app.shared.generation_lineage import parse_generation_lineage
+
+    payload = (
+        None
+        if preproc_step_is_skipped(resolver, "filter")
+        else read_run_log(preproc_step_log_path(resolver, "filter", create=False))
+    )
+    if parse_generation_lineage(payload) is not None:
+        payload = preproc_accepted_ancestor_payload(resolver, "finish", "filter")
     low_freq = 1.0
     high_freq = 200.0
     notches: tuple[float, ...] = ()

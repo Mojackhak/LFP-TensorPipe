@@ -54,7 +54,9 @@ def build_metric_log_record(
         log_params = params_with_generation_lineage(
             log_params,
             result_generation_id=new_result_generation_id(),
-            input_generations=tensor_input_generations_from_environment() or {},
+            input_generations=tensor_input_generations_from_environment(
+                signal_only=metric_key == "raw_power" and params.get("mask_edge_effects") is False
+            ) or {},
         )
     return RunLogRecord(
         step=metric_key,
@@ -94,7 +96,8 @@ def write_metric_log_to_path(
     output_path: str,
     message: str,
 ) -> None:
-    if not completed and tensor_input_generation_changed_during_run():
+    signal_only = metric_key == "raw_power" and params.get("mask_edge_effects") is False
+    if not completed and tensor_input_generation_changed_during_run(signal_only=signal_only):
         logger.warning(
             "Skipped rejected Tensor log update because Preprocess Finish "
             "changed during the Build run: %s",

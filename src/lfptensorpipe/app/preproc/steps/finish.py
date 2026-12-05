@@ -14,9 +14,8 @@ from lfptensorpipe.app.shared.generation_lineage import (
 
 from ..finish_fingerprint import (
     FINISH_FINGERPRINT_KEY,
-    LEGACY_FINISH_BRIDGE_KEY,
     build_finish_fingerprint,
-    carried_legacy_finish_bridge,
+    carried_finish_comparison_params,
 )
 from ..lineage import (
     PreprocInputGenerationChanged,
@@ -92,14 +91,8 @@ def apply_finish_step(
     result_generation_id = new_result_generation_id()
     # Results built before fingerprints existed are only comparable through the
     # Finish they were built on, so describe it before this run replaces it.
-    legacy_bridge = carried_legacy_finish_bridge(
-        resolver,
-        read_raw_fif_fn=read_raw_fif_fn,
-    )
-    if legacy_bridge is not None and legacy_bridge["source_step"] != source_step:
-        legacy_bridge = None
-    bridge_params = (
-        {LEGACY_FINISH_BRIDGE_KEY: legacy_bridge} if legacy_bridge is not None else {}
+    bridge_params = carried_finish_comparison_params(
+        resolver, source_step=source_step, read_raw_fif_fn=read_raw_fif_fn
     )
     raw = None
     raw_out = None

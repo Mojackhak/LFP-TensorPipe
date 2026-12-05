@@ -1727,6 +1727,12 @@ log remains a recovery error and keeps the existing retry path.
   cropping or algorithmic availability. PSI output centers without a complete
   centered averaging interval and kernel padding remain `NaN` for both methods
   when this control is off.
+- Raw Power with annotation masking disabled reuses its
+  accepted result when only BAD/EDGE annotations move. Signal, channel layout
+  and whole-channel bad changes still invalidate that result. A skipped
+  Filter contributes neither frequency bounds nor automatic notches to Build
+  Tensor. Cancelling another selected metric preserves a TRGC result already
+  reused in the same run.
 - Finish bad-channel exclusion is always active and is not controlled by
   `Mask BAD/EDGE+Margin(f)`. If an explicit channel or pair selection becomes empty after
   exclusion, Build Tensor reports the affected metric instead of substituting

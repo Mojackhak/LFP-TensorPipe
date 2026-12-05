@@ -23,6 +23,7 @@ from lfptensorpipe.app.path_resolver import PathResolver
 from lfptensorpipe.app.runlog_store import read_run_log
 from lfptensorpipe.app.shared.generation_lineage import (
     accepted_result_generation_id,
+    input_generation_receipts_match,
     parse_generation_lineage,
     preproc_generation_ref,
 )
@@ -33,6 +34,7 @@ FINISH_FINGERPRINT_KEY = "finish_fingerprint"
 FINISH_FINGERPRINT_SEMANTICS_KEY = "semantics"
 FINISH_FINGERPRINT_SEMANTICS = "signal_source_structure_mask_and_label_digests"
 LEGACY_FINISH_BRIDGE_KEY = "legacy_finish_bridge"
+UNMASKED_POWER_PROOF = "unmasked_raw_power_input"
 TENSOR_MASK_PATTERNS = ("bad", "edge")
 
 _TIME_QUANTA_PER_SECOND = 1_000_000_000
@@ -295,6 +297,42 @@ def finish_tensor_input_receipts(
     return tuple(receipts)
 
 
+def finish_signal_receipt(payload: Mapping[str, Any] | None) -> str | None:
+    """Identify the samples and channel layout consumed by unmasked Raw Power."""
+    fingerprint = finish_fingerprint(payload)
+    if fingerprint is None or not isinstance(fingerprint.get("signal_source"), str):
+        return None
+    return _tensor_input_generation_id(
+        signal_source=fingerprint["signal_source"],
+        structure_digest=fingerprint["record_structure_digest"],
+        mask_digest="",
+    )
+
+
+def _carried_unmasked_power_input(
+    resolver: PathResolver, finish: Mapping[str, Any] | None
+) -> dict:
+    """Keep proof for an accepted unmasked result that predates signal-only receipts."""
+    if not finish:
+        return {}
+    params = finish.get("params") or {}
+    prior = params.get(UNMASKED_POWER_PROOF)
+    signal = finish_signal_receipt(finish)
+    if signal is not None:
+        from lfptensorpipe.app.tensor.paths import tensor_metric_log_path
+
+        power = _read_payload(
+            tensor_metric_log_path(resolver, "raw_power", create=False)
+        )
+        if power and power.get("params", {}).get("mask_edge_effects") is False:
+            for receipt in finish_tensor_input_receipts(finish):
+                if input_generation_receipts_match(
+                    power, expected={preproc_generation_ref("finish"): receipt}
+                ):
+                    return {UNMASKED_POWER_PROOF: {"input": receipt, "signal": signal}}
+    return {UNMASKED_POWER_PROOF: prior} if isinstance(prior, dict) else {}
+
+
 def finish_current_annotation_view(
     payload: Mapping[str, Any] | None,
 ) -> tuple[str, dict[str, str]] | None:
@@ -417,6 +455,25 @@ def carried_legacy_finish_bridge(
     later event carries the bridge it already holds.
     """
     payload = _read_payload(_step_log_path(resolver, "finish"))
+    return _legacy_bridge_from_finish(resolver, payload, read_raw_fif_fn)
+
+
+def carried_finish_comparison_params(
+    resolver, *, previous=None, source_step=None, read_raw_fif_fn=None
+):
+    """Carry only the old receipts that may still describe the next Finish."""
+    if previous is None:
+        previous = _read_payload(_step_log_path(resolver, "finish"))
+    values = _carried_unmasked_power_input(resolver, previous)
+    bridge = _legacy_bridge_from_finish(resolver, previous, read_raw_fif_fn)
+    if bridge is not None and (
+        source_step is None or bridge["source_step"] == source_step
+    ):
+        values[LEGACY_FINISH_BRIDGE_KEY] = bridge
+    return values
+
+
+def _legacy_bridge_from_finish(resolver, payload, read_raw_fif_fn):
     if payload is None:
         return None
     if payload.get("completed") is not True or finish_fingerprint(payload) is not None:

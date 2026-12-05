@@ -15,9 +15,11 @@ import yaml
 
 from lfptensorpipe.app.path_resolver import PathResolver, RecordContext
 from lfptensorpipe.app.preproc.finish_fingerprint import (
+    UNMASKED_POWER_PROOF,
     annotation_dependency_digest,
     finish_current_annotation_view,
     finish_legacy_bridge,
+    finish_signal_receipt,
     finish_tensor_input_receipts,
 )
 from lfptensorpipe.app.preproc.lineage import preproc_step_lineage_is_current
@@ -89,8 +91,17 @@ def tensor_input_generation_matches(
 def serialize_tensor_input_lineage(
     context: RecordContext,
     input_generations: Mapping[str, str | None],
+    *,
+    include_signal: bool = False,
 ) -> str:
     """Serialize one parent-captured Build input snapshot for worker processes."""
+    signal = None
+    if include_signal:
+        finish = _read_payload(_finish_log_path(PathResolver(context)))
+        if input_generations.get(
+            preproc_generation_ref("finish")
+        ) in finish_tensor_input_receipts(finish):
+            signal = finish_signal_receipt(finish)
     return json.dumps(
         {
             "context": {
@@ -99,6 +110,7 @@ def serialize_tensor_input_lineage(
                 "record": context.record,
             },
             "input_generations": dict(input_generations),
+            **({"signal_receipt": signal} if signal else {}),
         },
         sort_keys=True,
         separators=(",", ":"),
@@ -110,6 +122,7 @@ def tensor_runner_input_lineage(
     context: RecordContext,
     *,
     require_run_id: bool = False,
+    include_signal: bool = False,
 ) -> Iterator[bool]:
     """Install one direct runner's Finish receipt before its first input read."""
     prior_payload = os.environ.get(TENSOR_INPUT_LINEAGE_ENV)
@@ -122,6 +135,7 @@ def tensor_runner_input_lineage(
         os.environ[TENSOR_INPUT_LINEAGE_ENV] = serialize_tensor_input_lineage(
             context,
             input_generations,
+            include_signal=include_signal,
         )
 
     prior_run_id = os.environ.get(OUTPUT_TRANSACTION_RUN_ID_ENV)
@@ -145,6 +159,8 @@ def tensor_runner_input_lineage(
 
 def tensor_runner_entry(
     runner: Callable[Concatenate[RecordContext, _P], _R],
+    *,
+    raw_power: bool = False,
 ) -> Callable[Concatenate[RecordContext, _P], _R]:
     """Wrap one public Tensor runner with direct-call Finish lineage ownership."""
 
@@ -154,7 +170,7 @@ def tensor_runner_entry(
         *args: _P.args,
         **kwargs: _P.kwargs,
     ) -> _R:
-        with tensor_runner_input_lineage(context) as ready:
+        with tensor_runner_input_lineage(context, include_signal=raw_power and kwargs.get("mask_edge_effects") is False) as ready:
             if not ready:
                 return cast(
                     _R,
@@ -189,7 +205,7 @@ def trgc_runner_entry(
 
 def _decode_tensor_input_lineage(
     raw_payload: str,
-) -> tuple[RecordContext, dict[str, str | None]]:
+) -> tuple[RecordContext, dict[str, str | None], str | None]:
     try:
         payload = json.loads(raw_payload)
     except (TypeError, ValueError) as exc:
@@ -220,38 +236,43 @@ def _decode_tensor_input_lineage(
             record=record,
         ),
         normalized,
+        payload.get("signal_receipt"),
     )
 
 
-def tensor_input_generations_from_environment() -> dict[str, str | None] | None:
+def tensor_input_generations_from_environment(*, signal_only: bool = False) -> dict[str, str | None] | None:
     """Return the parent-captured Build receipt available to this worker."""
     raw_payload = os.environ.get(TENSOR_INPUT_LINEAGE_ENV, "").strip()
     if not raw_payload:
         return None
-    _context, input_generations = _decode_tensor_input_lineage(raw_payload)
+    _context, input_generations, signal = _decode_tensor_input_lineage(raw_payload)
+    if signal_only and signal:
+        return {preproc_generation_ref("finish"): signal}
     return input_generations
 
 
-def require_tensor_input_generation_unchanged() -> None:
+def require_tensor_input_generation_unchanged(*, signal_only: bool = False) -> None:
     """Abort candidate promotion when the Build input changed during compute."""
-    raw_payload = os.environ.get(TENSOR_INPUT_LINEAGE_ENV, "").strip()
-    if not raw_payload:
-        return
-    context, expected = _decode_tensor_input_lineage(raw_payload)
-    if not tensor_input_generation_matches(PathResolver(context), expected):
+    if tensor_input_generation_changed_during_run(signal_only=signal_only):
         raise RuntimeError(
             "Preprocess Finish changed while Build Tensor was running; "
             "candidate outputs were not accepted."
         )
 
 
-def tensor_input_generation_changed_during_run() -> bool:
+def tensor_input_generation_changed_during_run(*, signal_only: bool = False) -> bool:
     """Return whether an active Build snapshot no longer matches Finish."""
     raw_payload = os.environ.get(TENSOR_INPUT_LINEAGE_ENV, "").strip()
     if not raw_payload:
         return False
-    context, expected = _decode_tensor_input_lineage(raw_payload)
-    return not tensor_input_generation_matches(PathResolver(context), expected)
+    context, expected, signal = _decode_tensor_input_lineage(raw_payload)
+    resolver = PathResolver(context)
+    if signal_only and signal:
+        return (
+            not preproc_step_lineage_is_current(resolver, "finish")
+            or signal != finish_signal_receipt(_read_payload(_finish_log_path(resolver)))
+        )
+    return not tensor_input_generation_matches(resolver, expected)
 
 
 def _endpoint_count_changed(low: float, high: float, step: float) -> bool:
@@ -405,10 +426,16 @@ def tensor_metric_lineage_is_current(
     ):
         return False
     finish_payload = _read_payload(_finish_log_path(finish_resolver))
+    candidates = finish_tensor_input_receipts(finish_payload)
+    signal = None
+    if metric_key == "raw_power" and payload["params"].get("mask_edge_effects") is False:
+        signal = finish_signal_receipt(finish_payload)
+        if signal is not None:
+            candidates = (signal, *candidates)
     receipt = next(
         (
             candidate
-            for candidate in finish_tensor_input_receipts(finish_payload)
+            for candidate in candidates
             if input_generation_receipts_match(
                 payload,
                 expected={preproc_generation_ref("finish"): candidate},
@@ -416,6 +443,18 @@ def tensor_metric_lineage_is_current(
         ),
         None,
     )
+    if receipt is None and signal is not None:
+        source_finish = (
+            finish_payload if resolver.context == finish_resolver.context
+            else _read_payload(_finish_log_path(resolver))
+        ) or {}
+        proof = source_finish.get("params", {}).get(UNMASKED_POWER_PROOF, {})
+        if (isinstance(proof, dict) and proof.get("signal") == signal
+                and isinstance(proof.get("input"), str)
+                and input_generation_receipts_match(
+                    payload, expected={preproc_generation_ref("finish"): proof["input"]}
+                )):
+            receipt = signal
     if receipt is None:
         return False
     try:

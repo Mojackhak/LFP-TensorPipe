@@ -10,6 +10,8 @@ from uuid import uuid4
 import yaml
 
 from lfptensorpipe.app.path_resolver import RecordContext
+from lfptensorpipe.app.runlog_store import read_run_log
+from lfptensorpipe.app.shared.generation_lineage import accepted_result_generation_id
 from lfptensorpipe.app.shared.atomic_outputs import write_outputs_atomically
 from lfptensorpipe.app.shared.downstream_invalidation import (
     invalidate_after_tensor_result_change,
@@ -30,7 +32,7 @@ from .lineage import (
     require_tensor_input_generation_unchanged,
     serialize_tensor_input_lineage,
 )
-from .paths import tensor_metric_config_path, tensor_output_metric_keys
+from .paths import tensor_metric_config_path, tensor_metric_log_path, tensor_output_metric_keys
 from .runners.connectivity_trgc import (
     TRGC_FINALIZE_PLAN_KEY,
     TRGC_GC_BACKEND_PLAN_KEY,
@@ -88,6 +90,12 @@ def _reuse_equivalent_trgc_lag(
     ) != "green":
         return False
     raise_if_tensor_cancellation_requested()
+    updated["reuse_receipt"] = {
+        "run_id": os.environ[TENSOR_RUN_ID_ENV],
+        "result_generation_id": accepted_result_generation_id(
+            read_run_log(tensor_metric_log_path(resolver, "trgc", create=False))
+        ),
+    }
     task_progress.publish_metric(
         "trgc",
         write_outputs_atomically,
@@ -182,6 +190,7 @@ def run_build_tensor(
     os.environ[TENSOR_INPUT_LINEAGE_ENV] = serialize_tensor_input_lineage(
         context,
         input_generations,
+        include_signal="raw_power" in metrics and not mask_edge_effects,
     )
     if installed_run_id:
         os.environ[TENSOR_RUN_ID_ENV] = uuid4().hex
