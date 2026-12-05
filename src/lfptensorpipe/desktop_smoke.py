@@ -54,6 +54,7 @@ from lfptensorpipe.app.tensor_service import (
 from lfptensorpipe.gui.dialogs.dataset_types import ParsedImportPreview
 from lfptensorpipe.gui.main_window import MainWindow
 from lfptensorpipe.gui.shell.preproc_plot_worker import run_preproc_plot_worker
+from lfptensorpipe.io.pins.brainsense import is_pins_record_filename
 from lfptensorpipe.io.pkl_io import load_pkl, save_pkl
 
 
@@ -920,9 +921,9 @@ def run_smoke_numerical_preproc(
             app,
             import_type="Legacy (CSV)",
             record_name="ecg",
-            source_path=records_dir / "csv" / "ecg_contaminated.csv",
+            source_path=records_dir / "CSV" / "ecg_contaminated.csv",
             warnings=warnings,
-            options=_load_csv_demo_import_options(records_dir / "csv" / "metadata.txt"),
+            options=_load_csv_demo_import_options(records_dir / "CSV" / "metadata.txt"),
         )
         _copy_snapshot_sections(
             source_context=reference_context,
@@ -1010,7 +1011,7 @@ def run_smoke_numerical_full_pipeline(
             app,
             import_type="Legacy (MNE supported)",
             record_name="gait",
-            source_path=records_dir / "mne" / "gait.fif",
+            source_path=records_dir / "MNE" / "gait.fif",
             warnings=warnings,
         )
 
@@ -1236,10 +1237,47 @@ def _smoke_print(message: str, *, emit_output: bool | None = None) -> None:
         print(message)
 
 
+def _find_demo_files(
+    category_dir: Path,
+    pattern: str,
+    *,
+    predicate: Callable[[Path], bool] | None = None,
+) -> list[Path]:
+    if not category_dir.is_dir():
+        return []
+    return sorted(
+        (
+            path
+            for path in category_dir.rglob(pattern)
+            if path.is_file()
+            and not path.name.startswith("._")
+            and (predicate is None or predicate(path))
+        ),
+        key=lambda path: (
+            len(path.relative_to(category_dir).parts),
+            path.relative_to(category_dir).as_posix(),
+        ),
+    )
+
+
+def _discover_demo_file(
+    category_dir: Path,
+    pattern: str,
+    *,
+    predicate: Callable[[Path], bool] | None = None,
+) -> Path:
+    matches = _find_demo_files(category_dir, pattern, predicate=predicate)
+    if not matches:
+        raise FileNotFoundError(
+            f"No demo file matching {pattern!r} found under {category_dir}"
+        )
+    return matches[0]
+
+
 def _legacy_mne_smoke_path(records_root: Path, *, temp_dir: Path) -> Path:
-    checked_in_path = records_root / "mne" / "gait.fif"
-    if checked_in_path.exists():
-        return checked_in_path
+    matches = _find_demo_files(records_root / "MNE", "*.fif")
+    if matches:
+        return matches[0]
     return _write_smoke_mne_fixture(temp_dir / "generated_demo.fif")
 
 
@@ -1254,9 +1292,7 @@ def _build_demo_record_cases(
             "Medtronic",
             {
                 "file_path": str(
-                    records_root
-                    / "medrtronic"
-                    / "Report_Json_Session_Report_20250227T105610.json"
+                    _discover_demo_file(records_root / "Medtronic", "*.json")
                 )
             },
             None,
@@ -1265,9 +1301,11 @@ def _build_demo_record_cases(
             "PINS",
             {
                 "file_path": str(
-                    records_root
-                    / "PINS"
-                    / "EEGRealTime_PATIENT_REDACTED_500Hz_2000-01-01-00-00-00.txt"
+                    _discover_demo_file(
+                        records_root / "PINS",
+                        "EEGRealTime_*.txt",
+                        predicate=lambda path: is_pins_record_filename(path.name),
+                    )
                 )
             },
             None,
@@ -1276,16 +1314,14 @@ def _build_demo_record_cases(
             "Sceneray",
             {
                 "file_path": str(
-                    records_root
-                    / "sceneray"
-                    / "IPG_SERIAL_REDACTED_20000101000000_uv.csv"
+                    _discover_demo_file(records_root / "Sceneray", "*_uv.csv")
                 )
             },
             None,
         ),
         (
             "Legacy (CSV)",
-            {"file_path": str(records_root / "csv" / "ecg_contaminated.csv")},
+            {"file_path": str(_discover_demo_file(records_root / "CSV", "*.csv"))},
             {"sr": 250.0, "unit": "uV"},
         ),
         (
