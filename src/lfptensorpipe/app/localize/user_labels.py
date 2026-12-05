@@ -103,7 +103,10 @@ def read_labels(
                 method = value
             flags = [values[i].strip() for i, _ in region_columns]
             if not any(flags):
-                rows.pop(ch, None)
+                if set(base.regions).issubset(imported):
+                    rows.pop(ch, None)
+                elif ch in rows:
+                    rows[ch].difference_update(imported)
             elif all(v in ("0", "1") for v in flags):
                 hits = rows.get(ch, set()).difference(imported)
                 hits.update(
