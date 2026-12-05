@@ -124,13 +124,17 @@ def _require_file_path(paths: dict[str, str], key: str) -> Path:
     return path
 
 
+def is_pins_record_filename(name: str) -> bool:
+    """Return whether a basename matches the PINS recording naming rule."""
+    return (
+        name.startswith("EEGRealTime_")
+        and name.lower().endswith(".txt")
+        and not name.endswith("_Para.txt")
+    )
+
+
 def _validate_record_filename(path: Path) -> None:
-    name = path.name
-    if (
-        not name.startswith("EEGRealTime_")
-        or name.endswith("_Para.txt")
-        or path.suffix.lower() != ".txt"
-    ):
+    if not is_pins_record_filename(path.name):
         raise ParseError(
             code="PARSE_INPUT_FILE_TYPE_MISMATCH",
             message=(

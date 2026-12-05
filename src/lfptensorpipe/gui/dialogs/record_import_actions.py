@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import math
+import sys
 from typing import Any
 
+from lfptensorpipe.io.pins.brainsense import is_pins_record_filename
 from lfptensorpipe.io.source_metadata import MEDTRONIC_STIM_SOURCE, SourceMetadata, SourceRecording
 from lfptensorpipe.app.dataset.record_info import RecordProvenance
 
@@ -40,16 +42,44 @@ def _main_file_filter(dialog, import_type: str) -> str:
     return f"Recommended ({ext_tokens});;All Files (*.*)"
 
 
+def _macos_pins_file_filter() -> str:
+    # Cocoa combines glob matches with OR. These stems are shorter than the
+    # excluded ending or differ at a character in it.
+    stems = ("", "a", "ra", "ara", "*[!a]", "*[!r]a", "*[!a]ra", "*[!P]ara", "*[!_]Para")
+    recordings = " ".join(f"EEGRealTime_{stem}.txt" for stem in stems)
+    return (
+        rf"PINS TXT (EEGRealTime_.*(?<!_Para)\.txt$) ({recordings});;"
+        "Text Files (*.txt) (*.txt);;"
+        "All Files (*.*) (*.*)"
+    )
+
+
 def _on_browse_main_file(dialog) -> None:
+    import_type = dialog.selected_import_type
+    if sys.platform == "darwin" and import_type == "PINS":
+        name_filter = _macos_pins_file_filter()
+        options = QFileDialog.HideNameFilterDetails
+    else:
+        name_filter = _main_file_filter(dialog, import_type)
+        options = QFileDialog.Option(0)
     selected, _ = QFileDialog.getOpenFileName(
         dialog,
         "Select source file",
         str(dialog._project_root),
-        _main_file_filter(dialog, dialog.selected_import_type),
+        name_filter,
+        options=options,
     )
     if not selected:
         return
     path = Path(selected).expanduser().resolve()
+    if import_type == "PINS" and not is_pins_record_filename(path.name):
+        QMessageBox.warning(
+            dialog,
+            "Select PINS recording",
+            "Choose an EEGRealTime_*.txt recording. "
+            "Use Advanced → Metadata for *_Para.txt.",
+        )
+        return
     dialog._file_path_edit.setText(str(path))
     if not dialog._record_name_edited and not dialog._record_name_edit.text().strip():
         dialog._record_name_edit.setText(path.stem)
