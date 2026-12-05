@@ -59,6 +59,7 @@ def annotation_sample_support_by_channel(
     channels: Sequence[str],
     keep: Sequence[str],
     mode: BoundaryMatchMode = "substring",
+    omit_physical_tail_edge: bool = False,
 ) -> tuple[np.ndarray, tuple[tuple[int, ...], ...], dict[str, Any]]:
     """Return half-open annotation support and point boundaries by channel.
 
@@ -114,6 +115,8 @@ def annotation_sample_support_by_channel(
                 continue
             matched_by_channel[channel_index] += 1
             if duration_f == 0.0:
+                if omit_physical_tail_edge and start == n_times - 1 and not scope and description == "EDGE":
+                    continue
                 if 0 < start < n_times:
                     point_boundaries[channel_index].add(start)
             elif stop > start:

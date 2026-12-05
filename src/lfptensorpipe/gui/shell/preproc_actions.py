@@ -128,9 +128,10 @@ class MainWindowPreprocActionsMixin:
                 reason="preproc_filter_advance_default"
             )
 
-        channel_names = self._read_channel_names_from_raw(
-            preproc_step_raw_path(PathResolver(context), "raw", create=False)
-        )
+        raw_path = preproc_step_raw_path(PathResolver(context), "raw", create=False)
+        if not raw_path.is_file():
+            raw_path = rawdata_input_fif_path(context)
+        channel_names = self._read_channel_names_from_raw(raw_path) if raw_path.is_file() else None
         dialog = self._create_filter_advance_dialog(
             channel_names=channel_names,
             session_params=self._preproc_filter_advance_params,

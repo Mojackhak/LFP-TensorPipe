@@ -1058,6 +1058,16 @@ retains their drafts. Only effective threshold changes make Filter stale;
 inactive drafts and overrides equal to the global threshold do not. Run reports
 record each channel's effective threshold.
 
+Saving Filter defaults on a record edits overrides for its visible channels.
+Overrides for other records survive. Before Raw acceptance, the imported
+canonical FIF supplies the channel inventory. An unexecuted Filter retains
+the ECG and Annotations edge-marking drafts for a later eligible route.
+
+An exact global `EDGE` point at the final sample marks the physical end
+for isolated Filter and Burst processing. Internal discontinuities still
+split the recording. The Signal Repair browser reserves its interpolation
+labels even when every repair of that type has been rejected.
+
 ##### removePLI
 
 Tracks a fundamental and its harmonics with adaptive frequency, amplitude, and

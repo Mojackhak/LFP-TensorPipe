@@ -1008,6 +1008,7 @@ def grid(
                 channels=ch_names,
                 keep=edge_anno_eff,
                 mode=mode,
+                omit_physical_tail_edge=True,
             )
         )
     if boundary_isolated_effective:

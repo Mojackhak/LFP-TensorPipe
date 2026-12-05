@@ -67,6 +67,7 @@ def attach_signal_repair_review(browser, raw, intervals):
         managed_labels = {
             ann[2] for item in review.rows for ann in review.annotations_for(item)
         }
+        managed_labels.update(("INTERPOLATED_gap", "INTERPOLATED_peak"))
         locked = annotation_dock.description_cmbx.currentText() in managed_labels
         browser.mne.current_description = (
             None if locked else annotation_dock.description_cmbx.currentText()

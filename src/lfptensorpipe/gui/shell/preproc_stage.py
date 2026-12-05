@@ -234,6 +234,7 @@ class MainWindowPreprocStageMixin:
         if (
             marking_requested
             and filter_route_ready
+            and (filter_skipped or filter_panel_state == "green")
             and not filter_edge_marking_available(resolver)
         ):
             self._preproc_annotations_mark_filter_edges = False
