@@ -7,6 +7,7 @@ from lfptensorpipe.lfp.interp.registry import notch_method
 from ..task_progress import publish_metric
 
 from typing import Any
+from functools import partial
 
 import numpy as np
 
@@ -17,10 +18,10 @@ from lfptensorpipe.utils.transforms import (
 )
 
 from .. import service as svc
-from ..lineage import tensor_runner_entry
+from ..lineage import require_tensor_input_generation_unchanged, tensor_runner_entry
 
 
-@tensor_runner_entry
+@partial(tensor_runner_entry, raw_power=True)
 def run_raw_power_metric(
     context: RecordContext,
     *,
@@ -373,6 +374,15 @@ def run_raw_power_metric(
                     ),
                 ),
             ],
+            **(
+                {
+                    "precommit_check": partial(
+                        require_tensor_input_generation_unchanged, signal_only=True
+                    )
+                }
+                if not mask_edge_effects
+                else {}
+            ),
         )
         return (
             True,

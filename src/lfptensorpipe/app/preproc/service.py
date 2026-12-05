@@ -57,8 +57,8 @@ from .indicator import (
     preproc_step_indicator_state as _preproc_step_indicator_state_impl,
 )
 from .finish_fingerprint import (
-    LEGACY_FINISH_BRIDGE_KEY,
-    carried_legacy_finish_bridge,
+    UNMASKED_POWER_PROOF,
+    carried_finish_comparison_params,
     finish_legacy_bridge,
 )
 from .lineage import (
@@ -288,10 +288,6 @@ def invalidate_downstream_preproc_steps(
     # Only an annotation rewrite leaves the samples behind Finish unchanged, so
     # only then may results built on the previous Finish stay comparable.
     finish_params: dict[str, Any] = {}
-    if changed_step == "annotations":
-        legacy_bridge = carried_legacy_finish_bridge(resolver)
-        if legacy_bridge is not None:
-            finish_params = {LEGACY_FINISH_BRIDGE_KEY: legacy_bridge}
     rewritten: list[Path] = []
     for step in PREPROC_STEPS[changed_index + 1 :]:
         log_path = (
@@ -304,10 +300,12 @@ def invalidate_downstream_preproc_steps(
             continue
         if existing is None:
             continue
+        if step == "finish" and changed_step == "annotations":
+            finish_params = carried_finish_comparison_params(resolver, previous=existing)
         drops_stale_bridge = (
             step == "finish"
             and changed_step != "annotations"
-            and finish_legacy_bridge(existing) is not None
+            and (finish_legacy_bridge(existing) is not None or UNMASKED_POWER_PROOF in existing.get("params", {}))
         )
         if not bool(existing.get("completed")) and not drops_stale_bridge:
             continue

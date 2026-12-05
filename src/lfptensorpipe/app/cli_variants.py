@@ -273,7 +273,7 @@ def _reuse_tensor_metrics(source, target, snapshot):
     from .tensor.paths import tensor_output_metric_keys
 
     finish = capture_tensor_input_generation(target)
-    if finish is None or finish != capture_tensor_input_generation(source):
+    if finish is None or capture_tensor_input_generation(source) is None:
         return set()
     prior = read_ui_state(source.record_ui_state_path())["tensor"]
     if prior["mask_edge_effects"] != snapshot["mask_edge_effects"]:
@@ -291,11 +291,10 @@ def _reuse_tensor_metrics(source, target, snapshot):
         new.pop("notch_interp_method", None)
         if old != new:
             continue
-        if not tensor_metric_lineage_is_current(source, metric) or (
-            metric == "burst"
-            and not tensor_metric_lineage_is_current(
-                source, metric, finish_resolver=target
-            )
+        if not tensor_metric_lineage_is_current(
+            source, metric
+        ) or not tensor_metric_lineage_is_current(
+            source, metric, finish_resolver=target
         ):
             continue
         if (

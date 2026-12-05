@@ -636,6 +636,7 @@ def _metric_log_signature(
                     frequency_grid_hz_by_band=signature.get(
                         "frequency_grid_hz_by_band"
                     ),
+                    notch_methods_by_band=signature.get("notch_methods_by_band"),
                 )
             except ValueError:
                 return None

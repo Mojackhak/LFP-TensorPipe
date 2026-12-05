@@ -7,9 +7,12 @@ import os
 from pathlib import Path
 from typing import Any
 
+import yaml
+
 from lfptensorpipe.app.path_resolver import PathResolver, RecordContext
 from lfptensorpipe.app.preproc_service import preproc_step_raw_path
 from lfptensorpipe.app.runlog_store import read_run_log
+from lfptensorpipe.app.shared.generation_lineage import accepted_result_generation_id
 from lfptensorpipe.app.shared.downstream_invalidation import (
     invalidate_after_tensor_result_change,
 )
@@ -18,6 +21,7 @@ from .coercion import _sanitize_metric_params_for_logs
 from .cpu_budget import DEFAULT_TENSOR_CPU_PERCENT, normalize_tensor_cpu_percent
 from .logging import write_metric_log, write_stage_log
 from .paths import (
+    tensor_metric_config_path,
     tensor_metric_log_path,
     tensor_metric_tensor_path,
     tensor_output_metric_keys,
@@ -95,6 +99,18 @@ def backfill_cancelled_build_tensor_run(
         if _log_run_id(payload) == run_id:
             metric_statuses[metric_key] = _finished_status(payload)
             continue
+        if metric_key == "trgc" and (generation := accepted_result_generation_id(payload)):
+            config_path = tensor_metric_config_path(resolver, metric_key, create=False)
+            if config_path.is_file():
+                try:
+                    config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+                except (OSError, UnicodeError, yaml.YAMLError):
+                    config = None
+                if isinstance(config, dict) and config.get("reuse_receipt") == {
+                    "run_id": run_id, "result_generation_id": generation
+                }:
+                    metric_statuses[metric_key] = "reused"
+                    continue
         params = dict(sanitized_metric_params_map.get(metric_key, {}))
         params["run_id"] = run_id
         params["run_status"] = CANCELLED_RUN_STATUS
