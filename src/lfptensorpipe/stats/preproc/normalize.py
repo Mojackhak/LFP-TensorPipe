@@ -159,8 +159,11 @@ def _normalize_percent_ranges(
                 f"percent baseline requires stop > start, got [{start_pct}, {stop_pct}]"
             )
 
-        start_i = int(np.floor(start_pct / 100.0 * n_samples))
-        stop_i = int(np.ceil(stop_pct / 100.0 * n_samples))
+        # Compare against the represented percentage at the nearest sample.
+        left = round(start_pct * n_samples / 100.0)
+        right = round(stop_pct * n_samples / 100.0)
+        start_i = left - int(start_pct < 100.0 * left / n_samples)
+        stop_i = right + int(stop_pct > 100.0 * right / n_samples)
 
         # Clamp just in case floating point makes us drift outside.
         start_i = max(0, min(n_samples, start_i))

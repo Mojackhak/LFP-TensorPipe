@@ -167,7 +167,7 @@ def normalization_indicator_state(
     )
 
 
-def _flatten_value_for_xlsx(value: Any) -> str:
+def _flatten_value_for_xlsx(value: Any) -> Any:
     return _flatten_value_for_xlsx_impl(value)
 
 

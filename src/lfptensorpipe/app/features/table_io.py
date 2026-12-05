@@ -20,15 +20,17 @@ from .indicator import _normalize_slug
 from lfptensorpipe.app.runlog_store import read_run_log
 
 
-def _flatten_value_for_xlsx(value: Any) -> str:
+def _flatten_value_for_xlsx(value: Any) -> Any:
     if isinstance(value, pd.DataFrame):
         return value.to_json(orient="split")
     if isinstance(value, pd.Series):
         return value.to_json(orient="split")
-    if value is None:
-        return ""
-    if isinstance(value, float) and np.isnan(value):
-        return ""
+    if value is None or value is pd.NA:
+        return None
+    if isinstance(value, (int, float, np.integer, np.floating)):
+        if np.isnan(value):
+            return None
+        return value if np.isfinite(value) else str(value)
     return str(value)
 
 

@@ -191,9 +191,12 @@ def smooth_axis(
                         message="All-NaN slice encountered",
                         category=RuntimeWarning,
                     )
+                    def upper_median(values, *, axis):
+                        return np.nanquantile(values, 0.5, axis=axis, method="higher")
+
                     x_smooth = vectorized_filter(
                         finite_only,
-                        np.nanmedian,
+                        np.nanmedian if k % 2 else upper_median,
                         **vectorized_kwargs,
                     )
         elif nan_policy == "propagate":

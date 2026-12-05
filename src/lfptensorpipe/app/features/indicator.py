@@ -215,11 +215,8 @@ def features_panel_state(
     config_store=None,
 ) -> str:
     """Return `gray|yellow|green` for the inline editable Features panel light."""
-    log_path = features_derivatives_log_path(
-        resolver,
-        trial_slug=trial_slug,
-        paradigm_slug=paradigm_slug,
-    )
+    slug = _normalize_slug(str(trial_slug if trial_slug is not None else paradigm_slug))
+    log_path = features_derivatives_log_path(resolver, trial_slug=slug)
     payload = _read_payload(log_path)
     if payload is None:
         return "gray"
@@ -235,10 +232,7 @@ def features_panel_state(
         feature_generation_requires_numeric_mean_rerun,
     )
 
-    if not accepted_feature_artifact_paths(
-        resolver,
-        trial_slug=str(trial_slug if trial_slug is not None else paradigm_slug),
-    ):
+    if not accepted_feature_artifact_paths(resolver, trial_slug=slug):
         return "yellow"
     if (
         feature_generation_requires_burst_sample_support_rerun(payload)
@@ -269,7 +263,6 @@ def features_panel_state(
     if current_axes.keys() != logged_axes.keys():
         return "yellow"
     duration = None
-    slug = trial_slug or paradigm_slug
     mode = params.get("collapse_settings", {}).get("time_interval_mode")
     for metric, axes in current_axes.items():
         prior = logged_axes[metric]

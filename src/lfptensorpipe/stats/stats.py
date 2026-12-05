@@ -21,8 +21,12 @@ def single_var_stat_test(
     if data.empty:
         raise ValueError("Input data is empty after dropping NA rows.")
 
+    data[value] = data[value].astype(float)
+    if not np.isfinite(data[value]).all():
+        raise ValueError("Statistical observations must be finite after dropping missing values.")
+
     groups = [
-        group[value].astype(float).to_numpy()
+        group[value].to_numpy()
         for _, group in data.groupby(var, observed=True, sort=False)
     ]
     if len(groups) < 2:
@@ -30,7 +34,7 @@ def single_var_stat_test(
 
     statistic, p_value = stats.f_oneway(*groups)
     tukey = pairwise_tukeyhsd(
-        endog=data[value].astype(float).to_numpy(),
+        endog=data[value].to_numpy(),
         groups=data[var].astype(str).to_numpy(),
         alpha=p,
     )

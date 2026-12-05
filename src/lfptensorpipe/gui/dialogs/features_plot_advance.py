@@ -404,15 +404,27 @@ class FeaturesPlotAdvanceDialog(QDialog):
             QMessageBox.warning(self, "Plot Advance", f"Invalid advance params:\n{exc}")
             return
         if action == "set_default":
+            defaults = dict(self._default_params)
+            controls = {
+                "normalize_mode": self._normalize_combo,
+                "baseline_mode": self._baseline_mode_combo,
+                "baseline_percent_ranges": self._baseline_button,
+                "x_log": self._x_log_check,
+                "y_log": self._y_log_check,
+            }
+            defaults.update({
+                key: value for key, value in payload.items()
+                if key not in controls or controls[key].isEnabled()
+            })
             if self._set_default_callback is not None:
                 try:
-                    self._set_default_callback(dict(payload))
+                    self._set_default_callback(dict(defaults))
                 except Exception as exc:  # noqa: BLE001
                     QMessageBox.warning(
                         self, self.windowTitle(), f"Set as default failed:\n{exc}"
                     )
                     return
-            self._default_params = dict(payload)
+            self._default_params = defaults
             self._selected_action = action
             self._selected_params = payload
             return

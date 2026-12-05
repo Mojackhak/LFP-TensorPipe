@@ -293,7 +293,11 @@ def _merge_intervals(intervals: Sequence[Interval]) -> list[Interval]:
 
 
 def _is_interval_pairs(obj: Any) -> bool:
-    """True if obj looks like Sequence[Sequence[number]] where inner sequences have len==2."""
+    """True for a rectangular collection of numeric interval pairs."""
+    if isinstance(obj, np.ndarray):
+        if obj.ndim != 2 or obj.shape[1] != 2:
+            return False
+        obj = obj.tolist()
     if obj is None or isinstance(obj, str):
         return False
     if not isinstance(obj, Sequence):
@@ -303,7 +307,10 @@ def _is_interval_pairs(obj: Any) -> bool:
     for it in obj:
         if it is None or isinstance(it, str):
             return False
-        if not isinstance(it, Sequence):
+        if isinstance(it, np.ndarray):
+            if it.ndim != 1:
+                return False
+        elif not isinstance(it, Sequence):
             return False
         if len(it) != 2:
             return False
@@ -633,10 +640,6 @@ def _integrate_over_interval_selection(
     if selection.intervals is None:
         return _integrate_over_valid_segments(coords, y, valid_mask)
 
-    runs = _true_runs(valid_mask)
-    if not runs:
-        return 0.0, 0.0
-
     num = 0.0
     den = 0.0
     zero_width_points = {
@@ -644,6 +647,12 @@ def _integrate_over_interval_selection(
         for interval_start, interval_end in selection.intervals
         if interval_start == interval_end
     }
+    if zero_width_points and len(zero_width_points) != len(selection.intervals):
+        raise ValueError("A mean cannot combine discrete point queries and continuous intervals.")
+    runs = _true_runs(valid_mask)
+    if not runs:
+        return 0.0, 0.0
+
     for point in zero_width_points:
         point_mask = selection.mask & np.isclose(
             coords,
