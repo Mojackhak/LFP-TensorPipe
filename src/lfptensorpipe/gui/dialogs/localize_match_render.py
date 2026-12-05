@@ -113,14 +113,22 @@ def _render_lead_columns(dialog) -> None:
 
 def _render_channel_list(dialog) -> None:
     token = dialog._search_edit.text().strip().lower()
+    selected = dialog._active_channel
     dialog._channel_list.clear()
     unmapped = [item for item in dialog._all_channels if item not in dialog._mapping]
     for channel in unmapped:
         if token and token not in channel.lower():
             continue
         dialog._channel_list.addItem(QListWidgetItem(channel))
-    if dialog._active_channel is None and dialog._channel_list.count() > 0:
-        dialog._channel_list.setCurrentRow(0)
+    if dialog._channel_list.count():
+        matches = [
+            i
+            for i in range(dialog._channel_list.count())
+            if dialog._channel_list.item(i).text() == selected
+        ]
+        dialog._channel_list.setCurrentRow(matches[0] if matches else 0)
+    else:
+        _on_channel_selected(dialog)
     _refresh_status(dialog)
 
 
@@ -169,10 +177,8 @@ def _refresh_status(dialog) -> None:
 
 def _on_channel_selected(dialog) -> None:
     item = dialog._channel_list.currentItem()
-    if item is None:
-        return
-    dialog._active_channel = item.text().strip()
-    dialog._selected_channel_label.setText(dialog._active_channel)
+    dialog._active_channel = item.text().strip() if item is not None else None
+    dialog._selected_channel_label.setText(dialog._active_channel or "-")
     dialog._selected_channel_label.setToolTip(
         "Current record channel being edited. "
         f"Selected: {dialog._active_channel or '-'}."
@@ -206,6 +212,7 @@ def _on_mapping_row_clicked(dialog, row: int, col: int) -> None:
     channel = item.text().strip()
     if not channel:
         return
+    dialog._channel_list.setCurrentRow(-1)
     dialog._active_channel = channel
     dialog._selected_channel_label.setText(channel)
     dialog._selected_channel_label.setToolTip(

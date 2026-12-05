@@ -605,6 +605,12 @@ coordinate mode.
 | `Save` | Saves the committed mappings back to the Localize page. | Localize readiness and Apply input. | May retain an incomplete red draft; Apply, Set as Default, and Export remain blocked. |
 | `Cancel` | Closes the dialog without saving. | No payload change. | Always available. |
 
+Partial region-label CSV imports affect the supplied regions. Blanking a whole
+row covering all known regions returns the channel to unassessed. Region-pair
+columns normally use `A-B_in`. When region names contain hyphens and two
+different pairs would have the same header, the pair is serialized as a JSON
+array before the `_in` suffix.
+
 ### 4.3 Configure Localize Atlas
 
 This dialog defines the atlas space and the interested regions used when

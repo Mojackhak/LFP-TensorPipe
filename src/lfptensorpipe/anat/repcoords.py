@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from itertools import combinations, permutations
+from collections import Counter
+from itertools import combinations, combinations_with_replacement, permutations, product
 from typing import Any, Callable
 
 import numpy as np
@@ -11,7 +12,6 @@ import pandas as pd
 from lfptensorpipe.utils.pair_keys import (
     make_ordered_pair_key,
     make_undirected_pair_key,
-    normalize_region_pair_name,
     normalize_undirected_pair,
 )
 
@@ -92,6 +92,18 @@ def _pair_coordinate_tuple(
     axis: str,
 ) -> tuple[float, float]:
     return (float(row_a[axis]), float(row_b[axis]))
+
+
+def _region_pair_columns(pairs):
+    columns = {(left, right): f"{left}-{right}_in" for left, right in pairs}
+    counts = Counter(columns.values())
+    for pair, name in columns.items():
+        if counts[name] > 1:
+            encoded = make_ordered_pair_key(*pair) + "_in"
+            while encoded in counts:
+                encoded = "_" + encoded
+            columns[pair] = encoded
+    return columns
 
 
 def _empty_pair_frame(region_columns: list[str]) -> pd.DataFrame:
@@ -209,11 +221,8 @@ def build_ordered_pair_representative_frame(
 ) -> pd.DataFrame:
     frame = _unique_channel_frame(channel_frame)
     region_names = _region_names_from_channel_frame(frame)
-    region_columns = [
-        f"{region_a}-{region_b}_in"
-        for region_a in region_names
-        for region_b in region_names
-    ]
+    pair_columns = _region_pair_columns(product(region_names, repeat=2))
+    region_columns = list(pair_columns.values())
     if frame.shape[0] < 2:
         return _empty_pair_frame(region_columns)
 
@@ -242,12 +251,8 @@ def build_ordered_pair_representative_frame(
             row.update(dict.fromkeys(region_columns, pd.NA))
             rows.append(row)
             continue
-        for region_a in region_names:
-            left_hit = bool(row_a[f"{region_a}_in"])
-            for region_b in region_names:
-                row[f"{region_a}-{region_b}_in"] = left_hit and bool(
-                    row_b[f"{region_b}_in"]
-                )
+        for (left, right), column in pair_columns.items():
+            row[column] = bool(row_a[f"{left}_in"]) and bool(row_b[f"{right}_in"])
         rows.append(row)
 
     return pd.DataFrame(rows, columns=[*_PAIR_BASE_COLUMNS, *region_columns])
@@ -262,11 +267,8 @@ def build_undirected_pair_representative_frame(
         region_names,
         key=lambda name: (name.casefold(), name),
     )
-    region_columns = [
-        f"{region_a}-{region_b}_in"
-        for idx, region_a in enumerate(ordered_region_names)
-        for region_b in ordered_region_names[idx:]
-    ]
+    pair_columns = _region_pair_columns(combinations_with_replacement(ordered_region_names, 2))
+    region_columns = list(pair_columns.values())
     if frame.shape[0] < 2:
         return _empty_pair_frame(region_columns)
 
@@ -302,24 +304,12 @@ def build_undirected_pair_representative_frame(
             row.update(dict.fromkeys(region_columns, pd.NA))
             rows.append(row)
             continue
-        for idx, region_a in enumerate(ordered_region_names):
-            for region_b in ordered_region_names[idx:]:
-                region_left, region_right = normalize_region_pair_name(
-                    region_a, region_b
-                )
-                if region_left == region_right:
-                    value = bool(row_a[f"{region_left}_in"]) and bool(
-                        row_b[f"{region_right}_in"]
-                    )
-                else:
-                    value = (
-                        bool(row_a[f"{region_left}_in"])
-                        and bool(row_b[f"{region_right}_in"])
-                    ) or (
-                        bool(row_a[f"{region_right}_in"])
-                        and bool(row_b[f"{region_left}_in"])
-                    )
-                row[f"{region_left}-{region_right}_in"] = value
+        for (left, right), column in pair_columns.items():
+            row[column] = (
+                bool(row_a[f"{left}_in"]) and bool(row_b[f"{right}_in"])
+            ) or (
+                bool(row_a[f"{right}_in"]) and bool(row_b[f"{left}_in"])
+            )
         rows.append(row)
 
     return pd.DataFrame(rows, columns=[*_PAIR_BASE_COLUMNS, *region_columns])

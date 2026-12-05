@@ -217,6 +217,7 @@ class MainWindowDatasetContextSelectionMixin:
             return
 
         self._current_subject = str(subject)
+        self._current_record = None
         self._clear_record_rename_recovery_state()
         self._refresh_localize_controls()
         recovery = self._run_with_busy(
