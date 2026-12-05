@@ -103,8 +103,8 @@ class MainWindowPreprocStageMixin:
 
     def _refresh_preproc_controls(self) -> None:
         context = self._record_context()
-        self._refresh_signal_repair_controls(context)
         if context is None:
+            self._refresh_signal_repair_controls(None)
             for step, indicator in self._preproc_step_indicators.items():
                 self._set_indicator_color(indicator, "gray")
                 indicator.setToolTip(
@@ -183,7 +183,14 @@ class MainWindowPreprocStageMixin:
         raw_input_exists = rawdata_input_fif_path(context).exists()
         resolver = PathResolver(context)
         raw_log_state = preproc_step_indicator_state(resolver, "raw")
+        raw_step_exists = preproc_step_raw_path(resolver, "raw", create=False).exists()
+        raw_ready = raw_log_state == "green" and raw_step_exists
         finish_log_state = preproc_step_indicator_state(resolver, "finish")
+        repair_panel_state = self._preproc_signal_repair_panel_state_runtime(
+            resolver,
+            params=self._preproc_signal_repair_params,
+        )
+        repair_skipped = preproc_step_is_skipped(resolver, "signal_repair")
         filter_skipped = preproc_step_is_skipped(resolver, "filter")
         ecg_skipped = preproc_step_is_skipped(resolver, "ecg_artifact_removal")
         annotations_skipped = preproc_step_is_skipped(resolver, "annotations")
@@ -214,6 +221,12 @@ class MainWindowPreprocStageMixin:
         filter_preview_exists = self._preproc_filter_preview_raw_path_runtime(
             resolver
         ).exists()
+        repair_route_ready = raw_ready and (
+            repair_skipped or repair_panel_state != "yellow"
+        )
+        filter_route_ready = repair_route_ready and (
+            filter_skipped or filter_panel_state != "yellow"
+        )
         marking_requested = (
             self._preproc_annotations_mark_filter_edges
             or self._preproc_ecg_review_params.get("mark_filter_edges")
@@ -245,10 +258,8 @@ class MainWindowPreprocStageMixin:
                 False,
             ),
         )
-        repair_state = preproc_step_indicator_state(resolver, "signal_repair")
-        repair_skipped = preproc_step_is_skipped(resolver, "signal_repair")
         base_states = {
-            "signal_repair": repair_state,
+            "signal_repair": repair_panel_state,
             "raw": raw_log_state,
             "filter": filter_panel_state,
             "ecg_artifact_removal": ecg_panel_state,
@@ -277,6 +288,7 @@ class MainWindowPreprocStageMixin:
             )
             if base_state == "yellow" and not skipped_steps.get(step, False):
                 blocked = True
+        self._refresh_signal_repair_controls(context, panel_state=repair_panel_state)
         filter_raw_exists = preproc_step_raw_path(
             resolver, "filter", create=False
         ).exists()
@@ -289,12 +301,6 @@ class MainWindowPreprocStageMixin:
         finish_source_exists = resolve_finish_source(context) is not None
         finish_raw_path = preproc_step_raw_path(resolver, "finish", create=False)
         finish_raw_exists = finish_raw_path.exists()
-        raw_step_exists = preproc_step_raw_path(resolver, "raw", create=False).exists()
-        raw_ready = raw_log_state == "green" and raw_step_exists
-        repair_route_ready = raw_ready and (repair_skipped or repair_state != "yellow")
-        filter_route_ready = repair_route_ready and (
-            filter_skipped or filter_panel_state != "yellow"
-        )
         ecg_route_ready = filter_route_ready and (
             ecg_skipped or ecg_panel_state != "yellow"
         )
@@ -324,25 +330,28 @@ class MainWindowPreprocStageMixin:
                 else "Restore requires both original rawdata and an existing preproc Raw."
             )
         if self._preproc_filter_advance_button is not None:
-            self._preproc_filter_advance_button.setEnabled(raw_ready)
+            self._preproc_filter_advance_button.setEnabled(repair_route_ready)
         if self._preproc_filter_apply_button is not None:
             self._preproc_filter_apply_button.setEnabled(repair_route_ready)
         if self._preproc_filter_plot_button is not None:
             self._preproc_filter_plot_button.setEnabled(
-                (filter_review_required and filter_preview_exists)
-                or (filter_panel_state == "green" and filter_raw_exists)
+                repair_route_ready
+                and (
+                    (filter_review_required and filter_preview_exists)
+                    or (filter_panel_state == "green" and filter_raw_exists)
+                )
             )
         if self._preproc_filter_skip_button is not None:
             self._preproc_filter_skip_button.setEnabled(
-                filter_skipped or (raw_ready and filter_panel_state != "gray")
+                filter_skipped or (repair_route_ready and filter_panel_state != "gray")
             )
         if self._preproc_filter_notches_edit is not None:
-            self._preproc_filter_notches_edit.setEnabled(raw_ready)
+            self._preproc_filter_notches_edit.setEnabled(repair_route_ready)
         if self._preproc_filter_low_freq_edit is not None:
-            self._preproc_filter_low_freq_edit.setEnabled(raw_ready)
+            self._preproc_filter_low_freq_edit.setEnabled(repair_route_ready)
         if self._preproc_filter_high_freq_edit is not None:
-            self._preproc_filter_high_freq_edit.setEnabled(raw_ready)
-        if raw_ready:
+            self._preproc_filter_high_freq_edit.setEnabled(repair_route_ready)
+        if repair_route_ready:
             self._refresh_preproc_filter_basic_validation()
         else:
             for control in (
@@ -353,7 +362,7 @@ class MainWindowPreprocStageMixin:
                 set_control_validation_error(control, None)
         set_control_validation_error(
             self._preproc_filter_advance_button,
-            advance_message if raw_ready and not valid_advance else None,
+            advance_message if repair_route_ready and not valid_advance else None,
         )
         if self._preproc_annotations_edit_button is not None:
             self._preproc_annotations_edit_button.setEnabled(True)
@@ -427,10 +436,12 @@ class MainWindowPreprocStageMixin:
             )
         self._refresh_preproc_visualization_controls(context)
 
-    def _refresh_signal_repair_controls(self, context) -> None:
-        from lfptensorpipe.app.runlog_store import read_run_log
-        from lfptensorpipe.preproc.signal_repair import normalize_signal_repair_params
-
+    def _refresh_signal_repair_controls(
+        self,
+        context,
+        *,
+        panel_state: str | None = None,
+    ) -> None:
         resolver = PathResolver(context) if context is not None else None
         ready = (
             resolver is not None
@@ -452,24 +463,22 @@ class MainWindowPreprocStageMixin:
         )
         self._preproc_signal_repair_skip_button.setEnabled(ready or skipped)
         self._preproc_signal_repair_skip_button.setChecked(skipped)
-        state = (
-            preproc_step_indicator_state(resolver, "signal_repair")
-            if resolver
-            else "gray"
+        if resolver is None:
+            state = "gray"
+        elif panel_state is not None:
+            state = panel_state
+        else:
+            state = self._preproc_signal_repair_panel_state_runtime(
+                resolver,
+                params=self._preproc_signal_repair_params,
+            )
+        repair_raw_exists = (
+            resolver is not None
+            and preproc_step_raw_path(resolver, "signal_repair", create=False).exists()
         )
-        self._preproc_signal_repair_plot_button.setEnabled(state == "green")
+        self._preproc_signal_repair_plot_button.setEnabled(
+            ready and state == "green" and repair_raw_exists
+        )
         self._preproc_signal_repair_apply_button.setToolTip(
             "Repair from Raw and save immediately."
         )
-        if resolver and state == "green":
-            payload = read_run_log(
-                resolver.preproc_step_dir("signal_repair", create=False)
-                / "lfptensorpipe_log.json"
-            )
-            effective = normalize_signal_repair_params(
-                self._preproc_signal_repair_params
-            )
-            if payload["params"].get("effective_params") != effective:
-                self._preproc_signal_repair_apply_button.setToolTip(
-                    "Settings have unapplied changes; the saved result remains available."
-                )

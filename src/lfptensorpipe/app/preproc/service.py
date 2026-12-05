@@ -53,6 +53,7 @@ from .indicator import (
     preproc_ecg_panel_state as _preproc_ecg_panel_state_impl,
     preproc_filter_panel_state as _preproc_filter_panel_state_impl,
     preproc_filter_review_required as _preproc_filter_review_required_impl,
+    preproc_signal_repair_panel_state as _preproc_signal_repair_panel_state_impl,
     preproc_step_indicator_state as _preproc_step_indicator_state_impl,
 )
 from .finish_fingerprint import (
@@ -576,6 +577,17 @@ def apply_annotations_step(
     if ok:
         _clear_preproc_step_skip(context, "annotations")
     return ok, message
+
+
+def preproc_signal_repair_panel_state(
+    resolver: PathResolver,
+    *,
+    params: dict[str, Any] | None,
+) -> str:
+    return _preproc_signal_repair_panel_state_impl(
+        resolver,
+        params=params,
+    )
 
 
 def preproc_filter_panel_state(

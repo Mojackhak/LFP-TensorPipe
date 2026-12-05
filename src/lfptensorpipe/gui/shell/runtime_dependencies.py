@@ -53,6 +53,7 @@ from lfptensorpipe.app import (
     preproc_filter_panel_state,
     preproc_filter_preview_raw_path,
     preproc_filter_review_required,
+    preproc_signal_repair_panel_state,
     record_delete_scope_paths,
     recover_record_rename,
     rename_record,
@@ -473,6 +474,13 @@ class MainWindowRuntimeDependenciesMixin:
 
     def _skip_preproc_step_runtime(self, context: Any, step: str) -> Any:
         return skip_preproc_step(context, step)
+
+    def _preproc_signal_repair_panel_state_runtime(
+        self,
+        *args: Any,
+        **kwargs: Any,
+    ) -> str:
+        return preproc_signal_repair_panel_state(*args, **kwargs)
 
     def _preproc_filter_panel_state_runtime(
         self,

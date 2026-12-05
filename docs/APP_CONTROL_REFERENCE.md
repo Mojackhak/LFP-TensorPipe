@@ -736,6 +736,13 @@ Signal Repair interpolates eligible gaps and transient peaks in accepted Raw.
 It preserves the continuous time axis, channel order, and sample count. Gap and
 peak interpolation are independently enabled and start unchecked under factory
 defaults (saved defaults may enable either or both for unconfigured records).
+Once Signal Repair is green, changing active draft settings (toggling
+`Interpolate gaps` or `Interpolate peaks`, or saving changed active Advance
+settings) turns the Signal Repair indicator yellow without invalidating on-disk
+results, disables `Plot`, and — unless `Skip` is checked — projects yellow and
+blocks downstream Preprocess controls until re-applied, skipped, or reverted to
+the applied effective settings. Editing only inactive/disabled parameters leaves
+effective settings unchanged and keeps the indicator green.
 
 | Control | What it does | Availability / effect |
 | --- | --- | --- |
@@ -743,7 +750,7 @@ defaults (saved defaults may enable either or both for unconfigured records).
 | `Interpolate peaks` | Enables detection and interpolation of transient peaks. | Enables the Peak interpolation group in Advance. |
 | `Advance` | Opens independent gap and peak settings. | Requires current Raw input. |
 | `Apply` | Detects eligible intervals, repairs them from Raw, and saves the result and review list. | At least one repair type must be enabled with valid active parameters. |
-| `Plot` | Opens the signal and Repair review list. | Requires a saved repair result. |
+| `Plot` | Opens the signal and Repair review list. | Requires a green Signal Repair state whose current effective settings match the saved repair result; unavailable while yellow. |
 | `Skip` | Bypasses Signal Repair without deleting its saved result. | Reversible; an unexecuted gray repair step can also be skipped. |
 
 #### 6.2.1 Advance: interpolation settings
