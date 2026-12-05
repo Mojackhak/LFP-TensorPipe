@@ -39,7 +39,7 @@ class ConcatEpoch:
 
 
 def _desc_matches(desc: str, keep: Sequence[str], *, mode: MatchMode) -> bool:
-    d = str(desc).lower()
+    d = str(desc).strip().lower()
     if mode == "exact":
         return any(d == str(k).lower() for k in keep)
     return any(str(k).lower() in d for k in keep)
@@ -163,7 +163,7 @@ def concat_warper(
                 continue
 
         if end <= start:
-            label = str(desc)
+            label = str(desc).strip()
             excluded_zero_duration[label] = excluded_zero_duration.get(label, 0) + 1
             continue
 

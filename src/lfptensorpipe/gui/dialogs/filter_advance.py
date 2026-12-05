@@ -317,15 +317,15 @@ class FilterAdvanceDialog(QDialog):
     @staticmethod
     def _stringify_notch_widths(value: float | list[float]) -> str:
         if isinstance(value, list):
-            return ", ".join(f"{item:g}" for item in value)
-        return f"{float(value):g}"
+            return ", ".join(str(item).removesuffix(".0") for item in value)
+        return str(value).removesuffix(".0")
 
     @staticmethod
     def _draft_text(value: Any) -> str:
         if value is None:
             return ""
-        if isinstance(value, (int, float)) and not isinstance(value, bool):
-            return f"{value:g}"
+        if isinstance(value, float):
+            return str(value).removesuffix(".0")
         return str(value)
 
     def _apply_to_fields(self, params: dict[str, Any]) -> None:

@@ -152,6 +152,14 @@ def _filter_restored_params_for_labels(
 
     if method_key != "linear_warper":
         return restored
+    if "cue_response" in restored:
+        cue = dict(restored["cue_response"])
+        cue["event_pairs"] = [
+            pair for pair in cue.get("event_pairs", [])
+            if pair["cue_label"] in available and pair["response_label"] in available
+        ]
+        restored["cue_response"] = cue
+        return restored
     raw_anchors = restored.get("anchors_percent", {})
     anchors = (
         {

@@ -82,10 +82,14 @@ def compute_spectral_qc(raw, picks, params, mode):
         raise ValueError("TFR fmax must be below Nyquist.")
     if p["method"] == "multitaper" and p["bandwidth"] >= fs:
         raise ValueError("bandwidth must be below the sampling frequency.")
-    start = max(0, int(np.ceil((p["tmin"] or 0) * fs)))
+    def first_sample_at_or_after(seconds):
+        nearest = round(seconds * fs)
+        return nearest + int(seconds > nearest / fs)
+
+    start = max(0, first_sample_at_or_after(p["tmin"] or 0))
     stop = min(
         raw.n_times,
-        int(np.ceil(p["tmax"] * fs)) if p["tmax"] is not None else raw.n_times,
+        first_sample_at_or_after(p["tmax"]) if p["tmax"] is not None else raw.n_times,
     )
     if start >= stop:
         raise ValueError("Selected time range contains no samples.")
@@ -163,7 +167,7 @@ def compute_spectral_qc(raw, picks, params, mode):
                 continue
             n = right - left
             eligible = (
-                (2 * (lengths // 2) + 1 <= n)
+                (lengths <= n)
                 if wavelet
                 else np.ones(len(freqs), dtype=bool)
             )
@@ -228,7 +232,7 @@ def compute_spectral_qc(raw, picks, params, mode):
                         fi = rows[row]
                         guard = int(lengths[fi] // 2)
                         keep = valid & supported_window_centers(
-                            centers, left, right, guard, guard
+                            centers, left, right, guard, int(lengths[fi]) - guard - 1
                         )
                         block = values[row, centers[keep] - left]
                         if mode == "tfr":

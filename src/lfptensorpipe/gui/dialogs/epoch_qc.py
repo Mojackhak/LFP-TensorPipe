@@ -140,6 +140,7 @@ class EpochQCDialog(QDialog):
             btn.clicked.connect(fn)
             footer.addWidget(btn)
         layout.addLayout(footer, 4, 0, 1, 2)
+        self.table.currentCellChanged.connect(self._current_rule_changed)
         self.table.cellClicked.connect(self._clicked)
         self.metric_combo.currentIndexChanged.connect(self._metric_changed)
         self.method.currentTextChanged.connect(self._method_changed)
@@ -257,8 +258,11 @@ class EpochQCDialog(QDialog):
             r["axis"] = self.data.axis
         return r
 
+    def _current_rule_changed(self, row, column, previous_row, previous_column):
+        if row != previous_row and 0 <= row < len(self.scheme["rules"]):
+            self._load(row)
+
     def _clicked(self, row, col):
-        self._load(row)
         if col == 0:
             self._insert(LETTERS[row])
 

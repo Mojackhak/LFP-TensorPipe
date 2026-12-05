@@ -8,6 +8,7 @@ from typing import Any
 from lfptensorpipe.app import (
     PathResolver,
 )
+from lfptensorpipe.app.alignment.annotation_source import explicit_alignment_annotation_error
 from lfptensorpipe.app.alignment.generation import (
     alignment_generation_rerun_message,
 )
@@ -216,6 +217,13 @@ class MainWindowAlignmentRunMixin:
                 "Select at least one annotation before running Align Epochs.",
             )
             return
+        if "cue_response" in normalized_params or "event_groups" in normalized_params:
+            message = explicit_alignment_annotation_error(
+                normalized_params, self._load_alignment_annotation_events_runtime(context)
+            )
+            if message:
+                self._show_warning("Run Align Epochs", message)
+                return
         ok_update, message_update = self._update_alignment_paradigm_runtime(
             self._config_store,
             slug=slug,

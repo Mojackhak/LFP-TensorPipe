@@ -149,7 +149,7 @@ def pad_warper(
     if drop_lower:
         anns0 = raw.annotations
         for onset0, dur0, desc0 in zip(onsets, anns0.duration, anns0.description):
-            desc_l0 = str(desc0).lower()
+            desc_l0 = str(desc0).strip().lower()
             if any(
                 (desc_l0 == pat) if drop_mode == "exact" else (pat in desc_l0)
                 for pat in drop_lower
@@ -162,10 +162,10 @@ def pad_warper(
 
     anns = raw.annotations
     for onset, dur, desc in zip(onsets, anns.duration, anns.description):
-        desc_l = str(desc).lower()
+        desc_l = str(desc).strip().lower()
         anno_start = float(onset)
         anno_end = float(onset + dur)
-        anno_dur = anno_end - anno_start
+        anno_dur = float(dur)
 
         if min_dur is not None and anno_dur < min_dur:
             continue
