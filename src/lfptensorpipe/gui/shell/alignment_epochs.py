@@ -188,8 +188,9 @@ class MainWindowAlignmentEpochsMixin:
             return
         if col == 0:
             self._mark_record_param_dirty("alignment.picks")
-            self._refresh_alignment_controls()
-            self._refresh_trial_stage_controls()
+            with run_log_read_snapshot():
+                self._refresh_alignment_controls()
+                self._refresh_trial_stage_controls()
         self._refresh_alignment_select_all_button_label()
 
     def _on_alignment_epoch_item_changed(self, item):

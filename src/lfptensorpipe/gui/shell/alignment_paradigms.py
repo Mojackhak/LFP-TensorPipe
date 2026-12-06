@@ -254,5 +254,5 @@ class MainWindowAlignmentParadigmsMixin:
                     slug,
                     respect_dirty_keys=False,
                 )
-            self._refresh_stage_states_from_context()
-            self._refresh_features_controls()
+            if not self._record_param_syncing:
+                self._refresh_trial_stage_controls()
