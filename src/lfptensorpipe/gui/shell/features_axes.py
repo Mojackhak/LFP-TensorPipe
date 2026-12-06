@@ -346,12 +346,13 @@ class MainWindowFeaturesAxesMixin:
         )
         if dialog.exec() != QDialog.Accepted:
             return
-        axes["bands"] = [dict(item) for item in dialog.selected_rows]
-        self._features_axes_by_metric[metric_key] = axes
         if dialog.selected_action == "set_default":
             self.statusBar().showMessage(f"{metric_key} bands defaults saved.")
+        bands = [dict(item) for item in dialog.selected_rows]
+        if bands == axes["bands"]:
+            return
+        self._features_axes_by_metric[metric_key] = {**axes, "bands": bands}
         self._mark_record_param_dirty("features.axes")
-        self._refresh_features_axis_buttons()
         self._refresh_features_controls()
 
     def _on_features_axis_times(self) -> None:
@@ -409,13 +410,17 @@ class MainWindowFeaturesAxesMixin:
         )
         if dialog.exec() != QDialog.Accepted:
             return
-        axes["times"] = [dict(item) for item in dialog.selected_rows]
-        axes["time_unit"] = dialog.time_unit
-        self._features_axes_by_metric[metric_key] = axes
         if dialog.selected_action == "set_default":
             self.statusBar().showMessage(f"{metric_key} phases defaults saved.")
+        updated = {
+            **axes,
+            "times": [dict(item) for item in dialog.selected_rows],
+            "time_unit": dialog.time_unit,
+        }
+        if updated == self._features_axes_by_metric.get(metric_key):
+            return
+        self._features_axes_by_metric[metric_key] = updated
         self._mark_record_param_dirty("features.axes")
-        self._refresh_features_axis_buttons()
         self._refresh_features_controls()
 
     def _on_features_axis_apply_all(self) -> None:
@@ -427,8 +432,9 @@ class MainWindowFeaturesAxesMixin:
             self._show_warning("Apply Axes", source_axes["phase_error"])
             return
         source_uses_auto_bands = self._features_metric_uses_auto_bands(metric_key)
+        changed = False
         for target_metric in self._features_metric_keys_for_selected_trial():
-            target_axes = self._normalized_features_axes_for_metric(target_metric)
+            target_axes = dict(self._normalized_features_axes_for_metric(target_metric))
             target_uses_auto_bands = self._features_metric_uses_auto_bands(
                 target_metric
             )
@@ -439,10 +445,12 @@ class MainWindowFeaturesAxesMixin:
             target_axes["times"] = [dict(item) for item in source_axes["times"]]
             target_axes["time_unit"] = source_axes.get("time_unit", "percent")
             target_axes.pop("phase_error", None)
-            self._features_axes_by_metric[target_metric] = target_axes
-        self._mark_record_param_dirty("features.axes")
-        self._refresh_features_axis_buttons()
-        self._refresh_features_controls()
+            if target_axes != self._features_axes_by_metric.get(target_metric):
+                self._features_axes_by_metric[target_metric] = target_axes
+                changed = True
+        if changed:
+            self._mark_record_param_dirty("features.axes")
+            self._refresh_features_controls()
         self.statusBar().showMessage(
             f"Applied axis selection of {metric_key} to all metrics."
         )
