@@ -213,8 +213,11 @@ class EpochPreview(QDialog):
                     finite_edges[0],
                     finite_edges[-1],
                 )
-            values = grid.values[:, cs, rows, :].copy()
-            values[:, :, ~mask[rows], :] = np.nan
+            if cs == list(range(len(names))) and mask[rows].all():
+                values = grid.values[:, :, rows, :]
+            else:
+                values = grid.values[:, cs, rows, :]
+                values[:, :, ~mask[rows], :] = np.nan
             freqs = grid.freq[rows]
         self.epoch_planes, maps = prepare_epoch_preview(key, values, self.view)
         self.times, self.freqs = times, freqs
