@@ -312,11 +312,9 @@ class MainWindowDatasetContextSelectionMixin:
             self._record_param_syncing = True
             try:
                 self._reload_alignment_paradigms()
-                self._refresh_alignment_controls()
                 self._reload_features_paradigms()
             finally:
                 self._record_param_syncing = previous_record_param_syncing
-            self._refresh_features_controls()
             self._sync_record_params_from_logs(include_master=True, clear_dirty=True)
 
     def _set_empty_record_context(self) -> None:

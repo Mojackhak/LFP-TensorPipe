@@ -7,6 +7,7 @@ from lfptensorpipe.app.preproc.lineage import (
     filter_edge_marking_available,
 )
 from lfptensorpipe.app.preproc.service import annotations_update_available
+from lfptensorpipe.app.shared.runlog_store import run_log_read_snapshot
 from lfptensorpipe.gui.shell.common import (
     Any,
     PathResolver,
@@ -101,6 +102,7 @@ class MainWindowPreprocStageMixin:
                 f"green=current inputs match successful output. Current: {state}."
             )
 
+    @run_log_read_snapshot()
     def _refresh_preproc_controls(self) -> None:
         context = self._record_context()
         if context is None:
