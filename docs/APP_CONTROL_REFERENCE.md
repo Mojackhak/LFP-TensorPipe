@@ -1697,6 +1697,11 @@ No record or no metric log retains the existing gray state. Existing lineage
 and parameter checks still apply; this status check does not rerun computation
 or invalidate artifacts.
 
+Editing a metric's parameters updates that metric's indicator and the task
+preview. Selecting a metric name displays its editor. Checking a metric changes
+the run selection and task preview. Changing the shared edge-mask setting
+updates the indicators for all metrics.
+
 ### 7.2 Metric Parameter Panel and Run Block
 
 The `Run Build Tensor` block places the configuration buttons in the top row

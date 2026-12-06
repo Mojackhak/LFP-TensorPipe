@@ -104,55 +104,14 @@ class MainWindowRecordParamsDirtyMixin:
         )
         bind_combo(self._preproc_viz_step_combo, "preproc.viz")
 
-        bind_line(
-            self._tensor_low_freq_edit,
-            "tensor.metric_params",
-            after_change=self._refresh_tensor_metric_indicators_from_draft,
-        )
-        bind_line(
-            self._tensor_high_freq_edit,
-            "tensor.metric_params",
-            after_change=self._refresh_tensor_metric_indicators_from_draft,
-        )
-        bind_line(
-            self._tensor_step_edit,
-            "tensor.metric_params",
-            after_change=self._refresh_tensor_metric_indicators_from_draft,
-        )
-        bind_line(
-            self._tensor_time_resolution_edit,
-            "tensor.metric_params",
-            after_change=self._refresh_tensor_metric_indicators_from_draft,
-        )
-        bind_line(
-            self._tensor_hop_edit,
-            "tensor.metric_params",
-            after_change=self._refresh_tensor_metric_indicators_from_draft,
-        )
-        bind_line(
-            self._tensor_freq_range_edit,
-            "tensor.metric_params",
-            after_change=self._refresh_tensor_metric_indicators_from_draft,
-        )
-        bind_line(
-            self._tensor_percentile_edit,
-            "tensor.metric_params",
-            after_change=self._refresh_tensor_metric_indicators_from_draft,
-        )
-        bind_line(
-            self._tensor_min_cycles_basic_edit,
-            "tensor.metric_params",
-            after_change=self._refresh_tensor_metric_indicators_from_draft,
-        )
-        bind_combo(
-            self._tensor_method_combo,
-            "tensor.metric_params",
-            after_change=self._refresh_tensor_metric_indicators_from_draft,
-        )
+        for widget in self._tensor_basic_param_widgets.values():
+            if isinstance(widget, QLineEdit):
+                bind_line(widget, "tensor.metric_params")
+        bind_combo(self._tensor_method_combo, "tensor.metric_params")
         bind_check(
             self._tensor_mask_edge_checkbox,
             "tensor.mask_edge_effects",
-            after_change=self._refresh_tensor_metric_indicators_from_draft,
+            after_change=lambda: self._refresh_tensor_metric_indicators_from_draft(all_metrics=True),
         )
         bind_line(self._tensor_cpu_percent_edit, "tensor.cpu_percent")
         for checkbox in self._tensor_metric_checks.values():
