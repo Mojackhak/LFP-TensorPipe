@@ -9,6 +9,7 @@ from lfptensorpipe.app.features.phase_time import (
     trial_seconds_duration,
     validate_phase_bounds,
 )
+from lfptensorpipe.app.shared.runlog_store import run_log_read_snapshot
 from lfptensorpipe.gui.shell.common import (
     FEATURE_AUTO_BAND_METRICS,
     Any,
@@ -238,9 +239,14 @@ class MainWindowFeaturesAxesMixin:
 
     def _refresh_features_axis_buttons(self) -> None:
         metric_key = self._current_features_axis_metric()
-        has_metric = isinstance(metric_key, str)
+        has_metric = metric_key is not None
+        axes = (
+            self._normalized_features_axes_for_metric(metric_key)
+            if metric_key is not None
+            else {}
+        )
         if self._features_axis_bands_button is not None:
-            if has_metric and metric_key is not None:
+            if metric_key is not None:
                 if self._features_metric_uses_auto_bands(metric_key):
                     count_bands = len(
                         self._features_auto_band_names_from_alignment_raw(metric_key)
@@ -251,9 +257,7 @@ class MainWindowFeaturesAxesMixin:
                     self._features_axis_bands_button.setEnabled(False)
                     set_control_validation_error(self._features_axis_bands_button, None)
                 else:
-                    bands = self._normalized_features_axes_for_metric(metric_key)[
-                        "bands"
-                    ]
+                    bands = axes["bands"]
                     count_bands = len(bands)
                     support_error = self._features_manual_band_support_error(
                         metric_key,
@@ -275,11 +279,6 @@ class MainWindowFeaturesAxesMixin:
                 self._features_axis_bands_button.setEnabled(False)
                 set_control_validation_error(self._features_axis_bands_button, None)
         if self._features_axis_times_button is not None:
-            axes = (
-                self._normalized_features_axes_for_metric(metric_key)
-                if has_metric
-                else {}
-            )
             times = axes.get("times", [])
             error = axes.get("phase_error")
             if has_metric and not times and not error:
@@ -310,8 +309,8 @@ class MainWindowFeaturesAxesMixin:
         )
         if isinstance(cached, dict) and isinstance(active_metric, str):
             cached["active_metric"] = active_metric
-        self._refresh_features_axis_buttons()
-        self._refresh_features_controls()
+        with run_log_read_snapshot():
+            self._refresh_features_axis_buttons()
 
     def _on_features_axis_bands(self) -> None:
         metric_key = self._current_features_axis_metric()
