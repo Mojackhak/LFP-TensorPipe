@@ -304,6 +304,7 @@ class MainWindow(
         self._features_cbar_label_edit: QLineEdit | None = None
         self._features_paradigms: list[dict[str, Any]] = []
         self._features_files: list[dict[str, Any]] = []
+        self._features_validated_tables: dict[Path, dict[Path, tuple[int, ...]]] = {}
         self._features_filtered_files: list[dict[str, Any]] = []
         self._features_axes_by_metric: dict[str, dict[str, Any]] = {}
         self._alignment_method_drafts: dict[str, dict[str, Any]] = {}

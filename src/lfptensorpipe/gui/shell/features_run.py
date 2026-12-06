@@ -131,23 +131,16 @@ class MainWindowFeaturesRunMixin:
         context = self._record_context()
         slug = self._current_features_paradigm_slug()
         files: list[dict[str, Any]] = []
-        root: Path | None = None
         if context is not None and isinstance(slug, str):
             resolver = PathResolver(context)
             root = resolver.features_root / slug
+            previous = self._features_validated_tables.get(root, {})
+            validated: dict[Path, tuple[int, ...]] = {}
             dedupe_rows: set[tuple[str, str, str]] = set()
             for metric_key, path in accepted_feature_artifact_paths(
                 resolver,
                 trial_slug=slug,
             ):
-                try:
-                    payload = self._load_pickle(path)
-                except Exception:
-                    continue
-                if not isinstance(payload, pd.DataFrame):
-                    continue
-                if "Value" not in payload.columns:
-                    continue
                 rel = path.relative_to(root)
                 derived_type = self._parse_derived_type_from_stem(path.stem)
                 if not derived_type:
@@ -156,6 +149,26 @@ class MainWindowFeaturesRunMixin:
                 dedupe_key = (metric_key, derived_type, reducer)
                 if dedupe_key in dedupe_rows:
                     continue
+                try:
+                    info = path.stat()
+                    stamp = (
+                        info.st_dev,
+                        info.st_ino,
+                        info.st_size,
+                        info.st_mtime_ns,
+                        info.st_ctime_ns,
+                    )
+                except OSError:
+                    stamp = None
+                if stamp is None or previous.get(path) != stamp:
+                    try:
+                        payload = self._load_pickle(path)
+                    except Exception:
+                        continue
+                    if not isinstance(payload, pd.DataFrame) or "Value" not in payload:
+                        continue
+                if stamp is not None:
+                    validated[path] = stamp
                 dedupe_rows.add(dedupe_key)
                 files.append(
                     {
@@ -169,6 +182,10 @@ class MainWindowFeaturesRunMixin:
                         "path": path,
                     }
                 )
+            if validated:
+                self._features_validated_tables[root] = validated
+            else:
+                self._features_validated_tables.pop(root, None)
         files.sort(
             key=lambda item: (
                 str(item.get("metric", "")).lower(),
@@ -284,4 +301,6 @@ class MainWindowFeaturesRunMixin:
                     break
         self._features_available_table.blockSignals(False)
         if refresh_selection or self._selected_features_file() != selected:
-            self._on_features_available_selection_changed(preferred_subset=preferred_subset)
+            self._on_features_available_selection_changed(
+                preferred_subset=preferred_subset
+            )
