@@ -321,6 +321,9 @@ class RecordImportDialog(QDialog):
         result_header.addWidget(QLabel("Parse Result"))
         result_header.addStretch(1)
         self._acquisition_button = QPushButton("Acquisition Reference…")
+        self._acquisition_button.setToolTip(
+            "Review or enter the recording and reference contacts of the parsed inputs."
+        )
         self._acquisition_button.clicked.connect(self._on_acquisition_reference)
         result_header.addWidget(self._acquisition_button)
         right_layout.addLayout(result_header)

@@ -40,6 +40,10 @@ class UserLabelsDialog(QDialog):
         )
         tools = QHBoxLayout()
         self.import_button = QPushButton("Import CSV...")
+        self.import_button.setToolTip(
+            "Import a CSV with a unique channel column and <region>_in columns "
+            "containing 0 or 1."
+        )
         self.import_button.clicked.connect(self.import_csv)
         self.add_button = QPushButton("Add region...")
         self.add_button.clicked.connect(self.add_region)
@@ -49,6 +53,11 @@ class UserLabelsDialog(QDialog):
         tools.addStretch()
         layout.addLayout(tools)
         self.table = QTableWidget()
+        self.table.setToolTip(
+            "Check Assessed to edit a channel's regions. An assessed channel with no "
+            "region checked lies outside all regions; an unassessed channel stays "
+            "unknown."
+        )
         self.table.verticalHeader().hide()
         self.table.horizontalHeader().setSectionResizeMode(
             QHeaderView.ResizeMode.Stretch

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QComboBox,
     QCheckBox,
@@ -17,6 +18,20 @@ from PySide6.QtWidgets import (
 )
 
 from lfptensorpipe.gui.stages.indicator_group_box import IndicatorGroupBox
+
+_SIGNAL_REPAIR_TOOLTIPS = {
+    "gaps": "Interpolate short intervals labeled BAD_gap. Set limits in Advance.",
+    "peaks": "Detect and interpolate transient peaks. Set detection in Advance.",
+    "advance": "Open gap and peak interpolation settings.",
+    "apply": "",
+    "plot": "Open the repaired signal with the Repair review list.",
+}
+
+_ECG_METHOD_TOOLTIPS = {
+    "template": "Subtract a heartbeat-locked ECG template.",
+    "perceive": "Interpolate around detected heartbeats, Perceive-toolbox style.",
+    "svd": "Remove leading SVD components of heartbeat-aligned segments.",
+}
 
 
 def _create_preproc_skip_button(
@@ -116,6 +131,7 @@ def build_preproc_signal_repair_block(self, *, grid_spacing: int) -> QGroupBox:
     for kind in ("gaps", "peaks"):
         checkbox = QCheckBox(f"Interpolate {kind}")
         checkbox.setObjectName(f"preproc_signal_repair_{kind}")
+        checkbox.setToolTip(_SIGNAL_REPAIR_TOOLTIPS[kind])
         checkbox.setEnabled(False)
         checkbox.toggled.connect(
             lambda checked, key=kind: self._on_preproc_signal_repair_toggle(
@@ -129,6 +145,7 @@ def build_preproc_signal_repair_block(self, *, grid_spacing: int) -> QGroupBox:
     for name in ("advance", "apply", "plot"):
         button = QPushButton(name.title())
         button.setObjectName(f"preproc_signal_repair_{name}_button")
+        button.setToolTip(_SIGNAL_REPAIR_TOOLTIPS[name])
         button.setEnabled(False)
         button.clicked.connect(getattr(self, f"_on_preproc_signal_repair_{name}"))
         setattr(self, f"_preproc_signal_repair_{name}_button", button)
@@ -275,6 +292,11 @@ def build_preproc_ecg_block(
     self._preproc_ecg_method_combo = QComboBox()
     for method in ecg_methods:
         self._preproc_ecg_method_combo.addItem(method, method)
+        self._preproc_ecg_method_combo.setItemData(
+            self._preproc_ecg_method_combo.count() - 1,
+            _ECG_METHOD_TOOLTIPS[method],
+            Qt.ToolTipRole,
+        )
     self._preproc_ecg_method_combo.setToolTip(method_tooltip)
     default_index = self._preproc_ecg_method_combo.findData("svd")
     if default_index >= 0:

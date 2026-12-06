@@ -169,6 +169,9 @@ class AcquisitionReferenceDialog(QDialog):
         layout = QVBoxLayout(self)
         common = QHBoxLayout()
         self._common_reference = QLineEdit()
+        self._common_reference.setToolTip(
+            "Reference contact that Fill missing writes into empty reference cells."
+        )
         fill = QPushButton("Fill missing")
         fill.setToolTip(
             "Fill missing references in selected rows, or all rows when none are selected."

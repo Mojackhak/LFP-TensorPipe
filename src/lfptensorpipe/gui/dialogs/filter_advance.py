@@ -19,6 +19,19 @@ _ADVANCED_MODEL_FIELDS = {
     "frequency_initialization",
 }
 
+_MODEL_TOOLTIPS = {
+    "mne_spectrum_fit": (
+        "Fit Fourier components around each notch center with MNE multitaper "
+        "estimation."
+    ),
+    "sinusoidal_regression": (
+        "Fit sine/cosine components in overlapping windows by least squares and "
+        "subtract them."
+    ),
+    "cleanline": "Subtract only lines that pass a multitaper F test in sliding windows.",
+    "removepli": "Track a fundamental and its harmonics adaptively and subtract them.",
+}
+
 
 class FilterAdvanceDialog(QDialog):
     """Advance dialog for preprocess filter parameters."""
@@ -92,6 +105,12 @@ class FilterAdvanceDialog(QDialog):
         self._model_method = QComboBox()
         for key, label in MODEL_LABELS.items():
             self._model_method.addItem(label, key)
+            self._model_method.setItemData(
+                self._model_method.count() - 1, _MODEL_TOOLTIPS[key], Qt.ToolTipRole
+            )
+        self._model_method.setToolTip(
+            "Choose the line-noise model. Each model keeps its own settings."
+        )
         self._model_enabled.setToolTip("Estimate and subtract line-noise components.")
         form.addRow(self._model_enabled, self._model_method)
         self._loading_fields = False
@@ -147,6 +166,28 @@ class FilterAdvanceDialog(QDialog):
                 if method == "mne_spectrum_fit" and key == "multitaper_bandwidth_hz":
                     edit.setPlaceholderText("Auto")
                     edit.setToolTip("Leave blank for MNE's automatic taper bandwidth.")
+                elif key == "multitaper_bandwidth_hz":
+                    edit.setToolTip(
+                        "Full multitaper bandwidth for line fitting, independent of "
+                        "the search radius."
+                    )
+                elif key == "frequency_search_enabled":
+                    edit.setToolTip(
+                        "Test Fourier bins within the search radius and refine a "
+                        "significant line locally. Off tests only the nearest bin."
+                    )
+                elif key == "per_channel_thresholds_enabled":
+                    edit.setToolTip(
+                        "Override the significance threshold for named channels "
+                        "with Configure."
+                    )
+                elif key == "frequency_tracking_bandwidth.initial_hz":
+                    edit.setToolTip("Starting bandwidth of the frequency estimator.")
+                elif key == "frequency_tracking_bandwidth.final_hz":
+                    edit.setToolTip(
+                        "Settled bandwidth of the frequency estimator after the "
+                        "transition time."
+                    )
                 elif key == "limit_over_subtraction":
                     edit.setToolTip(
                         "Fit one nonnegative subtraction coefficient per channel, target and processing segment to the estimated background spectrum. Coefficients may exceed 1; this is not a hard power floor at each frequency."

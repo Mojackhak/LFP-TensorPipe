@@ -63,6 +63,16 @@ class QcAdvanceDialog(QDialog):
             bandwidth="Bandwidth (Hz)",
             window_length_s="Window length (s)",
         )
+        field_tooltips = dict(
+            n_fft="Welch window and FFT length in samples. Only complete windows contribute.",
+            n_freqs="Number of frequencies between Low freq and High freq.",
+            cycles="Wavelet cycles at each frequency. Auto uses max(2, frequency / 4).",
+            bandwidth=(
+                "Full multitaper smoothing bandwidth. Window length × bandwidth "
+                "sets the time-bandwidth product."
+            ),
+            decim="Downsampling factor for the TFR time axis.",
+        )
         order = [
             "method",
             "fmin",
@@ -92,8 +102,19 @@ class QcAdvanceDialog(QDialog):
                 )
             elif key == "mt_psd_mode":
                 edit = QComboBox()
+                edit.setToolTip("Choose how Multitaper PSD is estimated.")
                 edit.addItem("Whole segment", "whole")
+                edit.setItemData(
+                    0,
+                    "Treat each continuous segment as one multitaper observation.",
+                    Qt.ToolTipRole,
+                )
                 edit.addItem("Windowed", "windowed")
+                edit.setItemData(
+                    1,
+                    "Average the power of complete, regular multitaper windows.",
+                    Qt.ToolTipRole,
+                )
             elif key in ("method", "spacing", "average"):
                 edit = QComboBox()
                 choices = (
@@ -113,6 +134,8 @@ class QcAdvanceDialog(QDialog):
                     key == "mt_overlap_percent" and mode == "tfr"
                 ):
                     edit.setPlaceholderText("Auto")
+                if key in field_tooltips:
+                    edit.setToolTip(field_tooltips[key])
             form.addRow(labels[key], edit)
             self._fields[key] = edit
         for key in ("fmin", "fmax", "n_fft", "n_freqs", "decim"):

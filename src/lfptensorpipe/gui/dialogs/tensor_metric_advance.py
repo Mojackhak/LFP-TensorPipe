@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
-from lfptensorpipe.lfp.interp.registry import allowed_methods, METHOD_LABELS
+from lfptensorpipe.lfp.interp.registry import (
+    allowed_methods,
+    METHOD_LABELS,
+    METHOD_TOOLTIPS,
+)
 
 from lfptensorpipe.io.burst_thresholds import (
     load_burst_threshold_json,
@@ -98,6 +102,10 @@ class TensorMetricAdvanceDialog(QDialog):
         form.setFormAlignment(Qt.AlignLeft | Qt.AlignTop)
         self._build_fields(form)
         interp = QComboBox()
+        interp.setToolTip(
+            "Choose how values in notch-removed frequency bins are reconstructed "
+            "for this metric."
+        )
         form.addRow("Notch interpolation", interp)
         self._fields["notch_interp_method"] = interp
         self._sync_notch_choices()
@@ -279,8 +287,15 @@ class TensorMetricAdvanceDialog(QDialog):
                 "Median-filter kernel size in time bins. Defaults to an odd value derived from time_resolution_s / hop_s."
             )
             aperiodic_mode = QComboBox()
-            for item in ("fixed", "knee", "fixed_floor"):
+            for item, tooltip in (
+                ("fixed", "Power law."),
+                ("knee", "Power law with a knee."),
+                ("fixed_floor", "Power law plus a non-negative constant power floor."),
+            ):
                 aperiodic_mode.addItem(item, item)
+                aperiodic_mode.setItemData(
+                    aperiodic_mode.count() - 1, tooltip, Qt.ToolTipRole
+                )
             aperiodic_mode.setToolTip(
                 "Choose fixed, knee, or fixed_floor (power law plus a fitted "
                 "non-negative constant power floor)."
@@ -798,6 +813,9 @@ class TensorMetricAdvanceDialog(QDialog):
         combo.clear()
         for key in allowed:
             combo.addItem(METHOD_LABELS[key], key)
+            combo.setItemData(
+                combo.count() - 1, METHOD_TOOLTIPS.get(key, ""), Qt.ToolTipRole
+            )
         combo.setCurrentIndex(allowed.index(previous) if previous in allowed else 0)
         combo.blockSignals(blocked)
 

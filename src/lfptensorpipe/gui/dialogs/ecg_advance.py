@@ -254,6 +254,12 @@ class ECGAdvanceDialog(QDialog):
 
         self._orientation_combo = QComboBox()
         self._orientation_combo.addItem("Dominant", None)
+        self._orientation_combo.setItemData(
+            0,
+            "Use the polarity with more detected peaks, or the larger mean peak "
+            "height when the counts are equal.",
+            Qt.ToolTipRole,
+        )
         self._orientation_combo.addItem("Positive", "positive")
         self._orientation_combo.addItem("Negative", "negative")
         self._add_row(

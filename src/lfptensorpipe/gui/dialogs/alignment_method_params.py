@@ -150,8 +150,21 @@ class AlignmentMethodParamsDialog(QDialog):
         self._alignment_mode_combo: QComboBox | None = None
         if method_key == "linear_warper":
             self._alignment_mode_combo = QComboBox()
+            self._alignment_mode_combo.setToolTip("Choose how epochs are defined.")
             self._alignment_mode_combo.addItem("Percent anchors", "percent")
+            self._alignment_mode_combo.setItemData(
+                0,
+                "Warp each epoch so its anchor events land on target percentages "
+                "of a 0-100% timeline.",
+                Qt.ToolTipRole,
+            )
             self._alignment_mode_combo.addItem("Cue-response", "cue_response")
+            self._alignment_mode_combo.setItemData(
+                1,
+                "Build each epoch from a cue/response event pair using the pre-cue, "
+                "target response and post-response durations.",
+                Qt.ToolTipRole,
+            )
             self._alignment_mode_combo.setCurrentIndex(
                 1 if self._cue_response is not None else 0
             )

@@ -11,6 +11,7 @@ from .common import (
     QPushButton,
     QTableWidgetItem,
     QVBoxLayout,
+    Qt,
     make_action_table_item,
     set_control_validation_error,
 )
@@ -19,6 +20,12 @@ REPRESENTATIVE_LABELS = {
     "Anode": "Recording contact",
     "Cathode": "Reference contact",
     "Mid": "Midpoint",
+}
+
+REPRESENTATIVE_TOOLTIPS = {
+    "Anode": "Use the recording contact's coordinate.",
+    "Cathode": "Use the reference contact's coordinate.",
+    "Mid": "Use the midpoint between the recording and reference contacts.",
 }
 
 
@@ -250,6 +257,11 @@ def _sync_draft_widgets(dialog) -> None:
     dialog._rep_combo.clear()
     for token in rep_options:
         dialog._rep_combo.addItem(REPRESENTATIVE_LABELS[token], token)
+        dialog._rep_combo.setItemData(
+            dialog._rep_combo.count() - 1,
+            REPRESENTATIVE_TOOLTIPS[token],
+            Qt.ToolTipRole,
+        )
     target_idx = dialog._rep_combo.findData(dialog._draft_rep_coord)
     dialog._rep_combo.setCurrentIndex(target_idx if target_idx >= 0 else 0)
     dialog._rep_combo.blockSignals(False)
