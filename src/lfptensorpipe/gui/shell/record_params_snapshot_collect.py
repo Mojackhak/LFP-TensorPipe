@@ -233,19 +233,19 @@ class MainWindowRecordParamsSnapshotCollectMixin:
                 or not isinstance(node, dict)
             ):
                 continue
-            normalized = self._normalize_features_trial_params(slug, node)
+            saved = deepcopy(node)
             for key in ("active_metric", "selected_relative_stem"):
-                if normalized.get(key) == "":
-                    normalized[key] = None
+                if saved.get(key) == "":
+                    saved[key] = None
             for mapping_key in ("subset", "filters", "plot_labels"):
-                mapping = normalized.get(mapping_key)
+                mapping = saved.get(mapping_key)
                 if not isinstance(mapping, dict):
                     continue
-                normalized[mapping_key] = {
+                saved[mapping_key] = {
                     key: (None if value == "" else value)
                     for key, value in mapping.items()
                 }
-            trial_params_by_slug[slug] = normalized
+            trial_params_by_slug[slug] = saved
         return {"trial_params_by_slug": trial_params_by_slug}
 
     def _collect_localize_record_params_snapshot(self) -> dict[str, Any]:

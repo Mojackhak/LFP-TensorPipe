@@ -68,7 +68,9 @@ class MainWindowFeaturesTrialsMixin:
     ) -> dict[str, Any]:
         defaults = self._default_features_trial_params()
         source = node if isinstance(node, dict) else {}
-        metric_keys = self._features_metric_keys_for_trial_slug(trial_slug)
+        metric_keys = (
+            self._features_metric_keys_for_trial_slug(trial_slug) if trial_slug else []
+        )
         raw_axes_by_metric = source.get("axes_by_metric")
         normalized_axes: dict[str, dict[str, Any]] = {}
         if isinstance(raw_axes_by_metric, dict):
@@ -81,9 +83,12 @@ class MainWindowFeaturesTrialsMixin:
                 if (
                     "time_unit" not in raw_axis_node
                     and metric_key != "burst"
-                    and trial_slug
                     and raw_axis_node.get("times")
                 ):
+                    if not trial_slug:
+                        # Unitless rows need the owning trial's timeline when opened.
+                        normalized_axes[metric_key] = deepcopy(raw_axis_node)
+                        continue
                     try:
                         raw_axis_node = self._resolve_features_phase_draft(
                             trial_slug, metric_key, raw_axis_node, interval_mode
@@ -129,7 +134,7 @@ class MainWindowFeaturesTrialsMixin:
         ordered_metric_keys = list(metric_keys)
         if not ordered_metric_keys:
             ordered_metric_keys = list(normalized_axes.keys())
-        if active_metric and active_metric not in ordered_metric_keys:
+        if trial_slug and active_metric and active_metric not in ordered_metric_keys:
             active_metric = ""
         if not active_metric and ordered_metric_keys:
             active_metric = ordered_metric_keys[0]
@@ -188,7 +193,7 @@ class MainWindowFeaturesTrialsMixin:
             slug = str(raw_slug).strip()
             if not slug:
                 continue
-            normalized[slug] = self._normalize_features_trial_params(slug, raw_params)
+            normalized[slug] = self._normalize_features_trial_params(None, raw_params)
         return normalized
 
     def _collect_current_features_trial_params(
@@ -200,7 +205,10 @@ class MainWindowFeaturesTrialsMixin:
             if isinstance(trial_slug, str) and trial_slug.strip()
             else self._current_features_paradigm_slug()
         )
-        metric_keys = self._features_metric_keys_for_trial_slug(slug)
+        combo = self._features_axis_metric_combo
+        metric_keys = (
+            [combo.itemData(i) for i in range(combo.count())] if combo is not None else []
+        )
         stored_metric_keys = list(self._features_axes_by_metric)
         for metric_key in metric_keys:
             if metric_key not in self._features_axes_by_metric:
@@ -229,7 +237,7 @@ class MainWindowFeaturesTrialsMixin:
         )
         for metric_key in stored_metric_keys:
             self._normalized_features_axes_for_metric(metric_key, trial_slug=slug)
-        node = {
+        return {
             "active_metric": active_metric,
             "axes_by_metric": {
                 metric_key: deepcopy(self._features_axes_by_metric.get(metric_key, {}))
@@ -269,9 +277,8 @@ class MainWindowFeaturesTrialsMixin:
                     else ""
                 ),
             },
-            "plot_advance": dict(self._features_plot_advance_params),
+            "plot_advance": deepcopy(self._features_plot_advance_params),
         }
-        return self._normalize_features_trial_params(slug, node)
 
     def _capture_features_trial_params(self, trial_slug: str | None) -> None:
         if not isinstance(trial_slug, str) or not trial_slug.strip():
@@ -588,8 +595,8 @@ class MainWindowFeaturesTrialsMixin:
                 self._refresh_features_axis_metric_combo()
                 if not self._record_param_syncing:
                     self._refresh_features_available_files()
-            self._refresh_stage_states_from_context()
-            self._refresh_features_controls()
+            if not self._record_param_syncing:
+                self._refresh_trial_stage_controls()
 
     def _refresh_features_indicators(self) -> None:
         context = self._record_context()

@@ -127,5 +127,4 @@ class MainWindowStageStateMixin:
         self._refresh_stage_controls()
         self._refresh_tensor_controls()
         self._refresh_alignment_controls()
-        self._refresh_features_indicators()
         self._refresh_features_controls()

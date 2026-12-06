@@ -2613,6 +2613,11 @@ but it does not reset the stored feature draft. A temporarily unavailable Align
 Finish manifest means that metric availability is unknown; it is never treated
 as an accepted empty metric set.
 
+Saving a record copies the displayed Features draft and the drafts held for
+its other trials. Selecting a trial reconciles its draft with its current
+Align Finish outputs. Switching trials updates the Alignment and Features
+states for that trial.
+
 Only a current accepted Align Finish result with a complete, nonempty metric
 manifest and every declared `na-raw.pkl` input may reconcile the active metric
 list. Metrics newly added by that manifest receive defaults only for their own
