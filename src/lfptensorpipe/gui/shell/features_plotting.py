@@ -509,7 +509,7 @@ class MainWindowFeaturesPlottingMixin:
             self._features_last_plot_name = str(path.stem)
             self._features_last_plot_type = derived_type
             self._tighten_features_plot_figure(fig)
-            self._refresh_features_controls()
+            self._refresh_features_plot_controls()
             self._track_plot_figure(fig)
             fig.show()
         except Exception as exc:  # noqa: BLE001

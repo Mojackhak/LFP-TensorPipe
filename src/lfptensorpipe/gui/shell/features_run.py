@@ -32,8 +32,6 @@ class MainWindowFeaturesRunMixin:
         subset_ready = False
         if metrics_ready:
             subset_ready, _ = self._validate_features_axes_for_run(metric_keys)
-        selected_file = self._selected_features_file()
-
         if self._features_run_extract_button is not None:
             rerun_message = None
             if context is not None and isinstance(slug, str) and not metrics_ready:
@@ -59,6 +57,10 @@ class MainWindowFeaturesRunMixin:
         if self._features_refresh_button is not None:
             self._features_refresh_button.setEnabled(has_context and has_slug)
         self._refresh_features_axis_buttons()
+        self._refresh_features_plot_controls()
+
+    def _refresh_features_plot_controls(self) -> None:
+        selected_file = self._selected_features_file()
         if self._features_plot_button is not None:
             self._features_plot_button.setEnabled(selected_file is not None)
         if self._features_plot_advance_button is not None:
@@ -69,7 +71,6 @@ class MainWindowFeaturesRunMixin:
                 and isinstance(self._features_last_plot_data, pd.DataFrame)
                 and not self._features_last_plot_data.empty
             )
-        self._refresh_features_subset_options()
 
     def _on_features_run_extract(self) -> None:
         context = self._record_context()
@@ -107,13 +108,12 @@ class MainWindowFeaturesRunMixin:
             ),
         )
         self._refresh_stage_states_from_context()
-        self._refresh_features_indicators()
         self._refresh_features_available_files()
-        self._refresh_features_controls()
         prefix = "Extract Features OK" if ok else "Extract Features failed"
         self.statusBar().showMessage(f"{prefix}: {message}")
         self._post_step_action_sync(reason="features_extract_run")
 
+    @run_log_read_snapshot()
     def _on_features_refresh_files(self) -> None:
         self._refresh_features_available_files()
         self._refresh_features_controls()
@@ -124,6 +124,7 @@ class MainWindowFeaturesRunMixin:
         self,
         *_: Any,
         preferred_relative_stem: str | None = None,
+        preferred_subset: dict[str, str] | None = None,
     ) -> None:
         if self._features_available_table is None:
             return
@@ -176,7 +177,23 @@ class MainWindowFeaturesRunMixin:
             )
         )
         self._features_files = files
+        self._filter_features_available_files(
+            preferred_relative_stem=preferred_relative_stem,
+            preferred_subset=preferred_subset,
+            refresh_selection=True,
+        )
 
+    def _filter_features_available_files(
+        self,
+        _text: str = "",
+        *,
+        preferred_relative_stem: str | None = None,
+        preferred_subset: dict[str, str] | None = None,
+        refresh_selection: bool = False,
+    ) -> None:
+        context = self._record_context()
+        slug = self._current_features_paradigm_slug()
+        root = PathResolver(context).features_root / slug if context and slug else None
         feature_filter = (
             self._features_filter_feature_edit.text().strip().lower()
             if self._features_filter_feature_edit is not None
@@ -184,7 +201,7 @@ class MainWindowFeaturesRunMixin:
         )
 
         filtered: list[dict[str, Any]] = []
-        for row in files:
+        for row in self._features_files:
             haystack = " ".join(
                 [
                     str(row.get("metric", "")),
@@ -252,6 +269,7 @@ class MainWindowFeaturesRunMixin:
                 row_idx, 2, QTableWidgetItem(str(row.get("property", "")))
             )
         self._features_available_table.clearSelection()
+        self._features_available_table.setCurrentCell(-1, -1)
         restored_selection = False
         if selected_relative_stem:
             for row_idx, row in enumerate(filtered):
@@ -265,5 +283,5 @@ class MainWindowFeaturesRunMixin:
                     self._features_available_table.setCurrentCell(row_idx, 0)
                     break
         self._features_available_table.blockSignals(False)
-        self._apply_features_plot_label_placeholders()
-        self._refresh_features_controls()
+        if refresh_selection or self._selected_features_file() != selected:
+            self._on_features_available_selection_changed(preferred_subset=preferred_subset)

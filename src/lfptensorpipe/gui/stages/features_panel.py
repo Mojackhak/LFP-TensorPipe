@@ -181,7 +181,7 @@ def _build_features_available_block(self) -> QGroupBox:
     filter_layout.addWidget(QLabel("Search"))
     self._features_filter_feature_edit = QLineEdit()
     self._features_filter_feature_edit.textChanged.connect(
-        self._refresh_features_available_files
+        self._filter_features_available_files
     )
     self._features_filter_feature_edit.setToolTip("Filter available feature files.")
     filter_layout.addWidget(self._features_filter_feature_edit, stretch=1)

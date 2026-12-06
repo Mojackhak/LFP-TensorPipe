@@ -2672,7 +2672,7 @@ changing the Tensor timestamps or detected values.
 
 | Control | What it does | What it affects | Availability / blocking rule |
 | --- | --- | --- | --- |
-| `Search` | Filters the available feature list. | Feature table browsing only. | Always available. |
+| `Search` | Filters the current trial's loaded file list as you type. Clearing the filter restores the selected file if it is available. | Feature table browsing only. | Always available. |
 | `Refresh Features` | Rescans generated feature files for the selected trial. | Available feature table contents. | Requires a selected trial. |
 | `Available Features` table | Lists feature payloads that can be plotted or exported. | Current feature selection. | Requires extracted feature outputs. |
 | `Band` | Filters the selected feature payload by band. | Plot subset. | Choices depend on the selected feature and current channel/region filters. |
@@ -2686,6 +2686,11 @@ changing the Tensor timestamps or detected values.
 | `Export` | Exports the last plotted figure and its plotting data. | Output files only. | Requires an existing plot result. |
 
 Figure export proposes a distinct plot filename. The figure and both plot-data sidecars must have destinations separate from accepted feature tables and their workbooks. A collision is reported before creating the figure.
+
+Selecting a file updates its plot settings and subset choices. Plotting updates
+the figure and its export action. Saving edited bands or phases checks extraction
+readiness when their definitions change. Use `Refresh Features` to rescan the
+trial's accepted files and update its readiness.
 
 ### 9.3 Features Bands Editor
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from PySide6.QtCore import QSignalBlocker
 from .features_plotting import clear_features_plot
 
 from lfptensorpipe.app.shared.runlog_store import run_log_read_snapshot
@@ -24,6 +25,7 @@ class MainWindowFeaturesTrialsMixin:
     def _features_optional_text(value: Any) -> str:
         return "" if value is None else str(value).strip()
 
+    @run_log_read_snapshot()
     def _features_metric_keys_for_trial_slug(self, slug: str | None) -> list[str]:
         context = self._record_context()
         if context is None or not isinstance(slug, str):
@@ -336,9 +338,10 @@ class MainWindowFeaturesTrialsMixin:
             respect_dirty_keys and "features.filters" in self._record_param_dirty_keys
         ):
             if self._features_filter_feature_edit is not None:
-                self._features_filter_feature_edit.setText(
-                    str(filters.get("feature", ""))
-                )
+                with QSignalBlocker(self._features_filter_feature_edit):
+                    self._features_filter_feature_edit.setText(
+                        str(filters.get("feature", ""))
+                    )
         else:
             skipped += 1
 
@@ -368,16 +371,14 @@ class MainWindowFeaturesTrialsMixin:
         else:
             skipped += 1
 
+        restore_subset = not (
+            respect_dirty_keys and "features.subset" in self._record_param_dirty_keys
+        )
         self._refresh_features_available_files(
             preferred_relative_stem=selected_relative_stem or None,
+            preferred_subset=requested_subset if restore_subset else None,
         )
-
-        if not (
-            respect_dirty_keys and "features.subset" in self._record_param_dirty_keys
-        ):
-            self._sync_features_subset_options(
-                preferred_selection=requested_subset,
-            )
+        if restore_subset:
             params["subset"] = self._current_features_subset_selection()
         else:
             skipped += 1

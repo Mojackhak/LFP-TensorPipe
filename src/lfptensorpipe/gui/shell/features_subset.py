@@ -74,9 +74,12 @@ class MainWindowFeaturesSubsetMixin:
             self._features_cbar_label_edit.setPlaceholderText("")
             self._features_cbar_label_edit.setEnabled(derived_type == "raw")
 
-    def _on_features_available_selection_changed(self) -> None:
+    def _on_features_available_selection_changed(
+        self, *, preferred_subset: dict[str, str] | None = None
+    ) -> None:
         self._apply_features_plot_label_placeholders()
-        self._refresh_features_controls()
+        self._refresh_features_plot_controls()
+        self._refresh_features_subset_options(preferred_selection=preferred_subset)
         selected = self._selected_features_file()
         slug = self._shared_stage_trial_slug()
         cached = (
@@ -88,7 +91,6 @@ class MainWindowFeaturesSubsetMixin:
             cached["selected_relative_stem"] = str(
                 selected.get("relative_stem", "")
             ).strip()
-            cached["subset"] = self._current_features_subset_selection()
 
     @staticmethod
     def _parse_derived_type_from_stem(stem: str) -> str:
@@ -358,10 +360,11 @@ class MainWindowFeaturesSubsetMixin:
                 break
             target = normalized
 
-    def _refresh_features_subset_options(self) -> None:
-        preferred_selection = None
+    def _refresh_features_subset_options(
+        self, *, preferred_selection: dict[str, str] | None = None
+    ) -> None:
         current = self._current_features_subset_selection()
-        if not any(current.values()):
+        if preferred_selection is None and not any(current.values()):
             slug = self._shared_stage_trial_slug()
             cached = (
                 self._features_trial_params_by_slug.get(slug)
