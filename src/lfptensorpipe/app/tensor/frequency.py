@@ -704,6 +704,7 @@ def _load_finish_nyquist_hz(
         return None
 
 
+@cache_in_run_log_read_snapshot(lambda context: context)
 def load_tensor_filter_inheritance(context: RecordContext) -> TensorFilterInheritance:
     """Load frequency/notch defaults inherited from preprocess filter log."""
     resolver = PathResolver(context)
@@ -765,6 +766,7 @@ def load_tensor_filter_inheritance(context: RecordContext) -> TensorFilterInheri
     )
 
 
+@cache_in_run_log_read_snapshot(lambda context: context)
 def resolve_tensor_frequency_bounds(context: RecordContext) -> TensorFrequencyBounds:
     """Resolve metric frequency bounds from filter settings and Nyquist."""
     inheritance = load_tensor_filter_inheritance(context)

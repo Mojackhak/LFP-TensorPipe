@@ -12,6 +12,8 @@ from typing import Any
 
 import yaml
 
+from .runlog_store import cache_in_run_log_read_snapshot
+
 APP_STORAGE_DIRNAME = "LFP-TensorPipe"
 CONFIG_DEFAULTS_PACKAGE = "lfptensorpipe.resources.config_defaults"
 FEATURES_CONFIG_FILENAME = "features.yml"
@@ -73,6 +75,12 @@ def _default_template_payload(filename: str) -> Any:
     return {} if payload is None else payload
 
 
+@cache_in_run_log_read_snapshot(lambda path, stamp: (path, stamp), copy_result=True)
+def _read_yaml_document(path: Path, stamp: tuple[int, ...]) -> Any:
+    with path.open("r", encoding="utf-8") as stream:
+        return yaml.safe_load(stream)
+
+
 class AppConfigStore:
     """Read/write app configs under the platform user-storage root."""
 
@@ -117,12 +125,13 @@ class AppConfigStore:
     def read_yaml(self, filename: str, default: Any) -> Any:
         """Load YAML data or return a deep-copied default when missing/empty."""
         path = self.path_for(filename)
-        if not path.exists():
+        try:
+            info = path.stat()
+        except FileNotFoundError:
             return deepcopy(default)
-
-        with path.open("r", encoding="utf-8") as f:
-            data = yaml.safe_load(f)
-
+        data = _read_yaml_document(
+            path, (info.st_ino, info.st_mtime_ns, info.st_ctime_ns, info.st_size)
+        )
         if data is None:
             return deepcopy(default)
         return data
