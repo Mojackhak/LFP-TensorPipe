@@ -2393,6 +2393,10 @@ The single-epoch metric view displays the selected epoch's values using the same
 
 Preview transforms power to dB and positive Burst amplitude to log10 before averaging. Aperiodic parameters use separate common-reference z-scores. Connectivity and signal amplitude retain their arithmetic scales. The group difference uses the displayed group means. Preview selections are saved for the trial independently of QC.
 
+For the epoch-deviation preview, each frequency and time needs at least two
+finite epochs to define the common median. Within an epoch, the displayed
+deviation uses the available frequency bins. Empty slices remain blank.
+
 Waveform MAD uses the Stack sample grid through its final center. Valid coverage
 uses elapsed sample support and subtracts the union of overlapping notches.
 The final Linear waveform sample belongs to the exact 100% endpoint. Cue

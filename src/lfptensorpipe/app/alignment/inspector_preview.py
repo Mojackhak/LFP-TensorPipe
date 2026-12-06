@@ -17,6 +17,22 @@ PREVIEW_STEPS = {
 REDUCERS = {"mean": np.nanmean, "median": np.nanmedian}
 
 
+def _preview_median(values, axis):
+    """Use the ordinary median on complete slices and skip empty slices."""
+    samples = np.moveaxis(values, axis, -1)
+    result = np.full(samples.shape[:-1], np.nan, dtype=values.dtype)
+    if not samples.shape[-1]:
+        return result
+    present = ~np.isnan(samples)
+    complete = present.all(axis=-1)
+    partial = ~complete & present.any(axis=-1)
+    if complete.any():
+        result[complete] = np.median(samples[complete], axis=-1)
+    if partial.any():
+        result[partial] = np.nanmedian(samples[partial], axis=-1)
+    return result
+
+
 def prepare_epoch_preview(metric, tensor, selected):
     """Return individual epoch planes and the four panels computed from them."""
     epochs = np.where(np.isfinite(tensor), tensor, np.nan)
@@ -68,9 +84,9 @@ def prepare_epoch_preview(metric, tensor, selected):
         for group in groups
     ]
     planes = epochs[:, 0]
-    median = nan_stat(np.nanmedian, planes, axis=0)
+    median = _preview_median(planes, axis=0)
     median[np.isfinite(planes).sum(axis=0) < 2] = np.nan
-    deviation = nan_stat(np.nanmedian, np.abs(planes - median), axis=1)
+    deviation = _preview_median(np.abs(planes - median), axis=1)
     return planes, (left, right, left - right, deviation)
 
 
