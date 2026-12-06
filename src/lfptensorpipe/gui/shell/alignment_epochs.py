@@ -19,6 +19,7 @@ from lfptensorpipe.app.alignment.inspector_config import (
     factory_scheme,
     normalize_scheme,
 )
+from lfptensorpipe.app.shared.runlog_store import run_log_read_snapshot
 from lfptensorpipe.io.atomic_file import write_json_atomically
 
 
@@ -256,6 +257,7 @@ class MainWindowAlignmentEpochsMixin:
             }
         self._change_column(0, include - flagged, exclusions=decisions)
 
+    @run_log_read_snapshot()
     def _inspector_data(self):
         from lfptensorpipe.app.alignment.inspector_data import InspectorData
 

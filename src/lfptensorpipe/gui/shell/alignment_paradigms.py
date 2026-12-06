@@ -48,6 +48,7 @@ class MainWindowAlignmentParadigmsMixin:
             self._alignment_paradigm_list.blockSignals(False)
         return row
 
+    @run_log_read_snapshot()
     def _refresh_alignment_selected_paradigm(self) -> None:
         paradigm = self._current_alignment_paradigm()
         context = self._record_context()

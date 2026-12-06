@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from lfptensorpipe.app.shared.runlog_store import run_log_read_snapshot
 from lfptensorpipe.gui.shell.common import (
     RecordContext,
     TENSOR_COMMON_BASIC_METRIC_KEYS,
@@ -28,6 +29,7 @@ class MainWindowTensorStateRefreshMixin:
                 self._tensor_metric_params[metric_key] = params
         self._apply_active_tensor_params_to_panel()
 
+    @run_log_read_snapshot()
     def _refresh_tensor_metric_indicators(self, context: RecordContext | None) -> None:
         if context is None:
             for metric_key, indicator in self._tensor_metric_indicators.items():
@@ -71,6 +73,7 @@ class MainWindowTensorStateRefreshMixin:
         if task_status is not None:
             task_status.queue_preview()
 
+    @run_log_read_snapshot()
     def _refresh_tensor_controls(self) -> None:
         context = self._record_context()
         self._refresh_tensor_channel_state(context)

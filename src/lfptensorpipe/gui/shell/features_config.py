@@ -7,6 +7,7 @@ from lfptensorpipe.app.features.phase_time import phase_limit, validate_phase_bo
 import json
 
 from lfptensorpipe.app.shared.page_config import json_value, page_config_node
+from lfptensorpipe.app.shared.runlog_store import run_log_read_snapshot
 from lfptensorpipe.app.shared.software_info import software_identity
 from lfptensorpipe.gui.shell.common import (
     Any,
@@ -46,6 +47,7 @@ class MainWindowFeaturesConfigMixin:
         )
         return PathResolver(context).lfp_root / filename
 
+    @run_log_read_snapshot()
     def _build_features_config_export_payload(self) -> dict[str, Any]:
         metric_keys = self._features_metric_keys_for_selected_trial()
         if not metric_keys:

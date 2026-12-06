@@ -38,6 +38,11 @@ reports `MATLAB: Ready` once connected.
 The main window combines shared workspace context, inline Localize controls,
 stage navigation, and the currently active stage page.
 
+Tensor, Alignment, and Features controls share the same accepted run-log
+reads within a readiness check. The next interaction reads current results.
+Collecting a record draft and preparing a Features config export each use
+their own read scope, ending before the file is written.
+
 ![Main window overview.](assets/app-control-reference/controlref-basic-main-window-overview.png)
 
 ### 2.1 Dataset Context
