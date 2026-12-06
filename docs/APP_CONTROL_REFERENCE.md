@@ -2600,6 +2600,11 @@ and the next extraction run, while their stored axes remain available if the
 metric returns. Reordering metrics does not change any axes, and a rename is
 handled as one removal plus one addition unless an explicit mapping exists.
 
+Switching `Metric` refreshes the selected metric's Bands and Phases controls.
+The editor checks its frequency limits or automatic band labels against the
+current accepted Alignment inputs. Editing the axes or running
+`Extract Features` checks readiness across the trial's accepted metrics.
+
 Percent phase boundaries for cue-response, Clip and Stitch use the complete
 half-open epoch duration. For example, four centers at 0, 0.25, 0.5 and 0.75 s
 span a 1 s target window, so 50% falls at 0.5 s. Sample reductions use the
