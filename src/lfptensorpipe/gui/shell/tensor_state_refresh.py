@@ -12,8 +12,21 @@ from lfptensorpipe.gui.shell.common import (
 
 class MainWindowTensorStateRefreshMixin:
     def _on_tensor_metric_selection_changed(self, state: int) -> None:
-        _ = state
-        self._refresh_tensor_controls()
+        self._refresh_tensor_run_selection()
+
+    def _refresh_tensor_run_selection(self) -> None:
+        task_status = getattr(self, "_tensor_task_status", None)
+        if task_status is not None:
+            task_status.queue_preview()
+        if self._tensor_run_button is not None and not self._tensor_run_is_active():
+            ready = (
+                self._record_context() is not None
+                and self._stage_states.get("preproc") == "green"
+            )
+            self._tensor_run_button.setText("Build Tensor")
+            self._tensor_run_button.setEnabled(
+                ready and bool(self._selected_tensor_metrics())
+            )
 
     def _set_tensor_frequency_defaults_from_context(
         self, context: RecordContext | None
@@ -30,34 +43,31 @@ class MainWindowTensorStateRefreshMixin:
         self._apply_active_tensor_params_to_panel()
 
     @run_log_read_snapshot()
-    def _refresh_tensor_metric_indicators(self, context: RecordContext | None) -> None:
-        if context is None:
-            for metric_key, indicator in self._tensor_metric_indicators.items():
-                self._set_indicator_color(indicator, "gray")
-                indicator.setToolTip(
-                    f"{self._tensor_metric_display_name(metric_key)} state: "
-                    "gray=not run, yellow=stale or failed, "
-                    "green=current params match successful output. Current: gray."
-                )
-            return
+    def _refresh_tensor_metric_indicators(
+        self, context: RecordContext | None, *, only_metric: str | None = None
+    ) -> None:
         mask_edge_effects = (
             self._tensor_mask_edge_checkbox.isChecked()
             if self._tensor_mask_edge_checkbox is not None
             else True
         )
         for metric_key, indicator in self._tensor_metric_indicators.items():
-            metric_params = (
-                self._active_tensor_panel_indicator_params()
-                if metric_key == self._tensor_active_metric_key
-                else self._tensor_metric_params.get(metric_key, {})
-            )
-            state = self._tensor_metric_panel_state_runtime(
-                context,
-                metric_key=metric_key,
-                metric_params=metric_params,
-                mask_edge_effects=mask_edge_effects,
-                channel_inventory=self._tensor_channel_inventory,
-            )
+            if only_metric is not None and metric_key != only_metric:
+                continue
+            state = "gray"
+            if context is not None:
+                metric_params = (
+                    self._active_tensor_panel_indicator_params()
+                    if metric_key == self._tensor_active_metric_key
+                    else self._tensor_metric_params.get(metric_key, {})
+                )
+                state = self._tensor_metric_panel_state_runtime(
+                    context,
+                    metric_key=metric_key,
+                    metric_params=metric_params,
+                    mask_edge_effects=mask_edge_effects,
+                    channel_inventory=self._tensor_channel_inventory,
+                )
             self._set_indicator_color(indicator, state)
             indicator.setToolTip(
                 f"{self._tensor_metric_display_name(metric_key)} state: "
@@ -65,10 +75,14 @@ class MainWindowTensorStateRefreshMixin:
                 f"green=current params match successful output. Current: {state}."
             )
 
-    def _refresh_tensor_metric_indicators_from_draft(self) -> None:
+    def _refresh_tensor_metric_indicators_from_draft(
+        self, *, all_metrics: bool = False
+    ) -> None:
         self._sync_tensor_time_resolution_label()
         context = self._record_context()
-        self._refresh_tensor_metric_indicators(context)
+        self._refresh_tensor_metric_indicators(
+            context, only_metric=None if all_metrics else self._tensor_active_metric_key
+        )
         task_status = getattr(self, "_tensor_task_status", None)
         if task_status is not None:
             task_status.queue_preview()
@@ -77,11 +91,13 @@ class MainWindowTensorStateRefreshMixin:
     def _refresh_tensor_controls(self) -> None:
         context = self._record_context()
         self._refresh_tensor_channel_state(context)
-        self._apply_active_tensor_params_to_panel()
+        self._refresh_tensor_editor_controls(context)
         self._refresh_tensor_metric_indicators(context)
-        task_status = getattr(self, "_tensor_task_status", None)
-        if task_status is not None:
-            task_status.queue_preview()
+        self._refresh_tensor_run_selection()
+
+    @run_log_read_snapshot()
+    def _refresh_tensor_editor_controls(self, context: RecordContext | None) -> None:
+        self._apply_active_tensor_params_to_panel()
         if self._tensor_run_is_active():
             self._refresh_tensor_controls_for_active_run()
             return
@@ -101,7 +117,6 @@ class MainWindowTensorStateRefreshMixin:
         for name_button in self._tensor_metric_name_buttons.values():
             name_button.setEnabled(context is not None)
 
-        selected_metrics = self._selected_tensor_metrics()
         for row_key, widget in self._tensor_basic_param_widgets.items():
             enabled = editable and row_key in visible_basic_rows
             if (
@@ -123,6 +138,7 @@ class MainWindowTensorStateRefreshMixin:
         requires_channels = self._tensor_metric_requires_channel_selector(metric_key)
         requires_pairs = self._tensor_metric_pair_mode(metric_key) is not None
         if self._tensor_channels_button is not None:
+            self._refresh_tensor_channel_button_text()
             self._tensor_channels_button.setEnabled(
                 editable and requires_channels and bool(self._tensor_available_channels)
             )
@@ -142,9 +158,6 @@ class MainWindowTensorStateRefreshMixin:
         cpu_percent_edit = getattr(self, "_tensor_cpu_percent_edit", None)
         if cpu_percent_edit is not None:
             cpu_percent_edit.setEnabled(context is not None)
-        if self._tensor_run_button is not None:
-            self._tensor_run_button.setText("Build Tensor")
-            self._tensor_run_button.setEnabled(editable and bool(selected_metrics))
         validate_draft = getattr(self, "_validate_active_tensor_draft", None)
         if callable(validate_draft):
             validate_draft()

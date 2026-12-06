@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from lfptensorpipe.app.shared.runlog_store import run_log_read_snapshot
 from lfptensorpipe.app.tensor import service as tensor_service
 from lfptensorpipe.app.tensor.cpu_budget import normalize_tensor_cpu_percent
 from lfptensorpipe.app.tensor.orchestration_plan_validation import (
@@ -470,6 +471,7 @@ class MainWindowTensorStateMetricsMixin:
         self._set_tensor_metric_validation_marks(metric_key, error)
         return error
 
+    @run_log_read_snapshot()
     def _on_tensor_basic_field_finished(self) -> None:
         self._commit_active_tensor_panel_to_params()
         self._validate_active_tensor_draft()
@@ -571,6 +573,5 @@ class MainWindowTensorStateMetricsMixin:
                 self._tensor_metric_notice_label.setText(
                     "Pending implementation in next slices."
                 )
-        self._apply_active_tensor_params_to_panel()
-        self._refresh_tensor_controls()
+        self._refresh_tensor_editor_controls(self._record_context())
         self._mark_record_param_dirty("tensor.active_metric")

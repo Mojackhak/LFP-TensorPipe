@@ -437,8 +437,9 @@ class MainWindowTensorDialogsMixin:
         ):
             self._mark_record_param_dirty("tensor.selectors")
         self._mark_record_param_dirty("tensor.metric_params")
-        self._refresh_tensor_controls()
         context = self._record_context()
+        self._refresh_tensor_editor_controls(context)
+        self._refresh_tensor_metric_indicators_from_draft()
         if context is not None and getattr(dialog, "selected_action", "save") == "save":
             try:
                 warnings = self._tensor_metric_notch_warnings(

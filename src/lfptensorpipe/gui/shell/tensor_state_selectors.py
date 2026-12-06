@@ -62,6 +62,18 @@ class MainWindowTensorStateSelectorsMixin:
             total = count * max(0, count - 1) // 2
         return f"Select Pairs ({len(selected_pairs)}/{total})"
 
+    def _refresh_tensor_channel_button_text(self) -> None:
+        if self._tensor_channels_button is not None:
+            self._tensor_channels_button.setText(
+                self._format_channel_button_text(
+                    "Select Channels",
+                    self._tensor_selected_channels_by_metric.get(
+                        self._tensor_active_metric_key, ()
+                    ),
+                    self._tensor_available_channels,
+                )
+            )
+
     def _refresh_tensor_pair_button_text(self) -> None:
         if self._tensor_pairs_button is None:
             return
@@ -169,17 +181,7 @@ class MainWindowTensorStateSelectorsMixin:
                     )
                 )
 
-        if self._tensor_channels_button is not None:
-            selected_channels = self._tensor_selected_channels_by_metric.get(
-                self._tensor_active_metric_key, ()
-            )
-            self._tensor_channels_button.setText(
-                self._format_channel_button_text(
-                    "Select Channels",
-                    selected_channels,
-                    channels,
-                )
-            )
+        self._refresh_tensor_channel_button_text()
         if inventory is None:
             inventory_tooltip = "Preprocess Finish channel inventory is unavailable."
         elif inventory.bad_channels:
