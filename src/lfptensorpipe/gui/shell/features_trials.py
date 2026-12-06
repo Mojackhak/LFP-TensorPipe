@@ -390,7 +390,6 @@ class MainWindowFeaturesTrialsMixin:
         else:
             skipped += 1
 
-        self._refresh_features_controls()
         return skipped
 
     def _restore_features_trial_params(

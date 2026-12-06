@@ -38,10 +38,13 @@ reports `MATLAB: Ready` once connected.
 The main window combines shared workspace context, inline Localize controls,
 stage navigation, and the currently active stage page.
 
-Tensor, Alignment, and Features controls share the same accepted run-log
+Preprocess, Tensor, Alignment, and Features controls share the same accepted run-log
 reads within a readiness check. The next interaction reads current results.
 Collecting a record draft and preparing a Features config export each use
 their own read scope, ending before the file is written.
+Record and trial selection update extraction readiness for the restored draft.
+The Extract Features action completes its axis checks before the extraction
+worker starts, using the current accepted inputs for that trial.
 Within a refresh, repeated requests for the same settings file or inherited
 Tensor frequency limits reuse the parsed settings. Saving a settings file
 makes its replacement available to the next read.

@@ -455,6 +455,7 @@ class MainWindowFeaturesAxesMixin:
             f"Applied axis selection of {metric_key} to all metrics."
         )
 
+    @run_log_read_snapshot()
     def _validate_features_axes_for_run(
         self,
         metric_keys: list[str],
