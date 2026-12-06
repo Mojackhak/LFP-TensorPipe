@@ -321,6 +321,7 @@ class MainWindowDatasetContextSelectionMixin:
 
     def _set_empty_record_context(self) -> None:
         self._current_record = None
+        self._features_validated_tables.clear()
         self._shared_stage_trial_slug_value = None
         self._alignment_method_drafts = {}
         self._features_trial_params_by_slug = {}

@@ -2705,6 +2705,12 @@ the figure and its export action. Saving edited bands or phases checks extractio
 readiness when their definitions change. Use `Refresh Features` to rescan the
 trial's accepted files and update its readiness.
 
+Each scan checks the current trial manifest and the files it names. The first
+scan checks each table for a `Value` column. Later scans reuse that check for
+files with the same identity, size, and modification and change timestamps.
+New or replaced files are checked individually. Selecting or plotting a file
+reads its current payload. These checks affect the displayed list only.
+
 ### 9.3 Features Bands Editor
 
 ![Features Bands dialog.](assets/app-control-reference/controlref-advance-features-bands-dialog.png)
