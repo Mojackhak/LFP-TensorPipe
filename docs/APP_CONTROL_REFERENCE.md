@@ -42,6 +42,9 @@ Tensor, Alignment, and Features controls share the same accepted run-log
 reads within a readiness check. The next interaction reads current results.
 Collecting a record draft and preparing a Features config export each use
 their own read scope, ending before the file is written.
+Within a refresh, repeated requests for the same settings file or inherited
+Tensor frequency limits reuse the parsed settings. Saving a settings file
+makes its replacement available to the next read.
 
 ![Main window overview.](assets/app-control-reference/controlref-basic-main-window-overview.png)
 
