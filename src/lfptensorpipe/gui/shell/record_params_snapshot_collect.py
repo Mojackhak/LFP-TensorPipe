@@ -7,6 +7,7 @@ from lfptensorpipe.gui.stages.preproc_panel_annotations import (
     annotation_item_provenance,
 )
 
+from lfptensorpipe.app.shared.runlog_store import run_log_read_snapshot
 from lfptensorpipe.gui.shell.common import (
     Any,
     np,
@@ -257,6 +258,7 @@ class MainWindowRecordParamsSnapshotCollectMixin:
             "match": match,
         }
 
+    @run_log_read_snapshot()
     def _collect_record_params_snapshot(self) -> dict[str, Any]:
         self._commit_active_tensor_panel_to_params()
         self._sync_tensor_selector_maps_into_metric_params()

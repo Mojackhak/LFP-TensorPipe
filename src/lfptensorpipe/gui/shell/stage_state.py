@@ -106,6 +106,7 @@ class MainWindowStageStateMixin:
             )
             self._refresh_features_controls()
 
+    @run_log_read_snapshot()
     def _refresh_stage_states_from_context(self) -> None:
         if (
             self._current_project is None

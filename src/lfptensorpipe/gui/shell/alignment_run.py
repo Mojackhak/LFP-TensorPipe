@@ -12,6 +12,7 @@ from lfptensorpipe.app.alignment.annotation_source import explicit_alignment_ann
 from lfptensorpipe.app.alignment.generation import (
     alignment_generation_rerun_message,
 )
+from lfptensorpipe.app.shared.runlog_store import run_log_read_snapshot
 from lfptensorpipe.app.alignment.method_params import linear_anchor_selection_error
 
 
@@ -97,6 +98,7 @@ class MainWindowAlignmentRunMixin:
         self._alignment_merge_location_status_label.setToolTip(tooltip)
         return ready
 
+    @run_log_read_snapshot()
     def _refresh_alignment_controls(self) -> None:
         context = self._record_context()
         tensor_ready = self._stage_states.get("tensor") == "green"

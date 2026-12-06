@@ -8,6 +8,7 @@ from lfptensorpipe.app.alignment.generation import (
 from lfptensorpipe.app.features.generation import (
     accepted_feature_artifact_paths,
 )
+from lfptensorpipe.app.shared.runlog_store import run_log_read_snapshot
 from lfptensorpipe.gui.shell.common import (
     Any,
     Path,
@@ -18,6 +19,7 @@ from lfptensorpipe.gui.shell.common import (
 
 
 class MainWindowFeaturesRunMixin:
+    @run_log_read_snapshot()
     def _refresh_features_controls(self) -> None:
         self._refresh_features_indicators()
         context = self._record_context()
@@ -117,6 +119,7 @@ class MainWindowFeaturesRunMixin:
         self._refresh_features_controls()
         self.statusBar().showMessage("Available features refreshed.")
 
+    @run_log_read_snapshot()
     def _refresh_features_available_files(
         self,
         *_: Any,
