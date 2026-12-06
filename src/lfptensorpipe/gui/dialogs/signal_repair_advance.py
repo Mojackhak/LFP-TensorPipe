@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -20,7 +21,11 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from lfptensorpipe.lfp.interp.registry import METHOD_LABELS, allowed_methods
+from lfptensorpipe.lfp.interp.registry import (
+    METHOD_LABELS,
+    METHOD_TOOLTIPS,
+    allowed_methods,
+)
 from lfptensorpipe.preproc.signal_repair import default_signal_repair_params
 
 
@@ -62,9 +67,30 @@ class SignalRepairAdvanceDialog(QDialog):
             detection = None
             if kind == "peaks":
                 detection = QComboBox()
-                detection.addItem("Amplitude MAD", "amplitude_mad")
-                detection.addItem("Local discontinuity", "local_discontinuity")
-                detection.addItem("Local z-score", "local_zscore")
+                for label, key, tooltip in (
+                    (
+                        "Amplitude MAD",
+                        "amplitude_mad",
+                        "Compare baseline-removed amplitude with a local median "
+                        "and 1.4826 × MAD scale.",
+                    ),
+                    (
+                        "Local discontinuity",
+                        "local_discontinuity",
+                        "Test a one-sample prediction residual and both boundary "
+                        "slopes against left and right backgrounds.",
+                    ),
+                    (
+                        "Local z-score",
+                        "local_zscore",
+                        "Compare baseline-removed amplitude with the local mean "
+                        "and standard deviation.",
+                    ),
+                ):
+                    detection.addItem(label, key)
+                    detection.setItemData(
+                        detection.count() - 1, tooltip, Qt.ToolTipRole
+                    )
                 detection.setCurrentIndex(
                     detection.findData(values["detection_method"])
                 )
@@ -74,6 +100,9 @@ class SignalRepairAdvanceDialog(QDialog):
             method = QComboBox()
             for key in allowed_methods(kind):
                 method.addItem(METHOD_LABELS[key], key)
+                method.setItemData(
+                    method.count() - 1, METHOD_TOOLTIPS.get(key, ""), Qt.ToolTipRole
+                )
             method.setCurrentIndex(method.findData(values["method"]))
             method.setObjectName(f"repair_{kind}_method")
             form.addRow("Interpolation method", method)
@@ -95,6 +124,11 @@ class SignalRepairAdvanceDialog(QDialog):
             if kind == "gaps":
                 maximum.setToolTip(
                     "Maximum consecutive lost samples per channel (excluding anchors)."
+                )
+            else:
+                maximum.setToolTip(
+                    "Maximum consecutive detected peak samples to replace. Longer "
+                    "peaks remain unrepaired."
                 )
             form.addRow(
                 "Max gap samples" if kind == "gaps" else "Max peak samples", maximum
@@ -119,6 +153,7 @@ class SignalRepairAdvanceDialog(QDialog):
             context.setRange(2, 2147483647)
             context.setValue(values["context_samples"])
             context.setObjectName(f"repair_{kind}_context_samples")
+            context.setToolTip("Surrounding samples on each side used by PCHIP.")
             form.addRow("Context samples per side", context)
             widgets["context_samples"] = context
 
@@ -163,6 +198,22 @@ class SignalRepairAdvanceDialog(QDialog):
                     elif key == "guard_interval_ms":
                         spin.setToolTip(
                             "Additional excluded duration on each side of the candidate sample."
+                        )
+                    elif key == "baseline_window_s":
+                        spin.setToolTip(
+                            "Duration of the rolling-median baseline removed before detection."
+                        )
+                    elif key == "detection_window_s":
+                        spin.setToolTip(
+                            "Duration of the local window used to estimate the detector's center and scale."
+                        )
+                    elif key == "mad_threshold":
+                        spin.setToolTip(
+                            "Robust deviations (1.4826 × MAD) a sample must exceed to become a candidate."
+                        )
+                    elif key == "zscore_threshold":
+                        spin.setToolTip(
+                            "Standard deviations a sample must exceed to become a candidate."
                         )
 
                 def update_detection(_index):

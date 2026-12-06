@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
@@ -46,7 +47,24 @@ class EpochQCDialog(QDialog):
             QComboBox() for _ in range(4)
         )
         self.method.addItems(["MAD", "Valid coverage"])
+        self.method.setItemData(
+            0,
+            "Score each epoch against all candidates at the same aligned position "
+            "with a robust median/MAD deviation.",
+            Qt.ToolTipRole,
+        )
+        self.method.setItemData(
+            1,
+            "Flag epochs whose valid support is below Min. valid coverage.",
+            Qt.ToolTipRole,
+        )
         self.match.addItems(["Any", "All"])
+        self.match.setItemData(
+            0, "Flag when one selected channel or pair meets the rule.", Qt.ToolTipRole
+        )
+        self.match.setItemData(
+            1, "Flag only when every selected channel or pair meets it.", Qt.ToolTipRole
+        )
         self.time.addItems(["All", "Custom"])
         for metric in data.metrics:
             self.metric_combo.addItem(
@@ -127,6 +145,46 @@ class EpochQCDialog(QDialog):
         self.message.setWordWrap(True)
         self.message.setStyleSheet("color: #a23434")
         layout.addWidget(self.message, 3, 0, 1, 2)
+        for widget, tooltip in (
+            (self.match, "How the selected channels or pairs combine for this rule."),
+            (self.method, "Rule method."),
+            (
+                self.threshold,
+                "Robust deviation from the epochs' median, in scaled-MAD units, "
+                "that a value must exceed.",
+            ),
+            (
+                self.baseline,
+                "Subtract a centered rolling median of this width inside each "
+                "continuous segment. 0 disables it.",
+            ),
+            (
+                self.minimum,
+                "Minimum number of finite epochs at a position. Positions with "
+                "fewer are skipped.",
+            ),
+            (
+                self.duration,
+                "Minimum length of a continuous excursion beyond the threshold. "
+                "Blank applies no minimum.",
+            ),
+            (
+                self.area,
+                "Minimum size of a same-direction connected cluster, as a "
+                "percentage of the selected support.",
+            ),
+            (
+                self.coverage,
+                "Flag epochs whose valid support is below this percentage.",
+            ),
+            (self.update_rule, "Replace the selected rule with the editor values."),
+            (
+                self.expression,
+                "Combine rule letters with AND, OR and parentheses. AND takes "
+                "precedence.",
+            ),
+        ):
+            widget.setToolTip(tooltip)
         footer = QHBoxLayout()
         for name, fn in (
             ("Set as Default", self._set_default),

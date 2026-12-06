@@ -124,8 +124,12 @@ def _build_alignment_method_block(self) -> QGroupBox:
         self._on_alignment_method_params
     )
     self._alignment_run_button = QPushButton("Align Epochs")
+    self._alignment_run_button.setToolTip(
+        "Run alignment for the current trial. Requires Build Tensor results."
+    )
     self._alignment_run_button.clicked.connect(self._on_alignment_run)
     configs = QPushButton("Configs")
+    configs.setToolTip("Import or export the alignment config of the current trial.")
     menu = QMenu(configs)
     self._alignment_import_button = menu.addAction(
         "Import Configs…", self._on_alignment_import_config
@@ -152,23 +156,50 @@ def _build_alignment_epoch_inspector_block(self) -> QGroupBox:
     self._alignment_epoch_inspector_indicator = block.indicator_label()
     self._set_indicator_color(self._alignment_epoch_inspector_indicator, "gray")
     buttons = (
-        ("_qc_run", "Run QC", self._run_epoch_qc),
-        ("_qc_advance", "Advance", self._edit_epoch_qc),
-        ("_qc_import", "Import Configs…", self._import_epoch_qc),
-        ("_qc_export", "Export Configs…", self._export_epoch_qc),
-        ("_qc_view", "View flagged", self._view_flagged),
-        ("_qc_exclude", "Exclude flagged", self._exclude_flagged),
+        ("_qc_run", "Run QC", self._run_epoch_qc, ""),
+        (
+            "_qc_advance",
+            "Advance",
+            self._edit_epoch_qc,
+            "Edit the QC rules and final expression.",
+        ),
+        ("_qc_import", "Import Configs…", self._import_epoch_qc, ""),
+        ("_qc_export", "Export Configs…", self._export_epoch_qc, ""),
+        (
+            "_qc_view",
+            "View flagged",
+            self._view_flagged,
+            "Replace the View selection with the QC-flagged epochs.",
+        ),
+        (
+            "_qc_exclude",
+            "Exclude flagged",
+            self._exclude_flagged,
+            "Remove QC-flagged epochs from Include.",
+        ),
         (
             "_alignment_select_all_button",
             "Select all Include",
             self._on_alignment_select_all,
+            "",
         ),
-        ("_view_all", "Select all View", self._toggle_epoch_view),
-        ("_alignment_preview_button", "Preview", self._on_alignment_preview),
-        ("_alignment_finish_button", "Finish", self._on_alignment_finish),
+        ("_view_all", "Select all View", self._toggle_epoch_view, ""),
+        (
+            "_alignment_preview_button",
+            "Preview",
+            self._on_alignment_preview,
+            "Compare the unchecked and checked View groups and each epoch's deviation.",
+        ),
+        (
+            "_alignment_finish_button",
+            "Finish",
+            self._on_alignment_finish,
+            "Build the trial tables from the epochs in Include.",
+        ),
     )
-    for i, (attr, title, handler) in enumerate(buttons):
+    for i, (attr, title, handler, tooltip) in enumerate(buttons):
         button = QPushButton(title)
+        button.setToolTip(tooltip)
         setattr(self, attr, button)
         button.clicked.connect(handler)
         layout.addWidget(button, i // 2, i % 2)
@@ -182,6 +213,10 @@ def _epoch_list(self):
     table = self._alignment_epoch_table = QTableWidget(0, 5)
     table.setHorizontalHeaderLabels(["Include", "Epoch", "Duration", "View", "Notes"])
     table.horizontalHeaderItem(2).setToolTip("Duration in seconds")
+    table.setToolTip(
+        "Include: epochs used by Finish. View: epochs compared in Preview.\n"
+        "Double-click Epoch or Duration to inspect the signal, or Notes to add a note."
+    )
     table.verticalHeader().hide()
     table.setEditTriggers(QAbstractItemView.NoEditTriggers)
     table.setSelectionMode(QAbstractItemView.NoSelection)

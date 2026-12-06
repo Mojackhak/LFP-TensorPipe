@@ -7,6 +7,12 @@ This page is a GUI control reference, not a workflow guide.
 - Use [APP_TUTORIAL.md](APP_TUTORIAL.md) when you want a validated step-by-step
   example workflow.
 
+Hovering over a control shows a short tooltip when its label alone does not
+explain what it does. A dropdown choice named after a specific technique, such
+as PCHIP or `fisherz`, also has its own tooltip. Tooltips summarize the
+matching entries on this page. Self-explanatory controls have no tooltip,
+including Save, Cancel and Close, plain units, and True/False choices.
+
 ## 1. Configs
 
 The configs dialog stores runtime dependencies used by Localize and related
@@ -429,7 +435,8 @@ Manual marker edits remain part of the displayed list used for pairing.
 The peak-detection Advance dialog treats blank search-range, height, and
 prominence fields as `None`. If either search-range endpoint is supplied, both
 must be finite and satisfy `0 <= start < stop`; an optional prominence must be
-finite and nonnegative.
+finite and nonnegative. Height and prominence use the marker signal's own
+amplitude units.
 
 #### Pairing and save area
 
@@ -1278,7 +1285,7 @@ The current GUI exposes three ECG-suppression methods:
 | `Peak height minimum (z-score)` | 2.5 | Minimum standardized QRS peak height. |
 | `Limit maximum peak height` / `Peak height maximum (z-score)` | Disabled | Optional standardized peak-height upper limit. |
 | `Minimum interpeak interval (ms)` | 300 | Minimum distance between detected QRS peaks. |
-| `Peak orientation` | Dominant | Dominant, positive, or negative peak detection. |
+| `Peak orientation` | Dominant | Dominant, positive, or negative peak detection. Dominant uses the polarity with more detected peaks, or the larger mean peak height when the counts are equal. |
 | `Pre-peak duration (ms)` | 150 | Epoch duration before each detected R peak. |
 | `Post-peak duration (ms)` | 150 | Epoch duration after each detected R peak. |
 | `Boundary tail (ms)` | 60 | Search width used for template cropping. |
@@ -2361,7 +2368,7 @@ Double-click Epoch or Duration to inspect the native Preprocessed Signal. Double
 | Finish | Build the trial tables from Include. Changes to Include or consumed upstream results, including applied localization, affect freshness. QC, View, Notes and Preview preferences are saved independently. |
 | Merge Location Info | Finish merges the applied localization only when Localize is ready. |
 
-**QC rules.** Configure up to 26 rules (A–Z). Select the Preprocessed Signal or an aligned metric, channels/pairs, All/Any channel match, time window, frequency support and method. Combine rules with AND, OR and parentheses. AND takes precedence. Save validates the expression and selected inputs. Set as Default stores a reusable preference and Restore Default loads it into the editor.
+**QC rules.** Configure up to 26 rules (A–Z). Select the Preprocessed Signal or an aligned metric, channels/pairs, All/Any channel match, time window, frequency support and method. Combine rules with AND, OR and parentheses. AND takes precedence. With `Any` channel match, a rule flags an epoch when one selected channel or pair meets it; `All` requires every selected channel or pair. `Update` replaces the selected rule with the editor values. Save validates the expression and selected inputs. Set as Default stores a reusable preference and Restore Default loads it into the editor.
 
 The factory scheme is `A OR B`, with both rules applied to all Preprocessed Signal channels over the full epoch. Rule A compares each candidate, including the scored epoch, at the same aligned position using MAD threshold 6, at least 3 finite epochs, a zero baseline window and no minimum excursion duration. Rule B flags valid signal coverage below 80%. An affected channel can trigger either rule. A positive baseline window subtracts a centered rolling median inside each continuous segment. The `Time window`, `Baseline window`, and `Min. excursion duration` labels show `(%)` for a percentage axis and `(s)` for a seconds axis. A two-dimensional MAD rule defaults to threshold 4 and a minimum same-direction four-connected area of 5%. For numeric frequencies, each cell contributes its aligned time width multiplied by its frequency span in octaves, `log2(f_high / f_low)`. Adjacent frequency centers meet at their geometric mean. The measured endpoints, rule band and notch intervals bound the supported area. Discrete band and parameter rows retain their individual bin identities. An earlier QC result that used linear-Hz cluster areas across multiple numeric frequencies needs a new Run QC before applying its flags. Positions with insufficient reference values or zero MAD are skipped. Valid coverage flags support below the chosen percentage (default 80%). It includes finite zeros, excludes intentional gaps and counts missing in-domain values against coverage. MAD scores finite, comparable values. To flag either an amplitude outlier or missing support, combine the MAD rule and a separate Valid coverage rule with OR. A wholly unevaluable rule is unknown. Only a true final expression flags the epoch.
 
@@ -2394,6 +2401,7 @@ a missing value.
 
 | Control | What it does | What it affects | Availability / blocking rule |
 | --- | --- | --- | --- |
+| `Alignment mode` | `Percent anchors` warps each epoch so its anchor events land on target percentages of a 0-100% timeline. `Cue-response` builds each epoch from a cue/response event pair using the pre-cue, target response and post-response durations. | Which parameter set is shown and how epochs are built. | Line Up Key Events only. |
 | `sample rate (n/%)` | Sets the output sampling density over the normalized 0-100% timeline. Higher values preserve more temporal detail after warping, but they also increase output size. | Alignment runtime output grid. | Required. |
 | `drop bad/edge` | Drops epochs overlapping annotations containing `bad` or `edge`. | Which epochs remain eligible for alignment. | Always available. |
 | Anchor table | Lists the event-to-target-percent anchors used to warp epochs onto a shared normalized timeline. | Line-up-by-key-events alignment behavior. | Visible for anchor-based methods. |
@@ -2756,7 +2764,9 @@ can still be plotted.
 **Notes**
 
 - `Transform` changes how values are displayed and exported from the current plot, not how features were originally computed.
+- `fisherz` is `artanh(x)` for values in (-1, 1), `fisherz_sqrt` is `artanh(sqrt(x))` for values in [0, 1), `logit` is `ln(x / (1 - x))` for values in (0, 1), and `asinh` is the inverse hyperbolic sine of any real value. Values outside a transform's domain become missing.
 - `Normalize` and `Baseline stat` only matter together with baseline ranges defined in `Baseline Configure...`.
+- With `b` the `Baseline stat` of the baseline ranges, `mean` subtracts `b`, `ratio` divides by `b`, `percent` gives `(x - b) / b`, and `zscore` gives `(x - b)` divided by the standard deviation of the baseline values.
 - `x_log` and `y_log` are display options only. They have no effect on extracted feature files and are enabled only when the current axes are numeric and compatible.
 
 ### 9.6 Baseline Configure

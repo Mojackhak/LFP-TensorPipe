@@ -7,6 +7,20 @@ from PySide6.QtCore import QSignalBlocker
 from .common import *  # noqa: F403
 from .baseline_range import BaselineRangeConfigureDialog
 
+_TRANSFORM_TOOLTIPS = {
+    "fisherz": "artanh(x) for values in (-1, 1).",
+    "fisherz_sqrt": "artanh(sqrt(x)) for values in [0, 1).",
+    "logit": "ln(x / (1 - x)) for values in (0, 1).",
+    "asinh": "Inverse hyperbolic sine; defined for any real value.",
+}
+
+_NORMALIZE_TOOLTIPS = {
+    "mean": "Subtract the baseline value b: x - b.",
+    "ratio": "Divide by the baseline value b: x / b.",
+    "percent": "Relative change from the baseline value b: (x - b) / b.",
+    "zscore": "(x - b) divided by the standard deviation of the baseline values.",
+}
+
 
 def validate_features_plot_advance_params(
     params: Any,
@@ -143,13 +157,25 @@ class FeaturesPlotAdvanceDialog(QDialog):
         self._transform_combo = QComboBox()
         for label, value in FEATURE_PLOT_TRANSFORM_OPTIONS:
             self._transform_combo.addItem(label, value)
+            self._transform_combo.setItemData(
+                self._transform_combo.count() - 1,
+                _TRANSFORM_TOOLTIPS.get(value, ""),
+                Qt.ToolTipRole,
+            )
         self._transform_combo.setToolTip("Value transform applied before plotting.")
         form.addRow("Transform", self._transform_combo)
 
         self._normalize_combo = QComboBox()
         for item in FEATURE_PLOT_NORMALIZE_MODES:
             self._normalize_combo.addItem(item, item)
-        self._normalize_combo.setToolTip("Baseline normalization mode.")
+            self._normalize_combo.setItemData(
+                self._normalize_combo.count() - 1,
+                _NORMALIZE_TOOLTIPS.get(item, ""),
+                Qt.ToolTipRole,
+            )
+        self._normalize_combo.setToolTip(
+            "Baseline normalization mode. b is the Baseline stat of the baseline ranges."
+        )
         form.addRow("Normalize", self._normalize_combo)
 
         self._baseline_mode_combo = QComboBox()

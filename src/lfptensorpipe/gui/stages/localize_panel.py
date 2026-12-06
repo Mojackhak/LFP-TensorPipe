@@ -74,6 +74,7 @@ def _build_localize_panel(self) -> QGroupBox:
     self._localize_import_button = menu.addAction("Import Configs...")
     self._localize_export_button = menu.addAction("Export Configs...")
     config_button.setMenu(menu)
+    config_button.setToolTip("Import or export the Lead-DBS match and atlas config.")
     self._localize_configs_button = config_button
     self._contact_viewer_button = QPushButton("Contact Viewer")
     self._localize_apply_button.setToolTip(
@@ -123,6 +124,9 @@ def _build_localize_panel(self) -> QGroupBox:
     grid.addWidget(atlas_row, 1, 1)
 
     self._localize_labels_button = QPushButton("Edit / Import...")
+    self._localize_labels_button.setToolTip(
+        "Assign channels to regions manually or from a CSV, without MATLAB."
+    )
     self._localize_labels_button.clicked.connect(self._on_localize_user_labels)
     self._localize_labels_summary = QLabel("0/0 assessed")
     labels_row = QHBoxLayout()

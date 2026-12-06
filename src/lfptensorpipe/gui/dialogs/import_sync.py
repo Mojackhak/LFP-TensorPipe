@@ -46,6 +46,13 @@ from .common import (
     set_control_validation_error,
 )
 
+_MARKER_SOURCE_TOOLTIPS = {
+    "Parsed annotations": "Use annotation onsets of the parsed recording as markers.",
+    "Channel peaks": "Detect peaks in the selected LFP channel.",
+    "CSV times": "Load marker times in seconds from a headerless one-column CSV.",
+    "Audio": "Detect peaks in an audio file.",
+}
+
 
 class SyncDetectAdvanceDialog(QDialog):
     """Edit advanced peak-detection parameters for one sync source."""
@@ -69,6 +76,13 @@ class SyncDetectAdvanceDialog(QDialog):
         self._stop_edit = QLineEdit()
         self._height_edit = QLineEdit()
         self._prominence_edit = QLineEdit()
+        self._height_edit.setToolTip(
+            "Minimum peak height in the marker signal's units. Leave blank for no limit."
+        )
+        self._prominence_edit.setToolTip(
+            "Minimum peak prominence in the marker signal's units. Leave blank for "
+            "no limit."
+        )
         self._start_edit.setPlaceholderText("auto")
         self._stop_edit.setPlaceholderText("auto")
         self._height_edit.setPlaceholderText("auto")
@@ -256,12 +270,19 @@ class ImportSyncDialog(QDialog):
         self._pair_layout = pair_layout
         pair_actions = QHBoxLayout()
         self._pair_button = QPushButton("Pair Selected")
+        self._pair_button.setToolTip(
+            "Pair the selected LFP marker with the selected external marker."
+        )
         self._pair_button.clicked.connect(self._on_pair_selected)
         self._remove_pair_button = QPushButton("Remove Pair")
         self._remove_pair_button.clicked.connect(self._on_remove_pair)
         self._auto_pair_button = QPushButton("Auto Pair by Order")
         self._auto_pair_button.clicked.connect(self._on_auto_pair)
         self._correct_sfreq_check = QCheckBox("Correct sfreq")
+        self._correct_sfreq_check.setToolTip(
+            "Estimate a corrected sampling rate as well as the lag. Changing this "
+            "clears the estimate; run Sync again."
+        )
         pair_actions.addWidget(self._pair_button)
         pair_actions.addWidget(self._remove_pair_button)
         pair_actions.addWidget(self._auto_pair_button)
@@ -283,6 +304,9 @@ class ImportSyncDialog(QDialog):
         self._cancel_button = QPushButton("Cancel")
         self._cancel_button.clicked.connect(self.reject)
         self._estimate_button = QPushButton("Sync")
+        self._estimate_button.setToolTip(
+            "Estimate the synchronization from the current pairs."
+        )
         self._estimate_button.clicked.connect(self._on_estimate)
         self._save_button = QPushButton("Save")
         self._save_button.clicked.connect(self._on_save)
@@ -320,6 +344,12 @@ class ImportSyncDialog(QDialog):
             if side == "lfp"
             else ["CSV times", "Audio"]
         )
+        for index in range(source_combo.count()):
+            source_combo.setItemData(
+                index,
+                _MARKER_SOURCE_TOOLTIPS[source_combo.itemText(index)],
+                Qt.ToolTipRole,
+            )
         setattr(self, f"_{side}_source_combo", source_combo)
         layout.addWidget(QLabel("Source" if side == "lfp" else "Input Type"), 1, 0)
         layout.addWidget(source_combo, 1, 1)
@@ -355,8 +385,14 @@ class ImportSyncDialog(QDialog):
         distance_layout.setSpacing(4)
         distance_edit = QLineEdit()
         distance_edit.setText("1.0")
+        distance_edit.setToolTip(
+            "Minimum separation between detected markers, in seconds."
+        )
         setattr(self, f"_{side}_distance_edit", distance_edit)
         advance_button = QPushButton("Advance")
+        advance_button.setToolTip(
+            "Open peak-detection settings: search range, height and prominence."
+        )
         advance_button.clicked.connect(lambda: self._on_detect_advance(side))
         setattr(self, f"_{side}_advance_button", advance_button)
         distance_label = QLabel("Min distance")
@@ -370,10 +406,15 @@ class ImportSyncDialog(QDialog):
         detect_button = QPushButton(
             "Detect / Reload" if side == "lfp" else "Load / Detect"
         )
+        detect_button.setToolTip(
+            "Rebuild the marker list from the current source settings. Clears the "
+            "pairs and the sync estimate."
+        )
         detect_button.clicked.connect(
             self._on_lfp_reload if side == "lfp" else self._on_external_reload
         )
         add_button = QPushButton("Add")
+        add_button.setToolTip("Add a marker at a time you enter, in seconds.")
         add_button.clicked.connect(lambda: self._on_add_marker(side))
         delete_button = QPushButton("Delete")
         delete_button.clicked.connect(lambda: self._on_delete_marker(side))

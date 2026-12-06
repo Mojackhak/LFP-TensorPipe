@@ -22,6 +22,15 @@ _SCOPE_LABELS = {
     "sourcedata": "Sourcedata",
 }
 
+_SCOPE_TOOLTIPS = {
+    "derivatives": "All LFP-TensorPipe processing outputs of this record.",
+    "rawdata": (
+        "The canonical imported raw.fif and its record information. Without it "
+        "the record cannot be processed."
+    ),
+    "sourcedata": "The original source files of this record.",
+}
+
 
 class RecordDeleteDialog(QDialog):
     """Select standard record roots for permanent deletion."""
@@ -66,6 +75,7 @@ class RecordDeleteDialog(QDialog):
         for scope in RECORD_DELETE_SCOPES:
             checkbox = QCheckBox(_SCOPE_LABELS[scope])
             checkbox.setObjectName(f"recordDeleteScope_{scope}")
+            checkbox.setToolTip(_SCOPE_TOOLTIPS[scope])
             checkbox.setEnabled(self._scope_paths[scope].exists())
             checkbox.setChecked(scope == default_scope)
             checkbox.toggled.connect(self._update_delete_enabled)

@@ -11,6 +11,23 @@ METHOD_LABELS = {
     "coherency_unwrap": "Coherency unwrap",
 }
 
+# Hover text for choices whose names do not explain themselves.
+METHOD_TOOLTIPS = {
+    "pchip": "Shape-preserving piecewise cubic curve through the neighboring values.",
+    "empirical_residual": (
+        "Adds the residual shape of a clean, equal-width neighboring segment "
+        "to the line between the endpoints."
+    ),
+    "ar_conditional": (
+        "Samples a bridge from an autoregressive model fitted to equal clean "
+        "flanks on both sides."
+    ),
+    "coherency_unwrap": (
+        "Rebuilds the CSD from Fisher-z coherency magnitude and locally "
+        "unwrapped phase."
+    ),
+}
+
 _SCALAR = ("linear", "pchip")
 _METHODS = {
     "gaps": (*_SCALAR, "empirical_residual", "ar_conditional"),

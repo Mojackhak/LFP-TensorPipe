@@ -35,6 +35,10 @@ def attach_signal_repair_review(browser, raw, intervals):
     table.setEditTriggers(QAbstractItemView.NoEditTriggers)
     table.setSelectionBehavior(QAbstractItemView.SelectRows)
     table.setSortingEnabled(False)
+    table.setToolTip(
+        "Select a row to center its interval. Accept keeps the interpolated samples; "
+        "clearing it restores the original samples."
+    )
     sfreq = raw.info["sfreq"]
     for row, item in enumerate(review.rows):
         check = QTableWidgetItem()
