@@ -106,6 +106,10 @@ pages, outputs, and error handling.
 2. Use `Project +` to select a writable project folder.
 3. Select or create a subject, then use `Record +` to import a recording.
 
+At the default 900 × 600 window size, the Available Features table uses the
+space above Subset Selection and Plot Settings. Use the table's scrollbar
+to reach its last row.
+
 For localization, open the application configuration dialog:
 
 - macOS: `LFP-TensorPipe -> Preferences...` in the system menu bar.
