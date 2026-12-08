@@ -1,7 +1,6 @@
 """Execute named sensitivity variants in independent, ordinary record layouts."""
 
 from copy import deepcopy
-from pathlib import Path
 import re
 import shutil
 
