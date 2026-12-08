@@ -79,6 +79,24 @@ conda activate lfptp
 python -m pip install -e ".[dev]"
 ```
 
+The desktop environment includes PySide6 for the window, PyAV for frame
+decoding, and pyqtgraph and MNE Qt Browser for the synchronized signal view.
+The spreadsheet library openpyxl reads and writes feature workbooks.
+On Ubuntu with an X11 or Xwayland desktop, install the Qt xcb dependencies:
+
+```bash
+sudo apt-get install libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-shape0 libxcb-util1 libxcb-xkb1 libxkbcommon-x11-0
+```
+
+With a display available, check the installed video editor using a temporary
+record. This opens the synchronized signal view, decodes the first two frames
+and saves a frame mark:
+
+```bash
+python -m pip check
+python -c "from lfptensorpipe.desktop_smoke import run_smoke_video; run_smoke_video()"
+```
+
 Run `python -I -c "import lfptensorpipe; print(lfptensorpipe.__file__)"` in the
 `lfptp` environment to check which source the launcher will use. For a developer
 checkout, the path should end in that checkout's `src/lfptensorpipe/__init__.py`.

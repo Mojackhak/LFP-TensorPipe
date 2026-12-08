@@ -1445,6 +1445,64 @@ def _seed_alignment_trial_green(
     )
 
 
+def run_smoke_video() -> None:
+    """Check the installed video decoder, synchronized Qt browser and saved mark."""
+    import av
+
+    from lfptensorpipe.app.preproc.service import bootstrap_raw_step_from_rawdata
+    from lfptensorpipe.app.preproc.video_annotations import VideoDocument
+    from lfptensorpipe.gui.dialogs.annotation_configure import AnnotationConfigureDialog
+    from lfptensorpipe.io.video.reader import probe_video
+
+    app = _ensure_app()
+    with tempfile.TemporaryDirectory(prefix="lfptp-video-") as folder:
+        root = Path(folder)
+        context = RecordContext(root, "sub-smoke", "walk")
+        _write_smoke_mne_fixture(rawdata_input_fif_path(context))
+        ok, message = bootstrap_raw_step_from_rawdata(context)
+        if not ok:
+            raise RuntimeError(message)
+        clip = root / "camera.mp4"
+        with av.open(str(clip), "w") as container:
+            stream = container.add_stream("mpeg4", rate=25)
+            stream.width, stream.height, stream.pix_fmt = 64, 48, "yuv420p"
+            for index in range(3):
+                pixels = np.full((48, 64, 3), index * 60, dtype=np.uint8)
+                frame = av.VideoFrame.from_ndarray(pixels, format="rgb24")
+                container.mux(stream.encode(frame))
+            container.mux(stream.encode())
+
+        directory = PathResolver(context).lfp_root / "video"
+        document = VideoDocument(directory)
+        document.register(probe_video(clip))
+        document.save()
+        configure = AnnotationConfigureDialog(session_rows=[], project_root=root, context=context)
+        dialog = configure._create_video_annotation_dialog()
+        try:
+            dialog.show()
+            if dialog.signal_pane.browser is None:
+                raise RuntimeError("The synchronized signal browser did not open.")
+            dialog.events.new_type.setText("step")
+            dialog.events.add_type_button.click()
+            for index in (0, 1):
+                deadline = time.monotonic() + 10
+                while dialog.player.shown != index and time.monotonic() < deadline:
+                    _drain_events(app, ms=20)
+                if dialog.player.shown != index:
+                    raise RuntimeError(f"The video editor did not display frame {index}.")
+                dialog.events.mark_button.click()
+                if index == 0:
+                    dialog.player.step(1)
+            dialog.save_button.click()
+            events = VideoDocument(directory).events
+            if [(e.description, e.onset_frame, e.offset_frame) for e in events] != [("step", 0, 1)]:
+                raise RuntimeError("The saved video mark does not match frames 0 and 1.")
+        finally:
+            dialog.read_only = True
+            dialog.close()
+            configure.close()
+
+
 def run_smoke_raw_plot(raw_fif_path: str, *, close_ms: int = 1500) -> int:
     """Open one raw FIF browser and auto-close it for frozen-app validation."""
     raw_path = Path(raw_fif_path).expanduser().resolve()

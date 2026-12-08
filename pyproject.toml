@@ -16,6 +16,7 @@ dependencies = [
   "numpy>=2.0,<3",
   "scipy",
   "pandas",
+  "openpyxl",
   "matplotlib",
   "mne>=1.10",
   "mne-connectivity>=0.8.1,<0.9",
@@ -36,6 +37,8 @@ dependencies = [
   "nex",
   "PyYAML",
   "PySide6",
+  "pyqtgraph>=0.12.3",
+  "mne-qt-browser",
   "av>=16",
 ]
 
