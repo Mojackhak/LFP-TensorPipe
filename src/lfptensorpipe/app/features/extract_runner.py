@@ -827,7 +827,7 @@ def run_extract_features(
                 stem: deriv_root / metric_key / f"{stem}.pkl" for stem in stems
             }
             outputs_by_metric[metric_key] = [
-                str(path.relative_to(deriv_root))
+                path.relative_to(deriv_root).as_posix()
                 for path in final_paths_by_metric[metric_key].values()
             ]
             total_targets += len(stems)
@@ -1100,7 +1100,7 @@ def run_extract_features(
                 "metrics": [metric for metric, _ in raw_tables],
                 "outputs_by_metric": outputs_by_metric,
                 "output_work": {
-                    status: sorted(str(path.relative_to(deriv_root)) for path in paths)
+                    status: sorted(path.relative_to(deriv_root).as_posix() for path in paths)
                     for status, paths in (
                         ("computed", compute_paths),
                         ("retained", keep),
@@ -1147,8 +1147,11 @@ def run_extract_features(
                         or bool(relabel)
                     )
                     and (
-                        prior_log_payload["params"]["outputs_by_metric"]
-                        == outputs_by_metric
+                        {
+                            k: {p.replace("\\", "/") for p in paths}
+                            for k, paths in prior_log_payload["params"]["outputs_by_metric"].items()
+                        }
+                        == {k: set(paths) for k, paths in outputs_by_metric.items()}
                     )
                     else new_result_generation_id()
                 ),

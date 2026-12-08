@@ -176,7 +176,7 @@ class MainWindowFeaturesRunMixin:
                         "property": reducer,
                         "display_feature": derived_type,
                         "stem": path.stem,
-                        "relative_stem": str(rel.with_suffix("")),
+                        "relative_stem": rel.with_suffix("").as_posix(),
                         "derived_type": derived_type,
                         "metric": metric_key,
                         "path": path,

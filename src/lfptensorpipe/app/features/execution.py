@@ -1,6 +1,6 @@
 """Portable numerical settings for a Features page execution."""
 
-from pathlib import Path
+from pathlib import PureWindowsPath
 
 from lfptensorpipe.app.alignment.paths import alignment_trial_raw_table_path
 from lfptensorpipe.app.path_resolver import PathResolver
@@ -149,7 +149,7 @@ def execution_snapshot(context, trial, metrics, store, *, accepted=None):
             kinds = [k for k in KINDS if outputs[k]]
         else:
             stems = [
-                Path(p).stem.rsplit("-", 1)
+                PureWindowsPath(p).stem.rsplit("-", 1)
                 for p in accepted["outputs_by_metric"][metric]
             ]
             kinds = [k for k in KINDS if any(t == k for _, t in stems)]
