@@ -167,7 +167,7 @@ def _build_alignment_epoch_inspector_block(self) -> QGroupBox:
         ("_qc_export", "Export Configs…", self._export_epoch_qc, ""),
         (
             "_qc_view",
-            "View flagged",
+            "View: flagged",
             self._view_flagged,
             "Replace the View selection with the QC-flagged epochs.",
         ),

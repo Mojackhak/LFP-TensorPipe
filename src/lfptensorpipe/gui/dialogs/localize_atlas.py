@@ -146,7 +146,9 @@ class LocalizeAtlasDialog(QDialog):
         initial_index = self._atlas_combo.findData(current_atlas)
         if initial_index < 0:
             initial_index = 0
+        self._atlas_combo.blockSignals(True)
         self._atlas_combo.setCurrentIndex(initial_index)
+        self._atlas_combo.blockSignals(False)
         self._apply_region_selection(
             current_selected_regions,
             message="",
