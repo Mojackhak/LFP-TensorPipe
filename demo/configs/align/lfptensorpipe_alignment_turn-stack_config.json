@@ -1,16 +1,35 @@
 {
   "schema": "lfptensorpipe.alignment-config",
   "version": 1,
+  "software": {
+    "name": "lfp-tensorpipe",
+    "version": "0.3.0-266-g0bdaa38",
+    "python": "3.11.14",
+    "platform": "macOS-26.7.1-arm64-arm-64bit",
+    "packages": {
+      "lfp-tensorpipe": "0.2.1.dev1+g2edd306c2.d20260714",
+      "numpy": "2.3.5",
+      "scipy": "1.17.0",
+      "pandas": "3.0.0",
+      "mne": "1.11.0",
+      "mne-connectivity": "0.8.1",
+      "specparam": "2.0.0rc6",
+      "autoreject": "0.4.3",
+      "scikit-learn": "1.8.0"
+    },
+    "git_commit": "0bdaa38c61183f1736147e191db7e5d7597b55fb",
+    "git_describe": "v0.3.0-266-g0bdaa38",
+    "working_tree_modified": true
+  },
   "alignment": {
     "method": "stack_warper",
     "method_params": {
       "annotations": [
-        "turn_L",
-        "turn_R"
+        "turn_L"
       ],
       "duration_range": [
         1.0,
-        1000000.0
+        10.0
       ],
       "drop_bad": true,
       "drop_fields": [
