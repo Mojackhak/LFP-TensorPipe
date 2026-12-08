@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 
+import cmcrameri.cm as cmc
 import numpy as np
 from matplotlib import colormaps, colors
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
@@ -35,6 +36,8 @@ from lfptensorpipe.app.alignment.inspector_qc import (
 )
 from lfptensorpipe.utils.pair_keys import parse_pair_token
 from .epoch_review_controls import Channels, Frequency
+
+DIVERGING_METRICS = frozenset({"trgc", "psi", "aperiodic"})
 
 
 class DeviationRows(QStyledItemDelegate):
@@ -70,7 +73,8 @@ class EpochPreview(QDialog):
         self.bands, self.persist = bands, persist
         self.style_for_metric = style_for_metric
         self._open_wave = open_wave
-        self.metric_cmap = colormaps["RdBu_r"].with_extremes(bad="#ededed")
+        self.sequential_cmap = colormaps["viridis"].with_extremes(bad="#ededed")
+        self.diverging_cmap = cmc.vik.with_extremes(bad="#ededed")
         self.signal = None
         layout = QGridLayout(self)
         toolbar = QHBoxLayout()
@@ -222,16 +226,10 @@ class EpochPreview(QDialog):
         self.epoch_planes, maps = prepare_epoch_preview(key, values, self.view)
         self.times, self.freqs = times, freqs
         group_values = np.concatenate([plane[np.isfinite(plane)] for plane in maps[:2]])
-        group_norm = self._value_norm(group_values)
+        group_cmap = self._metric_cmap(key)
+        group_norm = self._metric_norm(key, group_values)
         difference = maps[2]
-        diff_limit = np.max(
-            np.abs(difference), where=np.isfinite(difference), initial=0.0
-        )
-        diff_norm = (
-            colors.Normalize(-diff_limit, diff_limit)
-            if diff_limit
-            else colors.Normalize(-1, 1)
-        )
+        diff_norm = self._symmetric_norm(difference)
         trace = values.shape[2] == 1
         self.value_unit = {
             "raw_power": "dB",
@@ -243,17 +241,17 @@ class EpochPreview(QDialog):
         for index, (canvas, plane) in enumerate(zip(self.canvases, maps[:3])):
             is_difference = index == 2
             norm = diff_norm if is_difference else group_norm
-            self._plot_plane(canvas, plane, norm, colorbar=is_difference)
+            cmap = self.diverging_cmap if is_difference else group_cmap
+            self._plot_plane(canvas, plane, norm, cmap=cmap, colorbar=is_difference)
         deviation = maps[3]
         deviation_max = np.max(deviation, where=np.isfinite(deviation), initial=0.0)
         deviation_norm = colors.Normalize(0, deviation_max or 1.0)
-        deviation_cmap = colormaps["viridis"].with_extremes(bad="#ededed")
         legends = (
-            (self.group_bar, group_norm, self.metric_cmap, group_values.size > 0),
+            (self.group_bar, group_norm, group_cmap, group_values.size > 0),
             (
                 self.deviation_bar,
                 deviation_norm,
-                deviation_cmap,
+                self.sequential_cmap,
                 np.isfinite(deviation).any(),
             ),
         )
@@ -268,12 +266,29 @@ class EpochPreview(QDialog):
                     bar.set_ticks([0])
                 canvas.draw_idle()
         self.delegate.colors = np.ascontiguousarray(
-            deviation_cmap(deviation_norm(deviation), bytes=True)
+            self.sequential_cmap(deviation_norm(deviation), bytes=True)
         )
         self.rows.viewport().update()
         self.axis_note.setText(
             f"{bounds[0]:g} – {bounds[1]:g} {self.data.unit} · double-click an epoch"
         )
+
+    def _metric_cmap(self, key):
+        return (
+            self.diverging_cmap
+            if key in DIVERGING_METRICS
+            else self.sequential_cmap
+        )
+
+    def _metric_norm(self, key, values):
+        if key in DIVERGING_METRICS:
+            return self._symmetric_norm(values)
+        return self._value_norm(values[np.isfinite(values)])
+
+    @staticmethod
+    def _symmetric_norm(values):
+        limit = np.max(np.abs(values), where=np.isfinite(values), initial=0.0)
+        return colors.Normalize(-limit, limit) if limit else colors.Normalize(-1.0, 1.0)
 
     @staticmethod
     def _value_norm(finite):
@@ -284,7 +299,7 @@ class EpochPreview(QDialog):
         )
         return colors.Normalize(*limits)
 
-    def _plot_plane(self, canvas, plane, norm, *, colorbar):
+    def _plot_plane(self, canvas, plane, norm, *, cmap, colorbar):
         canvas.figure.clear()
         ax = canvas.figure.subplots()
         ax.set_xlabel(f"Epoch time ({self.data.unit})")
@@ -332,7 +347,7 @@ class EpochPreview(QDialog):
                 time_edges,
                 y_edges,
                 plane,
-                cmap=self.metric_cmap,
+                cmap=cmap,
                 norm=norm,
                 shading="flat",
             )
@@ -342,9 +357,7 @@ class EpochPreview(QDialog):
                 ).notches:
                     start, end = max(start, low), min(end, high)
                     if start < end:
-                        ax.axhspan(
-                            start, end, color=self.metric_cmap.get_bad(), linewidth=0
-                        )
+                        ax.axhspan(start, end, color=cmap.get_bad(), linewidth=0)
             if colorbar:
                 self._add_colorbar(canvas.figure, mesh, self.value_unit, plot=ax)
         if self.plot_style:
@@ -388,7 +401,11 @@ class EpochPreview(QDialog):
         layout.addWidget(canvas, stretch=1)
         plane = self.epoch_planes[row]
         self._plot_plane(
-            canvas, plane, self._value_norm(plane[np.isfinite(plane)]), colorbar=True
+            canvas,
+            plane,
+            self._metric_norm(metric, plane),
+            cmap=self._metric_cmap(metric),
+            colorbar=True,
         )
         dialog.exec()
         dialog.deleteLater()
