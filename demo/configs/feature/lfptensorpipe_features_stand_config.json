@@ -1,0 +1,1023 @@
+{
+  "schema": "lfptensorpipe.features-config",
+  "version": 1,
+  "software": {
+    "name": "lfp-tensorpipe",
+    "version": "0.3.0-266-g0bdaa38",
+    "python": "3.11.14",
+    "platform": "macOS-26.7.1-arm64-arm-64bit",
+    "packages": {
+      "lfp-tensorpipe": "0.2.1.dev1+g2edd306c2.d20260714",
+      "numpy": "2.3.5",
+      "scipy": "1.17.0",
+      "pandas": "3.0.0",
+      "mne": "1.11.0",
+      "mne-connectivity": "0.8.1",
+      "specparam": "2.0.0rc6",
+      "autoreject": "0.4.3",
+      "scikit-learn": "1.8.0"
+    },
+    "git_commit": "0bdaa38c61183f1736147e191db7e5d7597b55fb",
+    "git_describe": "v0.3.0-266-g0bdaa38",
+    "working_tree_modified": true
+  },
+  "features": {
+    "active_metric": "raw_power",
+    "axes_by_metric": {
+      "burst": {
+        "time_unit": "percent",
+        "bands": [],
+        "times": [
+          {
+            "name": "all",
+            "start": 0.0,
+            "end": 100.0
+          }
+        ]
+      },
+      "ciplv": {
+        "time_unit": "percent",
+        "bands": [
+          {
+            "name": "theta",
+            "start": 4.0,
+            "end": 8.0
+          },
+          {
+            "name": "alpha",
+            "start": 8.0,
+            "end": 13.0
+          },
+          {
+            "name": "beta_low",
+            "start": 13.0,
+            "end": 20.0
+          },
+          {
+            "name": "beta_high",
+            "start": 20.0,
+            "end": 35.0
+          },
+          {
+            "name": "gamma",
+            "start": 35.0,
+            "end": 75.0
+          }
+        ],
+        "times": [
+          {
+            "name": "all",
+            "start": 0.0,
+            "end": 100.0
+          }
+        ]
+      },
+      "coherence": {
+        "time_unit": "percent",
+        "bands": [
+          {
+            "name": "theta",
+            "start": 4.0,
+            "end": 8.0
+          },
+          {
+            "name": "alpha",
+            "start": 8.0,
+            "end": 13.0
+          },
+          {
+            "name": "beta_low",
+            "start": 13.0,
+            "end": 20.0
+          },
+          {
+            "name": "beta_high",
+            "start": 20.0,
+            "end": 35.0
+          },
+          {
+            "name": "gamma",
+            "start": 35.0,
+            "end": 75.0
+          }
+        ],
+        "times": [
+          {
+            "name": "all",
+            "start": 0.0,
+            "end": 100.0
+          }
+        ]
+      },
+      "imcoh_abs": {
+        "time_unit": "percent",
+        "bands": [
+          {
+            "name": "theta",
+            "start": 4.0,
+            "end": 8.0
+          },
+          {
+            "name": "alpha",
+            "start": 8.0,
+            "end": 13.0
+          },
+          {
+            "name": "beta_low",
+            "start": 13.0,
+            "end": 20.0
+          },
+          {
+            "name": "beta_high",
+            "start": 20.0,
+            "end": 35.0
+          },
+          {
+            "name": "gamma",
+            "start": 35.0,
+            "end": 75.0
+          }
+        ],
+        "times": [
+          {
+            "name": "all",
+            "start": 0.0,
+            "end": 100.0
+          }
+        ]
+      },
+      "periodic": {
+        "time_unit": "percent",
+        "bands": [
+          {
+            "name": "theta",
+            "start": 4.0,
+            "end": 8.0
+          },
+          {
+            "name": "alpha",
+            "start": 8.0,
+            "end": 13.0
+          },
+          {
+            "name": "beta_low",
+            "start": 13.0,
+            "end": 20.0
+          },
+          {
+            "name": "beta_high",
+            "start": 20.0,
+            "end": 35.0
+          },
+          {
+            "name": "gamma",
+            "start": 35.0,
+            "end": 75.0
+          }
+        ],
+        "times": [
+          {
+            "name": "all",
+            "start": 0.0,
+            "end": 100.0
+          }
+        ]
+      },
+      "aperiodic": {
+        "time_unit": "percent",
+        "bands": [],
+        "times": [
+          {
+            "name": "all",
+            "start": 0.0,
+            "end": 100.0
+          }
+        ]
+      },
+      "pli": {
+        "time_unit": "percent",
+        "bands": [
+          {
+            "name": "theta",
+            "start": 4.0,
+            "end": 8.0
+          },
+          {
+            "name": "alpha",
+            "start": 8.0,
+            "end": 13.0
+          },
+          {
+            "name": "beta_low",
+            "start": 13.0,
+            "end": 20.0
+          },
+          {
+            "name": "beta_high",
+            "start": 20.0,
+            "end": 35.0
+          },
+          {
+            "name": "gamma",
+            "start": 35.0,
+            "end": 75.0
+          }
+        ],
+        "times": [
+          {
+            "name": "all",
+            "start": 0.0,
+            "end": 100.0
+          }
+        ]
+      },
+      "plv": {
+        "time_unit": "percent",
+        "bands": [
+          {
+            "name": "theta",
+            "start": 4.0,
+            "end": 8.0
+          },
+          {
+            "name": "alpha",
+            "start": 8.0,
+            "end": 13.0
+          },
+          {
+            "name": "beta_low",
+            "start": 13.0,
+            "end": 20.0
+          },
+          {
+            "name": "beta_high",
+            "start": 20.0,
+            "end": 35.0
+          },
+          {
+            "name": "gamma",
+            "start": 35.0,
+            "end": 75.0
+          }
+        ],
+        "times": [
+          {
+            "name": "all",
+            "start": 0.0,
+            "end": 100.0
+          }
+        ]
+      },
+      "psi": {
+        "time_unit": "percent",
+        "bands": [],
+        "times": [
+          {
+            "name": "all",
+            "start": 0.0,
+            "end": 100.0
+          }
+        ]
+      },
+      "raw_power": {
+        "time_unit": "percent",
+        "bands": [
+          {
+            "name": "theta",
+            "start": 4.0,
+            "end": 8.0
+          },
+          {
+            "name": "alpha",
+            "start": 8.0,
+            "end": 13.0
+          },
+          {
+            "name": "beta_low",
+            "start": 13.0,
+            "end": 20.0
+          },
+          {
+            "name": "beta_high",
+            "start": 20.0,
+            "end": 35.0
+          },
+          {
+            "name": "gamma",
+            "start": 35.0,
+            "end": 75.0
+          }
+        ],
+        "times": [
+          {
+            "name": "all",
+            "start": 0.0,
+            "end": 100.0
+          }
+        ]
+      },
+      "trgc": {
+        "time_unit": "percent",
+        "bands": [
+          {
+            "name": "theta",
+            "start": 4.0,
+            "end": 8.0
+          },
+          {
+            "name": "alpha",
+            "start": 8.0,
+            "end": 13.0
+          },
+          {
+            "name": "beta_low",
+            "start": 13.0,
+            "end": 20.0
+          },
+          {
+            "name": "beta_high",
+            "start": 20.0,
+            "end": 35.0
+          },
+          {
+            "name": "gamma",
+            "start": 35.0,
+            "end": 75.0
+          }
+        ],
+        "times": [
+          {
+            "name": "all",
+            "start": 0.0,
+            "end": 100.0
+          }
+        ]
+      },
+      "wpli": {
+        "time_unit": "percent",
+        "bands": [
+          {
+            "name": "theta",
+            "start": 4.0,
+            "end": 8.0
+          },
+          {
+            "name": "alpha",
+            "start": 8.0,
+            "end": 13.0
+          },
+          {
+            "name": "beta_low",
+            "start": 13.0,
+            "end": 20.0
+          },
+          {
+            "name": "beta_high",
+            "start": 20.0,
+            "end": 35.0
+          },
+          {
+            "name": "gamma",
+            "start": 35.0,
+            "end": 75.0
+          }
+        ],
+        "times": [
+          {
+            "name": "all",
+            "start": 0.0,
+            "end": 100.0
+          }
+        ]
+      }
+    },
+    "execution": {
+      "metrics": {
+        "burst": {
+          "outputs": [
+            "raw",
+            "scalar"
+          ],
+          "reducers": [
+            "mean",
+            "rate",
+            "duration",
+            "occupancy"
+          ],
+          "value_policy": {
+            "mode": "log10",
+            "interpolation_domain": "transformed",
+            "reduction_domain": "transformed",
+            "tensor_storage_domain": "native",
+            "feature_storage_domain": "native"
+          },
+          "units": {
+            "na": "threshold multiple",
+            "mean": "threshold multiple",
+            "rate": "bursts/s",
+            "duration": "s",
+            "occupancy": "%"
+          },
+          "output_domains": {
+            "na-raw": {
+              "mode": "log10",
+              "interpolation_domain": "transformed",
+              "reduction_domain": "transformed",
+              "tensor_storage_domain": "native",
+              "feature_storage_domain": "native"
+            },
+            "mean-scalar": {
+              "mode": "log10",
+              "interpolation_domain": "transformed",
+              "reduction_domain": "transformed",
+              "tensor_storage_domain": "native",
+              "feature_storage_domain": "native"
+            },
+            "rate-scalar": {
+              "mode": "none",
+              "interpolation_domain": "native",
+              "reduction_domain": "native",
+              "tensor_storage_domain": "native",
+              "feature_storage_domain": "native"
+            },
+            "duration-scalar": {
+              "mode": "none",
+              "interpolation_domain": "native",
+              "reduction_domain": "native",
+              "tensor_storage_domain": "native",
+              "feature_storage_domain": "native"
+            },
+            "occupancy-scalar": {
+              "mode": "none",
+              "interpolation_domain": "native",
+              "reduction_domain": "native",
+              "tensor_storage_domain": "native",
+              "feature_storage_domain": "native"
+            }
+          }
+        },
+        "ciplv": {
+          "outputs": [
+            "raw",
+            "spectral",
+            "trace",
+            "scalar"
+          ],
+          "reducers": [
+            "mean"
+          ],
+          "value_policy": {
+            "mode": "logit",
+            "interpolation_domain": "native",
+            "reduction_domain": "native",
+            "tensor_storage_domain": "native",
+            "feature_storage_domain": "native"
+          },
+          "units": {
+            "na": "dimensionless",
+            "mean": "dimensionless"
+          },
+          "output_domains": {
+            "na-raw": {
+              "mode": "logit",
+              "interpolation_domain": "native",
+              "reduction_domain": "native",
+              "tensor_storage_domain": "native",
+              "feature_storage_domain": "native"
+            },
+            "mean-spectral": {
+              "mode": "logit",
+              "interpolation_domain": "native",
+              "reduction_domain": "native",
+              "tensor_storage_domain": "native",
+              "feature_storage_domain": "native"
+            },
+            "mean-trace": {
+              "mode": "logit",
+              "interpolation_domain": "native",
+              "reduction_domain": "native",
+              "tensor_storage_domain": "native",
+              "feature_storage_domain": "native"
+            },
+            "mean-scalar": {
+              "mode": "logit",
+              "interpolation_domain": "native",
+              "reduction_domain": "native",
+              "tensor_storage_domain": "native",
+              "feature_storage_domain": "native"
+            }
+          }
+        },
+        "coherence": {
+          "outputs": [
+            "raw",
+            "spectral",
+            "trace",
+            "scalar"
+          ],
+          "reducers": [
+            "mean"
+          ],
+          "value_policy": {
+            "mode": "fisherz",
+            "interpolation_domain": "native",
+            "reduction_domain": "native",
+            "tensor_storage_domain": "native",
+            "feature_storage_domain": "native"
+          },
+          "units": {
+            "na": "dimensionless",
+            "mean": "dimensionless"
+          },
+          "output_domains": {
+            "na-raw": {
+              "mode": "fisherz",
+              "interpolation_domain": "native",
+              "reduction_domain": "native",
+              "tensor_storage_domain": "native",
+              "feature_storage_domain": "native"
+            },
+            "mean-spectral": {
+              "mode": "fisherz",
+              "interpolation_domain": "native",
+              "reduction_domain": "native",
+              "tensor_storage_domain": "native",
+              "feature_storage_domain": "native"
+            },
+            "mean-trace": {
+              "mode": "fisherz",
+              "interpolation_domain": "native",
+              "reduction_domain": "native",
+              "tensor_storage_domain": "native",
+              "feature_storage_domain": "native"
+            },
+            "mean-scalar": {
+              "mode": "fisherz",
+              "interpolation_domain": "native",
+              "reduction_domain": "native",
+              "tensor_storage_domain": "native",
+              "feature_storage_domain": "native"
+            }
+          }
+        },
+        "imcoh_abs": {
+          "outputs": [
+            "raw",
+            "spectral",
+            "trace",
+            "scalar"
+          ],
+          "reducers": [
+            "mean"
+          ],
+          "value_policy": {
+            "mode": "fisherz",
+            "interpolation_domain": "native",
+            "reduction_domain": "native",
+            "tensor_storage_domain": "native",
+            "feature_storage_domain": "native"
+          },
+          "units": {
+            "na": "dimensionless",
+            "mean": "dimensionless"
+          },
+          "output_domains": {
+            "na-raw": {
+              "mode": "fisherz",
+              "interpolation_domain": "native",
+              "reduction_domain": "native",
+              "tensor_storage_domain": "native",
+              "feature_storage_domain": "native"
+            },
+            "mean-spectral": {
+              "mode": "fisherz",
+              "interpolation_domain": "native",
+              "reduction_domain": "native",
+              "tensor_storage_domain": "native",
+              "feature_storage_domain": "native"
+            },
+            "mean-trace": {
+              "mode": "fisherz",
+              "interpolation_domain": "native",
+              "reduction_domain": "native",
+              "tensor_storage_domain": "native",
+              "feature_storage_domain": "native"
+            },
+            "mean-scalar": {
+              "mode": "fisherz",
+              "interpolation_domain": "native",
+              "reduction_domain": "native",
+              "tensor_storage_domain": "native",
+              "feature_storage_domain": "native"
+            }
+          }
+        },
+        "periodic": {
+          "outputs": [
+            "raw",
+            "spectral",
+            "trace",
+            "scalar"
+          ],
+          "reducers": [
+            "mean"
+          ],
+          "value_policy": {
+            "mode": "dB",
+            "interpolation_domain": "transformed",
+            "reduction_domain": "transformed",
+            "tensor_storage_domain": "native",
+            "feature_storage_domain": "native"
+          },
+          "units": {
+            "na": "dimensionless",
+            "mean": "dimensionless"
+          },
+          "output_domains": {
+            "na-raw": {
+              "mode": "dB",
+              "interpolation_domain": "transformed",
+              "reduction_domain": "transformed",
+              "tensor_storage_domain": "native",
+              "feature_storage_domain": "native"
+            },
+            "mean-spectral": {
+              "mode": "dB",
+              "interpolation_domain": "transformed",
+              "reduction_domain": "transformed",
+              "tensor_storage_domain": "native",
+              "feature_storage_domain": "native"
+            },
+            "mean-trace": {
+              "mode": "dB",
+              "interpolation_domain": "transformed",
+              "reduction_domain": "transformed",
+              "tensor_storage_domain": "native",
+              "feature_storage_domain": "native"
+            },
+            "mean-scalar": {
+              "mode": "dB",
+              "interpolation_domain": "transformed",
+              "reduction_domain": "transformed",
+              "tensor_storage_domain": "native",
+              "feature_storage_domain": "native"
+            }
+          }
+        },
+        "aperiodic": {
+          "outputs": [
+            "trace",
+            "scalar"
+          ],
+          "reducers": [
+            "mean"
+          ],
+          "value_policy": {
+            "mode": "none",
+            "interpolation_domain": "native",
+            "reduction_domain": "native",
+            "tensor_storage_domain": "native",
+            "feature_storage_domain": "native"
+          },
+          "units": {
+            "mean": "component-specific"
+          },
+          "output_domains": {
+            "mean-trace": {
+              "mode": "none",
+              "interpolation_domain": "native",
+              "reduction_domain": "native",
+              "tensor_storage_domain": "native",
+              "feature_storage_domain": "native"
+            },
+            "mean-scalar": {
+              "mode": "none",
+              "interpolation_domain": "native",
+              "reduction_domain": "native",
+              "tensor_storage_domain": "native",
+              "feature_storage_domain": "native"
+            }
+          }
+        },
+        "pli": {
+          "outputs": [
+            "raw",
+            "spectral",
+            "trace",
+            "scalar"
+          ],
+          "reducers": [
+            "mean"
+          ],
+          "value_policy": {
+            "mode": "logit",
+            "interpolation_domain": "native",
+            "reduction_domain": "native",
+            "tensor_storage_domain": "native",
+            "feature_storage_domain": "native"
+          },
+          "units": {
+            "na": "dimensionless",
+            "mean": "dimensionless"
+          },
+          "output_domains": {
+            "na-raw": {
+              "mode": "logit",
+              "interpolation_domain": "native",
+              "reduction_domain": "native",
+              "tensor_storage_domain": "native",
+              "feature_storage_domain": "native"
+            },
+            "mean-spectral": {
+              "mode": "logit",
+              "interpolation_domain": "native",
+              "reduction_domain": "native",
+              "tensor_storage_domain": "native",
+              "feature_storage_domain": "native"
+            },
+            "mean-trace": {
+              "mode": "logit",
+              "interpolation_domain": "native",
+              "reduction_domain": "native",
+              "tensor_storage_domain": "native",
+              "feature_storage_domain": "native"
+            },
+            "mean-scalar": {
+              "mode": "logit",
+              "interpolation_domain": "native",
+              "reduction_domain": "native",
+              "tensor_storage_domain": "native",
+              "feature_storage_domain": "native"
+            }
+          }
+        },
+        "plv": {
+          "outputs": [
+            "raw",
+            "spectral",
+            "trace",
+            "scalar"
+          ],
+          "reducers": [
+            "mean"
+          ],
+          "value_policy": {
+            "mode": "logit",
+            "interpolation_domain": "native",
+            "reduction_domain": "native",
+            "tensor_storage_domain": "native",
+            "feature_storage_domain": "native"
+          },
+          "units": {
+            "na": "dimensionless",
+            "mean": "dimensionless"
+          },
+          "output_domains": {
+            "na-raw": {
+              "mode": "logit",
+              "interpolation_domain": "native",
+              "reduction_domain": "native",
+              "tensor_storage_domain": "native",
+              "feature_storage_domain": "native"
+            },
+            "mean-spectral": {
+              "mode": "logit",
+              "interpolation_domain": "native",
+              "reduction_domain": "native",
+              "tensor_storage_domain": "native",
+              "feature_storage_domain": "native"
+            },
+            "mean-trace": {
+              "mode": "logit",
+              "interpolation_domain": "native",
+              "reduction_domain": "native",
+              "tensor_storage_domain": "native",
+              "feature_storage_domain": "native"
+            },
+            "mean-scalar": {
+              "mode": "logit",
+              "interpolation_domain": "native",
+              "reduction_domain": "native",
+              "tensor_storage_domain": "native",
+              "feature_storage_domain": "native"
+            }
+          }
+        },
+        "psi": {
+          "outputs": [
+            "raw",
+            "trace",
+            "scalar"
+          ],
+          "reducers": [
+            "mean"
+          ],
+          "value_policy": {
+            "mode": "none",
+            "interpolation_domain": "native",
+            "reduction_domain": "native",
+            "tensor_storage_domain": "native",
+            "feature_storage_domain": "native"
+          },
+          "units": {
+            "na": "dimensionless",
+            "mean": "dimensionless"
+          },
+          "output_domains": {
+            "na-raw": {
+              "mode": "none",
+              "interpolation_domain": "native",
+              "reduction_domain": "native",
+              "tensor_storage_domain": "native",
+              "feature_storage_domain": "native"
+            },
+            "mean-trace": {
+              "mode": "none",
+              "interpolation_domain": "native",
+              "reduction_domain": "native",
+              "tensor_storage_domain": "native",
+              "feature_storage_domain": "native"
+            },
+            "mean-scalar": {
+              "mode": "none",
+              "interpolation_domain": "native",
+              "reduction_domain": "native",
+              "tensor_storage_domain": "native",
+              "feature_storage_domain": "native"
+            }
+          }
+        },
+        "raw_power": {
+          "outputs": [
+            "raw",
+            "spectral",
+            "trace",
+            "scalar"
+          ],
+          "reducers": [
+            "mean"
+          ],
+          "value_policy": {
+            "mode": "dB",
+            "interpolation_domain": "transformed",
+            "reduction_domain": "transformed",
+            "tensor_storage_domain": "native",
+            "feature_storage_domain": "native"
+          },
+          "units": {
+            "na": "V²",
+            "mean": "V²"
+          },
+          "output_domains": {
+            "na-raw": {
+              "mode": "dB",
+              "interpolation_domain": "transformed",
+              "reduction_domain": "transformed",
+              "tensor_storage_domain": "native",
+              "feature_storage_domain": "native"
+            },
+            "mean-spectral": {
+              "mode": "dB",
+              "interpolation_domain": "transformed",
+              "reduction_domain": "transformed",
+              "tensor_storage_domain": "native",
+              "feature_storage_domain": "native"
+            },
+            "mean-trace": {
+              "mode": "dB",
+              "interpolation_domain": "transformed",
+              "reduction_domain": "transformed",
+              "tensor_storage_domain": "native",
+              "feature_storage_domain": "native"
+            },
+            "mean-scalar": {
+              "mode": "dB",
+              "interpolation_domain": "transformed",
+              "reduction_domain": "transformed",
+              "tensor_storage_domain": "native",
+              "feature_storage_domain": "native"
+            }
+          }
+        },
+        "trgc": {
+          "outputs": [
+            "raw",
+            "spectral",
+            "trace",
+            "scalar"
+          ],
+          "reducers": [
+            "mean"
+          ],
+          "value_policy": {
+            "mode": "none",
+            "interpolation_domain": "native",
+            "reduction_domain": "native",
+            "tensor_storage_domain": "native",
+            "feature_storage_domain": "native"
+          },
+          "units": {
+            "na": "dimensionless",
+            "mean": "dimensionless"
+          },
+          "output_domains": {
+            "na-raw": {
+              "mode": "none",
+              "interpolation_domain": "native",
+              "reduction_domain": "native",
+              "tensor_storage_domain": "native",
+              "feature_storage_domain": "native"
+            },
+            "mean-spectral": {
+              "mode": "none",
+              "interpolation_domain": "native",
+              "reduction_domain": "native",
+              "tensor_storage_domain": "native",
+              "feature_storage_domain": "native"
+            },
+            "mean-trace": {
+              "mode": "none",
+              "interpolation_domain": "native",
+              "reduction_domain": "native",
+              "tensor_storage_domain": "native",
+              "feature_storage_domain": "native"
+            },
+            "mean-scalar": {
+              "mode": "none",
+              "interpolation_domain": "native",
+              "reduction_domain": "native",
+              "tensor_storage_domain": "native",
+              "feature_storage_domain": "native"
+            }
+          }
+        },
+        "wpli": {
+          "outputs": [
+            "raw",
+            "spectral",
+            "trace",
+            "scalar"
+          ],
+          "reducers": [
+            "mean"
+          ],
+          "value_policy": {
+            "mode": "logit",
+            "interpolation_domain": "native",
+            "reduction_domain": "native",
+            "tensor_storage_domain": "native",
+            "feature_storage_domain": "native"
+          },
+          "units": {
+            "na": "dimensionless",
+            "mean": "dimensionless"
+          },
+          "output_domains": {
+            "na-raw": {
+              "mode": "logit",
+              "interpolation_domain": "native",
+              "reduction_domain": "native",
+              "tensor_storage_domain": "native",
+              "feature_storage_domain": "native"
+            },
+            "mean-spectral": {
+              "mode": "logit",
+              "interpolation_domain": "native",
+              "reduction_domain": "native",
+              "tensor_storage_domain": "native",
+              "feature_storage_domain": "native"
+            },
+            "mean-trace": {
+              "mode": "logit",
+              "interpolation_domain": "native",
+              "reduction_domain": "native",
+              "tensor_storage_domain": "native",
+              "feature_storage_domain": "native"
+            },
+            "mean-scalar": {
+              "mode": "logit",
+              "interpolation_domain": "native",
+              "reduction_domain": "native",
+              "tensor_storage_domain": "native",
+              "feature_storage_domain": "native"
+            }
+          }
+        }
+      },
+      "collapse": {
+        "value_col": "Value",
+        "time_interval_mode": "percent",
+        "freq_interval_mode": "absolute",
+        "inclusive": false,
+        "drop_value": true,
+        "keep_full_dim_cols": false,
+        "on_missing": "skip",
+        "out_cols": {
+          "band": "Band",
+          "phase": "Phase",
+          "value": "Value"
+        }
+      }
+    }
+  }
+}
