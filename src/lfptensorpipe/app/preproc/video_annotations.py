@@ -271,7 +271,17 @@ def _recorded_project_roots(directory, project):
                 if stored.is_absolute() and (
                     type(stored)(*stored.parts[-len(suffix):]) == type(stored)(*suffix)
                 ):
-                    yield stored.parents[len(suffix) - 1]
+                    root = stored.parents[len(suffix) - 1]
+                    yield root
+                    software = event.get("software") or receipt.get("software") or {}
+                    platform = software.get("platform", "")
+                    if platform.startswith(("macOS", "Darwin")):
+                        # PyAV stores the resolved path. Darwin's /var and /tmp
+                        # links can appear in the very same record's run log.
+                        if root.parts[1:2] in (("var",), ("tmp",)):
+                            yield PurePosixPath("/private", *root.parts[1:])
+                        elif root.parts[1:3] in (("private", "var"), ("private", "tmp")):
+                            yield PurePosixPath("/", *root.parts[2:])
 
 
 def project_video_paths(locations, directory, project):
@@ -364,6 +374,7 @@ class VideoDocument:
             or self.signal_duration <= 0
         ):
             raise ValueError("Invalid video view settings")
+        self.channels = list(self.channels)
         return data
 
     def _registry(self):
@@ -385,6 +396,14 @@ class VideoDocument:
 
     def _semantic_state(self):
         return tuple(self.event_types), tuple(self.events)
+
+    def view_changed(self):
+        view = self._saved_registry["view"]
+        return (
+            self.active_video_id != self._saved_registry["active_video_id"]
+            or self.channels != view["selected_channels"]
+            or self.signal_duration != view["signal_duration_s"]
+        )
 
     @property
     def dirty(self):
