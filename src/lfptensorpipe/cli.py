@@ -6,7 +6,7 @@ import argparse
 import json
 import os
 import sys
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 from lfptensorpipe.app.shared.page_config import PAGE_SCHEMAS, page_config_node
 
@@ -98,6 +98,16 @@ def read_page(config_path):
     return page, node, payload.get("version")
 
 
+def config_reference_path(parent: Path, value: str) -> Path:
+    """Resolve a JSON file reference relative to its owner on any supported OS."""
+    native = Path(value)
+    if native.is_absolute():
+        return native.resolve()
+    if PureWindowsPath(value).anchor:
+        raise ValueError(f"Use a relative or local absolute path for this file: {value}")
+    return (parent / Path(value.replace("\\", "/")).expanduser()).resolve()
+
+
 def resolve_references(page, node, parent):
     if page == "preprocess":
         owner, key = node.get("annotations"), "csv"
@@ -114,7 +124,7 @@ def resolve_references(page, node, parent):
     ):
         if not owner[key].strip():
             raise ValueError(f"{key} must be a nonempty path.")
-        owner[key] = str((parent / Path(owner[key]).expanduser()).resolve())
+        owner[key] = str(config_reference_path(parent, owner[key]))
 
 
 def check_trial(context, page, trial):

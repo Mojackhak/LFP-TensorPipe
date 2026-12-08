@@ -146,6 +146,12 @@ separator. It also reads existing Windows-style
 entries. Opening a moved project restores its accepted tables and selection
 against the new project root, using the original generation receipts.
 
+Relative paths in page and run-plan JSON files are resolved from the folder
+containing that JSON. Keep referenced CSV files, epoch selections, base page
+files and preprocessing revision companions in the same relative locations.
+Nested references accept both `/` and Windows `\` separators. A path to a
+file outside the copied folder requires that file on the destination.
+
 Videos inside the project are registered relative to its root. Opening Video
 uses the media in the current copy, even when the original is still online.
 For an older absolute registration, the record's saved Raw or Finish output
