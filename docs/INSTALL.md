@@ -128,7 +128,15 @@ to select the atlas and regions. All recording channels must be mapped before
 Apply. See the [Localize tutorial](APP_TUTORIAL.md#4-localize) for the data layout
 and workflow.
 
-## 6. Continue
+## 6. Moving a Project Between Operating Systems
+
+Copy the project with its `rawdata` and `derivatives` directory structure
+intact. Features stores output names and the selected table relative to the
+trial, using `/` as the separator. It also reads existing Windows-style
+entries. Opening a moved project restores its accepted tables and selection
+against the new project root, using the original generation receipts.
+
+## 7. Continue
 
 - [Demo tutorial](APP_TUTORIAL.md): import a recording, preprocess it, build
   tensors, align epochs, and visualize extracted features.

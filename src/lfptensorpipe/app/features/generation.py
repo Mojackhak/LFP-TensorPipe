@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any, Mapping, Sequence
 
 from lfptensorpipe.app.alignment.generation import (
@@ -75,7 +75,7 @@ def _native_feature_tensor_dependencies(
     tensor_metrics: set[str] = set()
     for raw_metric, raw_paths in outputs_by_metric.items():
         metric = str(raw_metric).strip()
-        names = {Path(path).name for path in raw_paths}
+        names = {PureWindowsPath(path).name for path in raw_paths}
         if metric == "burst" and any(name.endswith("-scalar.pkl") for name in names):
             tensor_metrics.add(metric)
         if (
@@ -192,16 +192,15 @@ def outputs_from_features_entry(
             return None
         metric_paths: list[Path] = []
         for raw_path in raw_paths:
-            relative = Path(str(raw_path).strip())
+            parts = str(raw_path).strip().replace("\\", "/").split("/")
             if (
-                not str(relative)
-                or relative.is_absolute()
-                or ".." in relative.parts
-                or len(relative.parts) != 2
-                or relative.parts[0] != metric
-                or relative.suffix != ".pkl"
-                or relative in seen
+                len(parts) != 2
+                or parts[0] != metric
+                or any(part in {"", ".", ".."} or ":" in part for part in parts)
             ):
+                return None
+            relative = Path(*parts)
+            if relative.suffix != ".pkl" or relative in seen:
                 return None
             seen.add(relative)
             metric_paths.append(relative)

@@ -144,7 +144,7 @@ class MainWindowFeaturesTrialsMixin:
         plot_advance = source.get("plot_advance")
         selected_relative_stem = self._features_optional_text(
             source.get("selected_relative_stem")
-        )
+        ).replace("\\", "/")
         return {
             "active_metric": active_metric,
             "axes_by_metric": normalized_axes,

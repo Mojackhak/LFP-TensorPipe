@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any
 
 from lfptensorpipe.app.path_resolver import PathResolver
@@ -244,7 +244,7 @@ def features_panel_state(
     if not isinstance(params, dict) or "axes_by_metric" not in params:
         return "green"
     kinds_by_metric = {
-        metric: {Path(path).stem.rsplit("-", 1)[-1] for path in paths}
+        metric: {PureWindowsPath(path).stem.rsplit("-", 1)[-1] for path in paths}
         for metric, paths in params.get("outputs_by_metric", {}).items()
     }
     phase_metrics = {
