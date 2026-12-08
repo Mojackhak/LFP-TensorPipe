@@ -29,14 +29,16 @@ dependencies:
   - autoreject
   - scikit-learn
 
-  # ---- video annotation (frame-accurate decoding) ----
-  - av
+  # ---- desktop, synchronized signal view and video decoding ----
+  - pyside6
+  - pyqtgraph>=0.12.3
+  - mne-qt-browser
+  - av>=16
 
   # ---- optional (handy) ----
   - ipython
   - jupyterlab
   - pytest
-  - pyside6
 
   - pip:
       # Spectral parameterization (specparam, formerly fooof)
