@@ -79,6 +79,10 @@ conda activate lfptp
 python -m pip install -e ".[dev]"
 ```
 
+On Windows, create and activate the `lfptp` Conda environment directly.
+A Python venv created inside an existing Qt-enabled Conda environment can
+load the parent's `Qt6Core.dll` and fail when importing a different PySide6.
+
 The desktop environment includes PySide6 for the window, PyAV for frame
 decoding, and pyqtgraph and MNE Qt Browser for the synchronized signal view.
 The spreadsheet library openpyxl reads and writes feature workbooks.
@@ -160,6 +164,11 @@ selection shows the normal background immediately.
 
 ## 6. Moving a Project Between Operating Systems
 
+Each computer needs its own application installation. Source installations
+can use the same Git commit in their own `lfptp` environments. Packaged
+installations need a build for their operating system that includes the
+fixes. Restart the application after updating it.
+
 Copy the whole project folder, including `sourcedata`, `rawdata`,
 `derivatives`, and any project-owned media or configuration folders. Select
 the copied folder with `Project +` on the destination. Features stores output
@@ -183,6 +192,11 @@ unchanged settings preserves the registry. The player checks the file
 size and stream before playback. Moving a project preserves video IDs, event
 frames and annotation revisions. For media stored outside the project, keep
 the external location accessible or use `Locate` to select the file.
+
+If an old video registration has no receipt identifying its original folder,
+open Video and click `Save` in the original project before copying it. If the
+project has already moved, `Locate` followed by `Save` registers the file in
+the current copy.
 
 ## 7. Continue
 
