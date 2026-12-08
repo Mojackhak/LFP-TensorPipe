@@ -136,6 +136,10 @@ to select the atlas and regions. All recording channels must be mapped before
 Apply. See the [Localize tutorial](APP_TUTORIAL.md#4-localize) for the data layout
 and workflow.
 
+In the Atlas region list, clearing the last selection marks the list in pink.
+Selecting a region restores the normal background. Reopening a saved region
+selection shows the normal background immediately.
+
 ## 6. Moving a Project Between Operating Systems
 
 Copy the whole project folder, including `sourcedata`, `rawdata`,

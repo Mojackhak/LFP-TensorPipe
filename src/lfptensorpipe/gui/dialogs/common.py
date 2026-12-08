@@ -12,7 +12,7 @@ from typing import Any, Callable, TypeVar
 import numpy as np
 import pandas as pd
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer
-from PySide6.QtGui import QAction, QColor
+from PySide6.QtGui import QAction, QColor, QPalette
 from PySide6.QtWidgets import (
     QAbstractButton,
     QAbstractItemView,
@@ -225,11 +225,15 @@ def set_control_validation_error(widget: QWidget | None, message: str | None) ->
     else:
         base_style = str(widget.property(_VALIDATION_BASE_STYLE_PROPERTY) or "")
         widget.setStyleSheet(base_style)
+        if not base_style:
+            widget.setPalette(QPalette())
     _refresh_control_style(widget)
     if not invalid and not base_style:
         # Dropping the last local stylesheet can leave an ancestor's Qt style
         # using cached validation colors on headers, viewports and scrollbars.
         for child in widget.findChildren(QWidget):
+            if not bool(child.property("lfptpInvalid")) and not child.styleSheet():
+                child.setPalette(QPalette())
             _refresh_control_style(child)
 
 
