@@ -13,7 +13,6 @@ from uuid import uuid4
 
 from lfptensorpipe.app.shared.atomic_outputs import AtomicOutputSet
 from lfptensorpipe.app.shared.generation_lineage import new_result_generation_id
-from lfptensorpipe.app.shared.runlog_store import read_run_log
 from lfptensorpipe.app.shared.software_info import software_identity
 from lfptensorpipe.io.atomic_file import strict_json_text
 from lfptensorpipe.io.source_metadata import split_video_reference, video_identifier
@@ -253,50 +252,14 @@ def _stored_path(value):
     return PurePosixPath(value.replace("\\", "/"))
 
 
-def _recorded_project_roots(directory, project):
-    """Recover producer roots from this record's own published output paths."""
-    for step in ("raw", "finish"):
-        output = directory.parent / "preproc" / step / "raw.fif"
-        try:
-            receipt = read_run_log(output.with_name("lfptensorpipe_log.json"))
-        except (ValueError, OSError):
-            # A missing readable origin leaves an external registration eligible for Locate.
-            continue
-        if not receipt:
-            continue
-        suffix = output.relative_to(project).parts
-        for event in (receipt, *reversed(receipt.get("history", ()))):
-            if value := event.get("output_path"):
-                stored = _stored_path(value)
-                if stored.is_absolute() and (
-                    type(stored)(*stored.parts[-len(suffix):]) == type(stored)(*suffix)
-                ):
-                    root = stored.parents[len(suffix) - 1]
-                    yield root
-                    software = event.get("software") or receipt.get("software") or {}
-                    platform = software.get("platform", "")
-                    if platform.startswith(("macOS", "Darwin")):
-                        # PyAV stores the resolved path. Darwin's /var and /tmp
-                        # links can appear in the very same record's run log.
-                        if root.parts[1:2] in (("var",), ("tmp",)):
-                            yield PurePosixPath("/private", *root.parts[1:])
-                        elif root.parts[1:3] in (("private", "var"), ("private", "tmp")):
-                            yield PurePosixPath("/", *root.parts[2:])
-
-
-def project_video_paths(locations, directory, project):
+def project_video_paths(locations, project):
     """Yield project-relative media names or None for external registrations."""
-    paths = [_stored_path(value) for value in locations]
-    roots = [project]
-    if any(path.is_absolute() and not path.is_relative_to(project) for path in paths):
-        roots.extend(dict.fromkeys(_recorded_project_roots(directory, project)))
-    for path in paths:
+    for path in map(_stored_path, locations):
         if path.is_absolute():
-            root = next((root for root in roots if path.is_relative_to(root)), None)
-            if root is None:
+            if not path.is_relative_to(project):
                 yield None
                 continue
-            path = path.relative_to(root)
+            path = path.relative_to(project)
         if not path.parts or ".." in path.parts or path.anchor:
             raise ValueError(f"Invalid project-relative video path: {path}")
         yield path.as_posix()
@@ -351,9 +314,7 @@ class VideoDocument:
             raise ValueError("Unknown video registry format")
         self.videos = _entries(data["videos"])
         if self.project is not None:
-            paths = project_video_paths(
-                (v.path for v in self.videos), self.directory.resolve(), self.project
-            )
+            paths = project_video_paths((v.path for v in self.videos), self.project)
             self.videos = [
                 video if path is None else replace(video, path=str(self.project / path))
                 for video, path in zip(self.videos, paths)

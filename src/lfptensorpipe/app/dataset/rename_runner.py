@@ -374,7 +374,7 @@ def _prepare_text_edits(
                     updated, changed = payload, False
                     entries = payload.get("videos", [])
                     locations = project_video_paths(
-                        (entry["path"] for entry in entries), video, project
+                        (entry["path"] for entry in entries), project
                     )
                     for entry, location in zip(entries, locations):
                         if location is None:
