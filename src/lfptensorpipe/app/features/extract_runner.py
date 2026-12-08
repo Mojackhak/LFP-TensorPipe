@@ -9,6 +9,7 @@ from pathlib import Path
 import shutil
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 from lfptensorpipe.app.alignment.generation import (
@@ -198,12 +199,28 @@ def _convert_payload_domain(
 
     if source_domain == target_domain:
         return payload.copy()
-    return transform_df(
+    converted = transform_df(
         payload,
         value_col=value_col,
         mode=policy.mode,
         inverse=source_domain == "transformed",
     )
+    restored = []
+    for orig, cell in zip(
+        payload[value_col].tolist(), converted[value_col].tolist()
+    ):
+        if isinstance(orig, pd.DataFrame) and not isinstance(cell, pd.DataFrame):
+            restored.append(
+                pd.DataFrame(np.nan, index=orig.index, columns=orig.columns, dtype=float)
+            )
+        elif isinstance(orig, pd.Series) and not isinstance(cell, pd.Series):
+            restored.append(
+                pd.Series(np.nan, index=orig.index, name=orig.name, dtype=float)
+            )
+        else:
+            restored.append(cell)
+    converted[value_col] = restored
+    return converted
 
 
 def _raw_feature_payload(
