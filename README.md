@@ -19,9 +19,9 @@ alignment, and feature extraction.
 ## Documentation Map
 
 - Installation guide: [docs/INSTALL.md](docs/INSTALL.md)
-- Demo tutorial: [docs/APP_TUTORIAL.md](docs/APP_TUTORIAL.md)
-- Control reference: [docs/APP_CONTROL_REFERENCE.md](docs/APP_CONTROL_REFERENCE.md)
-- Command-line workflow: [docs/CLI.md](docs/CLI.md)
+- Demo tutorial (chapterized): [docs/APP_TUTORIAL.md](docs/APP_TUTORIAL.md) (`docs/tutorial/`)
+- Control reference (chapterized): [docs/APP_CONTROL_REFERENCE.md](docs/APP_CONTROL_REFERENCE.md) (`docs/reference/`)
+- Command-line workflow (chapterized): [docs/CLI.md](docs/CLI.md) (`docs/cli/`)
 
 Start with the installation guide. The public repository provides source
 snapshots and release downloads; desktop packaging is maintained only in the
@@ -84,14 +84,16 @@ Use the following setup while reading
 - `MATLAB Installation Path`: `<matlab-root>`
 - `Subject`: `sub-001`
 - `Record`: `gait`
-- `Trial`: `cycle_l`
+- `Trials`: `cycle-l`, `turn`, `turn-stack`, `walk`, `stand`
 
 Replace `<demo-project-root>`, `<lead-dbs-root>`, and `<matlab-root>` with the
 matching local paths on your machine.
 
 `Project` uses a Lead-DBS-compatible layout, so you can point it directly to an
-existing Lead-DBS toolbox project path. In the tutorial, `<demo-project-root>`
-means the root of your local demo project copy.
+existing Lead-DBS toolbox project path. In the tutorial text, commands, and
+screenshots, `/Volumes/Data/demo` (and `<demo-project-root>`) is purely an
+illustrative example path—always replace it with the real local path to your
+own demo copy or study project.
 
 ## Workflow At a Glance
 
@@ -117,14 +119,15 @@ by the selected trial in `Align Epochs`. `Localize` is separate.
   JSON payloads, not whole projects.
 - In `Import Record`, `Confirm Import` stays disabled until required `Sync` and
   `Reset Reference` settings are saved.
-- Preprocess keeps one continuous timeline in the order `Raw -> Filter -> ECG
-  Artifact Removal -> Annotations -> Finish`. Filter, ECG, and Annotations can
-  be skipped without deleting their retained outputs; BAD/EDGE annotations are
-  masked downstream instead of being physically removed and stitched.
-- `Localize` atlas choices are discovered from the configured Lead-DBS
-  installation for the current subject space.
-- When `Localize` is green, `Align Epochs -> Finish` attempts to merge the
-  Localize representative-coordinate columns into the finished raw tables.
+- Preprocess keeps one continuous timeline in the order `Raw -> Signal Repair ->
+  Filter -> ECG Artifact Removal -> Annotations -> Finish`. Signal Repair,
+  Filter, ECG, and Annotations can be skipped without deleting retained outputs;
+  channel-aware BAD/EDGE annotations are masked downstream instead of being
+  physically removed and stitched.
+- `Localize` supports both Lead-DBS atlas localization (via MATLAB) and
+  MATLAB-free `User Labels` CSV tables.
+- When `Localize` is green, `Align Epochs -> Finish` merges representative-coordinate
+  and region-membership columns into every finished raw table.
 
 Continue with [docs/APP_TUTORIAL.md](docs/APP_TUTORIAL.md) for the complete
 single-record walkthrough, or open
