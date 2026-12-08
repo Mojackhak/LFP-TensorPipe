@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 import shutil
 
-from lfptensorpipe.cli import read_page, resolve_references
+from lfptensorpipe.cli import config_reference_path, read_page, resolve_references
 from lfptensorpipe.io.atomic_file import write_json_atomically
 from .cli import ConfigError, RunFailed, run_page
 from .cli_epochs import selection_reference
@@ -95,7 +95,7 @@ def _pages(plan, parent, context, trial):
     for key in PAGES:
         if not isinstance(base[key], str):
             raise ConfigError(f"base.{key} must be a page JSON path.")
-        page, node, version = read_page((parent / Path(base[key]).expanduser()).resolve())
+        page, node, version = read_page(config_reference_path(parent, base[key]))
         if page != key:
             raise ConfigError(f"Expected a {key} configuration, got {page}.")
         pages[key] = node
@@ -489,7 +489,7 @@ def _record_run(
             info["source_run"] = str(reference.context.project_root)
         if log and log.is_file():
             info.update(
-                log=str(log.relative_to(run_dir)),
+                log=log.relative_to(run_dir).as_posix(),
                 generation=accepted_result_generation_id(entry or read_run_log(log)),
             )
         manifest["stages"][step] = info
@@ -694,7 +694,7 @@ def run_plan(context, trial, plan, parent, root):
         raise RunFailed("The experiment requires a current accepted Raw.")
     location = _next_directory(root / "inputs", "snapshot")
     frozen = PathResolver(RecordContext(location, context.subject, context.record))
-    companion = recipe_revisions_dir((parent / plan["base"]["preprocess"]).resolve())
+    companion = recipe_revisions_dir(config_reference_path(parent, plan["base"]["preprocess"]))
     for index, (name, count, configs, error) in enumerate(selections):
         if error is None:
             try:
