@@ -13,6 +13,7 @@ import pandas as pd
 import yaml
 
 from lfptensorpipe.app.features.table_io import _save_table_xlsx
+from lfptensorpipe.app.preproc.video_annotations import project_video_paths
 from lfptensorpipe.io.atomic_file import atomic_binary_file
 from lfptensorpipe.io.pkl_io import load_pkl, save_pkl
 
@@ -334,6 +335,11 @@ def _prepare_text_edits(
         return {}
     paths = [derivatives_root / "lfptensorpipe_ui_state.json"]
     video = derivatives_root / "video"
+    project = derivatives_root.parents[3]
+    relative_roots = tuple(
+        (Path(old).relative_to(project).as_posix(), Path(new).relative_to(project).as_posix())
+        for old, new in path_replacements
+    )
     video_documents = {video / "videos.json", video / "annotations.json", *(video / "revisions").glob("*.json")}
     paths.extend(sorted(video_documents))
     for pattern in (*_JSON_CONTRACT_PATTERNS, *_YAML_CONTRACT_PATTERNS):
@@ -366,10 +372,15 @@ def _prepare_text_edits(
                     payload = yaml.safe_load(text)
                 if path in video_documents:
                     updated, changed = payload, False
-                    for entry in payload.get("videos", []):
-                        location = entry["path"]
-                        relocated = _rewrite_path_prefix(location, path_replacements)
-                        if relocated != location:
+                    entries = payload.get("videos", [])
+                    locations = project_video_paths(
+                        (entry["path"] for entry in entries), video, project
+                    )
+                    for entry, location in zip(entries, locations):
+                        if location is None:
+                            continue
+                        relocated = _rewrite_path_prefix(location, relative_roots)
+                        if relocated != entry["path"]:
                             entry["path"] = relocated
                             changed = True
                 else:

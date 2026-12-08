@@ -5,14 +5,15 @@ from __future__ import annotations
 import csv
 import json
 import math
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
 from fractions import Fraction
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from uuid import uuid4
 
 from lfptensorpipe.app.shared.atomic_outputs import AtomicOutputSet
 from lfptensorpipe.app.shared.generation_lineage import new_result_generation_id
+from lfptensorpipe.app.shared.runlog_store import read_run_log
 from lfptensorpipe.app.shared.software_info import software_identity
 from lfptensorpipe.io.atomic_file import strict_json_text
 from lfptensorpipe.io.source_metadata import split_video_reference, video_identifier
@@ -245,9 +246,62 @@ def _parse_revision(data):
     return data, grid, by_id
 
 
+def _stored_path(value):
+    windows = PureWindowsPath(value)
+    if windows.drive or value.startswith("\\"):
+        return windows
+    return PurePosixPath(value.replace("\\", "/"))
+
+
+def _recorded_project_roots(directory, project):
+    """Recover producer roots from this record's own published output paths."""
+    for step in ("raw", "finish"):
+        output = directory.parent / "preproc" / step / "raw.fif"
+        try:
+            receipt = read_run_log(output.with_name("lfptensorpipe_log.json"))
+        except (ValueError, OSError):
+            # A missing readable origin leaves an external registration eligible for Locate.
+            continue
+        if not receipt:
+            continue
+        suffix = output.relative_to(project).parts
+        for event in (receipt, *reversed(receipt.get("history", ()))):
+            if value := event.get("output_path"):
+                stored = _stored_path(value)
+                if stored.is_absolute() and (
+                    type(stored)(*stored.parts[-len(suffix):]) == type(stored)(*suffix)
+                ):
+                    yield stored.parents[len(suffix) - 1]
+
+
+def project_video_paths(locations, directory, project):
+    """Yield project-relative media names or None for external registrations."""
+    paths = [_stored_path(value) for value in locations]
+    roots = [project]
+    if any(path.is_absolute() and not path.is_relative_to(project) for path in paths):
+        roots.extend(dict.fromkeys(_recorded_project_roots(directory, project)))
+    for path in paths:
+        if path.is_absolute():
+            root = next((root for root in roots if path.is_relative_to(root)), None)
+            if root is None:
+                yield None
+                continue
+            path = path.relative_to(root)
+        if not path.parts or ".." in path.parts or path.anchor:
+            raise ValueError(f"Invalid project-relative video path: {path}")
+        yield path.as_posix()
+
+
 class VideoDocument:
     def __init__(self, directory: Path, suggestions=()):
         self.directory = directory
+        location = directory.resolve()
+        self.project = (
+            location.parents[4]
+            if location.parts[-5:-3] == ("derivatives", "lfptensorpipe")
+            and location.name == "video"
+            else None
+        )
         self.active_video_id = None
         self.channels = []
         self.signal_duration = 10.0
@@ -258,8 +312,9 @@ class VideoDocument:
         self.revision_id = None
         self.saved_at = None
         registry = directory / "videos.json"
-        if registry.exists():
-            _read_document(registry, self._load_registry)
+        saved_registry = (
+            _read_document(registry, self._load_registry) if registry.exists() else None
+        )
         latest = directory / "annotations.json"
         if latest.exists():
             data, self.grid, by_id = _read_document(latest, _parse_revision)
@@ -278,12 +333,23 @@ class VideoDocument:
             )
         )
         self._saved_state = self._semantic_state()
-        self._saved_registry = self._registry()
+        self._saved_registry = saved_registry or self._registry()
+        self._saved_videos = tuple(self.videos)
 
     def _load_registry(self, data):
         if data["schema"] != REGISTRY_SCHEMA:
             raise ValueError("Unknown video registry format")
         self.videos = _entries(data["videos"])
+        if self.project is not None:
+            paths = project_video_paths(
+                (v.path for v in self.videos), self.directory.resolve(), self.project
+            )
+            self.videos = [
+                video if path is None else replace(video, path=str(self.project / path))
+                for video, path in zip(self.videos, paths)
+            ]
+            if len({v.path for v in self.videos}) != len(self.videos):
+                raise ValueError("Duplicate video registration in the current project")
         self.active_video_id = data["active_video_id"]
         if self.active_video_id is not None and self.active_video_id not in {
             v.video_id for v in self.videos
@@ -298,8 +364,15 @@ class VideoDocument:
             or self.signal_duration <= 0
         ):
             raise ValueError("Invalid video view settings")
+        return data
 
     def _registry(self):
+        videos = [asdict(v) for v in self.videos]
+        if self.project is not None:
+            for row in videos:
+                path = Path(row["path"])
+                if path.is_relative_to(self.project):
+                    row["path"] = path.relative_to(self.project).as_posix()
         return {
             "schema": REGISTRY_SCHEMA,
             "active_video_id": self.active_video_id,
@@ -307,7 +380,7 @@ class VideoDocument:
                 "selected_channels": list(self.channels),
                 "signal_duration_s": self.signal_duration,
             },
-            "videos": [asdict(v) for v in self.videos],
+            "videos": videos,
         }
 
     def _semantic_state(self):
@@ -317,7 +390,7 @@ class VideoDocument:
     def dirty(self):
         return (
             self._semantic_state() != self._saved_state
-            or self._registry()["videos"] != self._saved_registry["videos"]
+            or tuple(self.videos) != self._saved_videos
         )
 
     def frame_grid(self):
@@ -441,6 +514,7 @@ class VideoDocument:
                 outputs.commit()
         self.revision_id, self.saved_at = revision, saved_at
         self._saved_state, self._saved_registry = state, registry
+        self._saved_videos = tuple(self.videos)
 
 
 def recipe_revisions_dir(recipe: Path) -> Path:
