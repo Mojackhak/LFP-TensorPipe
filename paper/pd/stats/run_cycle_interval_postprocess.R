@@ -24,6 +24,7 @@ ALLOWED_CANDIDATE_METRICS <- c(
   "ciplv",
   "wpli",
   "coherence",
+  "imcoh_abs",
   "trgc",
   "psi"
 )
@@ -207,8 +208,7 @@ build_param_intervals <- function(data, basis_config) {
     mutate(
       interval_direction = .data[[basis_config$direction_col]],
       active = .data[[basis_config$active_col]] &
-        (interval_direction %in% c("above_0", "below_0")),
-      grid_index = row_number()
+        (interval_direction %in% c("above_0", "below_0"))
     )
 
   active <- ordered %>% filter(active)
@@ -237,7 +237,7 @@ build_param_intervals <- function(data, basis_config) {
   break_flag <- c(
     TRUE,
     (active$interval_direction[-1] != active$interval_direction[-nrow(active)]) |
-      ((active$grid_index[-1] - active$grid_index[-nrow(active)]) != 1L)
+      (diff(active$t_pct) != 1)
   )
   active$segment_id <- cumsum(break_flag)
 
@@ -248,8 +248,8 @@ build_param_intervals <- function(data, basis_config) {
     first_segment <- segments[[1]]
     last_segment <- segments[[length(segments)]]
 
-    first_hits_zero <- first_segment$grid_index[[1]] == 1L
-    last_hits_hundred <- last_segment$grid_index[[nrow(last_segment)]] == nrow(ordered)
+    first_hits_zero <- first_segment$t_pct[[1]] == 0.5
+    last_hits_hundred <- last_segment$t_pct[[nrow(last_segment)]] == 99.5
     same_direction <- identical(
       first_segment$interval_direction[[1]],
       last_segment$interval_direction[[1]]

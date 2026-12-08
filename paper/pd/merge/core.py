@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 from paper.pd.paths import (
@@ -29,7 +30,42 @@ from paper.pd.specs import (
     UNORDERED_CONNECTIVITY_METRICS,
 )
 from paper.pd.table_io import is_scalar_table_name, save_table_outputs
+from lfptensorpipe.app.alignment.paths import (
+    alignment_paradigm_log_path,
+    alignment_warp_labels_path,
+)
+from lfptensorpipe.app.alignment.warper_builder import _resolve_target_duration_s
+from lfptensorpipe.app.features.burst_native import (
+    _load_native_burst_tensor,
+    normalize_burst_reducers,
+)
+from lfptensorpipe.app.features.derive_axes import _rows_to_interval_mapping
+from lfptensorpipe.app.features.derive_defaults import _metric_uses_auto_bands
+from lfptensorpipe.app.features.indicator import features_derivatives_log_path
+from lfptensorpipe.app.features.native_mapping import _latest_successful_entry
+from lfptensorpipe.app.features.piecewise_native import (
+    _fragment_values,
+    _load_native_metric_tensor,
+    _phase_percent_intervals,
+    _scalar_mean,
+    _spectral_mean,
+)
+from lfptensorpipe.app.path_resolver import PathResolver, RecordContext
+from lfptensorpipe.app.runlog_store import read_run_log
 from lfptensorpipe.io.pkl_io import load_pkl
+from lfptensorpipe.lfp.burst.timeline import (
+    BurstScalarResult,
+    build_warp_segments,
+    burst_event_ids,
+    map_percent_intervals,
+    reduce_burst_scalars,
+    sample_cell_edges,
+)
+from lfptensorpipe.tabular.grid import parse_band_definitions, prepare_scalogram
+from lfptensorpipe.utils.transforms import (
+    convert_transform_domain_array,
+    transform_policy_from_metadata,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -264,14 +300,404 @@ def _normalize_phase_token(value: Any) -> str | None:
     return text.replace("-", "_")
 
 
-def _source_trial_from_path(path: Path) -> str:
+def _source_context_from_path(path: Path) -> tuple[str, str, str]:
     parts = path.parts
     if "features" not in parts:
         raise ValueError(f"Could not infer source trial from path: {path}")
     feature_idx = parts.index("features")
-    if len(parts) <= feature_idx + 1:
-        raise ValueError(f"Feature path is missing the trial component: {path}")
-    return str(parts[feature_idx + 1])
+    if feature_idx < 2 or len(parts) <= feature_idx + 1:
+        raise ValueError(f"Feature path is missing subject/record/trial components: {path}")
+    return (
+        str(parts[feature_idx - 2]),
+        str(parts[feature_idx - 1]),
+        str(parts[feature_idx + 1]),
+    )
+
+
+def _source_trial_from_path(path: Path) -> str:
+    return _source_context_from_path(path)[2]
+
+
+def _canonical_channel_key(value: Any) -> Any:
+    if isinstance(value, (tuple, list)) and not isinstance(value, str):
+        return tuple(cap_first(str(item)) for item in value)
+    return cap_first(value)
+
+
+def _concat_time_indexed_values(cells: Sequence[Any]) -> Any:
+    valid = [cell for cell in cells if isinstance(cell, (pd.DataFrame, pd.Series))]
+    if not valid:
+        return pd.NA
+    if len(valid) == 1:
+        return valid[0].copy()
+
+    def _axis_step(axis: pd.Index) -> float:
+        vals = np.asarray(axis, dtype=float)
+        if vals.size >= 2:
+            diffs = np.diff(vals)
+            pos = diffs[np.isfinite(diffs) & (diffs > 0.0)]
+            if pos.size:
+                return float(np.median(pos))
+        return 0.0
+
+    if isinstance(valid[0], pd.DataFrame):
+        parts: list[pd.DataFrame] = []
+        offset = 0.0
+        for idx, frame in enumerate(valid):
+            part = frame.copy()
+            cols = np.asarray(part.columns, dtype=float)
+            step = _axis_step(part.columns)
+            if idx > 0:
+                part.columns = pd.Index(cols - cols[0] + offset, name=part.columns.name)
+            end = float(part.columns[-1]) if len(part.columns) else offset
+            offset = end + step
+            parts.append(part)
+        return pd.concat(parts, axis=1)
+
+    series_parts: list[pd.Series] = []
+    offset = 0.0
+    for idx, ser in enumerate(valid):
+        part = ser.copy()
+        idx_vals = np.asarray(part.index, dtype=float)
+        step = _axis_step(part.index)
+        if idx > 0:
+            part.index = pd.Index(idx_vals - idx_vals[0] + offset, name=part.index.name)
+        end = float(part.index[-1]) if len(part.index) else offset
+        offset = end + step
+        series_parts.append(part)
+    return pd.concat(series_parts, axis=0)
+
+
+def _load_persisted_alignment_mapping(
+    resolver: PathResolver,
+    trial_slug: str,
+) -> tuple[str, dict[str, Any], list[Any], list[int]]:
+    log_payload = read_run_log(alignment_paradigm_log_path(resolver, trial_slug))
+    if not isinstance(log_payload, dict):
+        raise ValueError(f"Missing alignment log for trial '{trial_slug}'.")
+    run_match = _latest_successful_entry(log_payload, "run_align_epochs")
+    finish_match = _latest_successful_entry(log_payload, "build_raw_table")
+    if run_match is None or finish_match is None or finish_match[0] <= run_match[0]:
+        raise ValueError(
+            f"Trial '{trial_slug}' requires completed Align Run and Finish log entries."
+        )
+    run_params = run_match[1].get("params") or {}
+    finish_params = finish_match[1].get("params") or {}
+    method = str(run_params.get("method", "")).strip()
+    method_params = run_params.get("method_params")
+    picks_raw = finish_params.get("picked_epoch_indices")
+    if not method or not isinstance(method_params, dict) or not isinstance(picks_raw, list):
+        raise ValueError(f"Incomplete alignment mapping metadata for trial '{trial_slug}'.")
+    picks = sorted({int(value) for value in picks_raw if int(value) >= 0})
+    labels_payload = load_pkl(alignment_warp_labels_path(resolver, trial_slug))
+    epochs = labels_payload.get("ALL") if isinstance(labels_payload, dict) else None
+    if not isinstance(epochs, list) or not picks:
+        raise ValueError(f"Missing warp labels or picked epochs for trial '{trial_slug}'.")
+    return method, method_params, epochs, picks
+
+
+def _burst_sufficient_stats_for_source(
+    project_root: Path,
+    subject: str,
+    record: str,
+    trial: str,
+) -> dict[tuple[Any, str], BurstScalarResult]:
+    resolver = PathResolver(RecordContext(project_root, subject, record))
+    method, method_params, all_epochs, picks = _load_persisted_alignment_mapping(
+        resolver,
+        trial,
+    )
+    tensor, channels, bands, source_times = _load_native_burst_tensor(resolver)
+    cell_edges = sample_cell_edges(source_times)
+    log_payload = read_run_log(features_derivatives_log_path(resolver, trial_slug=trial))
+    times_rows = (
+        ((log_payload or {}).get("params") or {})
+        .get("axes_by_metric", {})
+        .get("burst", {})
+        .get("times")
+    )
+    if isinstance(times_rows, list) and times_rows:
+        intervals = [
+            (float(row["start"]), float(row["end"]))
+            for row in times_rows
+            if isinstance(row, dict)
+        ]
+    else:
+        intervals = [(0.0, 100.0)]
+
+    fragments = []
+    for epoch_index in picks:
+        segments = build_warp_segments(method, method_params, all_epochs[epoch_index])
+        fragments.extend(map_percent_intervals(segments, intervals))
+
+    stats: dict[tuple[Any, str], BurstScalarResult] = {}
+    for ch_idx, channel in enumerate(channels):
+        ch_key = _canonical_channel_key(channel)
+        for band_idx, band_name in enumerate(bands):
+            series = tensor[ch_idx, band_idx]
+            event_ids = burst_event_ids(series)
+            stats[(ch_key, cap_first(str(band_name)))] = reduce_burst_scalars(
+                series,
+                source_times,
+                fragments,
+                cell_edges=cell_edges,
+                event_ids=event_ids,
+            )
+    return stats
+
+
+def _combine_burst_scalar_results(
+    results: Sequence[BurstScalarResult],
+    *,
+    reducer: str,
+) -> float:
+    valid_duration = float(sum(item.valid_duration for item in results))
+    burst_duration = float(sum(item.burst_duration for item in results))
+    event_count = int(sum(item.event_count for item in results))
+    if valid_duration <= 0.0:
+        return float("nan")
+    if reducer == "occupancy":
+        return 100.0 * burst_duration / valid_duration
+    if reducer == "rate":
+        return event_count / valid_duration
+    if reducer == "duration":
+        return burst_duration / event_count if event_count > 0 else float("nan")
+    if reducer == "mean":
+        if burst_duration <= 0.0:
+            return float("nan")
+        log_integral = sum(
+            item.burst_duration * np.log10(item.mean)
+            for item in results
+            if item.burst_duration > 0.0 and np.isfinite(item.mean) and item.mean > 0.0
+        )
+        return float(np.power(10.0, log_integral / burst_duration))
+    raise ValueError(f"Unsupported Burst scalar reducer for multi-record merge: {reducer}")
+
+
+def _piecewise_source_state(
+    project_root: Path,
+    subject: str,
+    record: str,
+    trial: str,
+    metric_key: str,
+    payload: pd.DataFrame,
+) -> dict[str, Any]:
+    resolver = PathResolver(RecordContext(project_root, subject, record))
+    policy = transform_policy_from_metadata(payload.attrs)
+    method, method_params, all_epochs, picks = _load_persisted_alignment_mapping(
+        resolver,
+        trial,
+    )
+    tensor, channels, freqs, source_times = _load_native_metric_tensor(
+        resolver,
+        metric_key=metric_key,
+        transform_policy=policy,
+    )
+    target_duration_s = _resolve_target_duration_s(
+        method=method,
+        method_params=method_params,
+        epochs_by_label={"ALL": all_epochs},
+    )
+    log_payload = read_run_log(features_derivatives_log_path(resolver, trial_slug=trial))
+    params = (log_payload or {}).get("params") or {}
+    axes_node = params.get("axes_by_metric", {}).get(metric_key, {})
+    collapse_cfg = params.get("collapse_settings", {})
+    time_interval_mode = str(collapse_cfg.get("time_interval_mode", "percent"))
+    freq_interval_mode = str(collapse_cfg.get("freq_interval_mode", "absolute"))
+    inclusive = bool(collapse_cfg.get("inclusive", False))
+
+    times_rows = axes_node.get("times")
+    if isinstance(times_rows, list) and times_rows:
+        time_mapping = _rows_to_interval_mapping(times_rows)
+        first_phase = next(iter(time_mapping))
+        phase_percent = _phase_percent_intervals(
+            {first_phase: time_mapping[first_phase]},
+            interval_mode=time_interval_mode,
+            target_duration_s=target_duration_s,
+        )[first_phase]
+    else:
+        phase_percent = [(0.0, 100.0)]
+
+    if _metric_uses_auto_bands(metric_key):
+        bands_mapping: dict[str, Any] = {str(f): [[str(f)]] for f in freqs}
+    else:
+        bands_rows = axes_node.get("bands")
+        if not isinstance(bands_rows, list) or not bands_rows:
+            raise ValueError(
+                f"Missing band definitions in Features log for {subject}/{record}/{trial}/{metric_key}."
+            )
+        bands_mapping = _rows_to_interval_mapping(bands_rows)
+
+    fragments_by_channel: dict[Any, list[tuple[np.ndarray, np.ndarray]]] = {}
+    freq_index: pd.Index | None = None
+    freq_axis = None
+    band_defs: dict[str, Any] = {}
+    for ch_idx, channel in enumerate(channels):
+        source_frame = pd.DataFrame(
+            tensor[ch_idx],
+            index=pd.Index(freqs, name="freq"),
+            columns=pd.Index(source_times, name="time"),
+        )
+        sorted_frame, current_freq_axis, _ = prepare_scalogram(source_frame)
+        if freq_index is None:
+            freq_index = sorted_frame.index
+            freq_axis = current_freq_axis
+            band_defs = {
+                cap_first(str(band_name)): selection
+                for band_name, selection in parse_band_definitions(
+                    bands_mapping,
+                    current_freq_axis,
+                    inclusive=inclusive,
+                    interval_mode=freq_interval_mode,
+                )
+            }
+        sorted_values = sorted_frame.to_numpy(dtype=float, copy=False)
+        prepared: list[tuple[np.ndarray, np.ndarray]] = []
+        for epoch_index in picks:
+            epoch = all_epochs[epoch_index]
+            segments = build_warp_segments(method, method_params, epoch)
+            seg_by_occ = {seg.occurrence: seg for seg in segments}
+            boundary_padded = bool(getattr(epoch, "requested_intervals_s", None))
+            for fragment in map_percent_intervals(segments, phase_percent):
+                nodes, frag_vals = _fragment_values(
+                    sorted_values,
+                    source_times,
+                    fragment,
+                    seg_by_occ[fragment.occurrence],
+                    boundary_padded=boundary_padded,
+                )
+                if nodes.size >= 2:
+                    prepared.append((nodes, frag_vals))
+        fragments_by_channel[_canonical_channel_key(channel)] = prepared
+
+    return {
+        "policy": policy,
+        "freq_index": freq_index,
+        "freq_axis": freq_axis,
+        "band_defs": band_defs,
+        "fragments_by_channel": fragments_by_channel,
+    }
+
+
+def _combine_multi_record_rows(
+    entries: Sequence[tuple[str, str, str, pd.DataFrame, pd.DataFrame]],
+    relative_path: Path,
+    *,
+    project_root: Path,
+) -> pd.DataFrame:
+    """Combine multiple source records mapped to the same (Subject, Phase) by duration."""
+    metric_key = _metric_key(relative_path)
+    file_name = relative_path.name.lower()
+
+    indexed_frames: list[pd.DataFrame] = []
+    meta_by_src: dict[int, tuple[str, str, str, pd.DataFrame]] = {}
+    for src_idx, (subject, record, trial, raw_payload, simplified) in enumerate(entries):
+        if simplified.empty:
+            continue
+        tagged = simplified.copy()
+        tagged["__src_idx__"] = src_idx
+        indexed_frames.append(tagged)
+        meta_by_src[src_idx] = (subject, record, trial, raw_payload)
+
+    if not indexed_frames:
+        return pd.DataFrame(columns=[cap_first(col) for col in SIMPLIFIED_OUTPUT_COLUMNS])
+
+    combined = pd.concat(indexed_frames, axis=0, ignore_index=True)
+    # Fast path when no (Subject, Phase) receives rows from more than one source record.
+    multi_subject_phases = {
+        key
+        for key, group in combined.groupby(["Subject", "Phase"], dropna=False, sort=False)
+        if group["__src_idx__"].nunique() > 1
+    }
+    if not multi_subject_phases:
+        return combined.drop(columns=["__src_idx__"]).reset_index(drop=True)
+
+    burst_cache: dict[tuple[str, str, str], dict[tuple[Any, str], BurstScalarResult]] = {}
+    piecewise_cache: dict[tuple[str, str, str], dict[str, Any]] = {}
+    out_rows: list[dict[str, Any]] = []
+    output_columns = [col for col in combined.columns if col != "__src_idx__"]
+
+    for (subject_cap, channel, band, phase, lat), group in combined.groupby(
+        ["Subject", "Channel", "Band", "Phase", "Lat"],
+        dropna=False,
+        sort=False,
+    ):
+        if (subject_cap, phase) not in multi_subject_phases or group["__src_idx__"].nunique() <= 1:
+            for row in group[output_columns].to_dict("records"):
+                out_rows.append(row)
+            continue
+
+        src_ids = list(dict.fromkeys(int(x) for x in group["__src_idx__"].tolist()))
+        base_row = dict(group.iloc[0][output_columns])
+
+        if metric_key == "burst" and file_name.endswith("-scalar.pkl"):
+            raw_reducer = file_name.removesuffix("-scalar.pkl")
+            reducer = normalize_burst_reducers([raw_reducer])[0]
+            ch_key = _canonical_channel_key(channel)
+            band_key = cap_first(str(band))
+            results: list[BurstScalarResult] = []
+            for src_id in src_ids:
+                subject_raw, record, trial, _ = meta_by_src[src_id]
+                cache_key = (subject_raw, record, trial)
+                if cache_key not in burst_cache:
+                    burst_cache[cache_key] = _burst_sufficient_stats_for_source(
+                        project_root, subject_raw, record, trial
+                    )
+                results.append(burst_cache[cache_key][(ch_key, band_key)])
+            base_row["Value"] = _combine_burst_scalar_results(results, reducer=reducer)
+        elif metric_key != "burst" and file_name in {"mean-scalar.pkl", "mean-spectral.pkl"}:
+            ch_key = _canonical_channel_key(channel)
+            combined_fragments: list[tuple[np.ndarray, np.ndarray]] = []
+            first_state: dict[str, Any] | None = None
+            for src_id in src_ids:
+                subject_raw, record, trial, raw_payload = meta_by_src[src_id]
+                cache_key = (subject_raw, record, trial)
+                if cache_key not in piecewise_cache:
+                    piecewise_cache[cache_key] = _piecewise_source_state(
+                        project_root, subject_raw, record, trial, metric_key, raw_payload
+                    )
+                state = piecewise_cache[cache_key]
+                if first_state is None:
+                    first_state = state
+                combined_fragments.extend(state["fragments_by_channel"][ch_key])
+            assert first_state is not None
+            policy = first_state["policy"]
+            if file_name == "mean-spectral.pkl":
+                reduced = _spectral_mean(combined_fragments, first_state["freq_index"])
+                converted = convert_transform_domain_array(
+                    reduced.to_numpy(dtype=float),
+                    mode=policy.mode,
+                    source_domain=policy.reduction_domain,
+                    target_domain=policy.feature_storage_domain,
+                )
+                base_row["Value"] = pd.Series(
+                    converted, index=reduced.index.copy(), dtype=float
+                )
+            else:
+                band_key = cap_first(str(band))
+                reduced_val = _scalar_mean(
+                    combined_fragments,
+                    first_state["freq_axis"],
+                    first_state["band_defs"][band_key],
+                )
+                converted_arr = convert_transform_domain_array(
+                    np.asarray([reduced_val], dtype=float),
+                    mode=policy.mode,
+                    source_domain=policy.reduction_domain,
+                    target_domain=policy.feature_storage_domain,
+                )
+                base_row["Value"] = float(converted_arr[0])
+        elif file_name in TRACE_LIKE_FILE_NAMES:
+            base_row["Value"] = _concat_time_indexed_values(group["Value"].tolist())
+        else:
+            raise ValueError(
+                f"Unsupported multi-record duration-weighted merge for {relative_path.as_posix()}."
+            )
+
+        if _has_top_level_value(base_row["Value"]):
+            out_rows.append(base_row)
+
+    return pd.DataFrame(out_rows, columns=output_columns).reset_index(drop=True)
 
 
 def _channel_anchor(value: Any) -> tuple[str | None, bool]:
@@ -442,24 +868,36 @@ def _merge_pickled_tables(
     relative_path: Path,
     *,
     merge_name: str,
+    project_root: Path | None = None,
 ) -> pd.DataFrame:
-    frames: list[pd.DataFrame] = []
+    entries: list[tuple[str, str, str, pd.DataFrame, pd.DataFrame]] = []
     for path in paths:
         payload = load_pkl(path)
         if not isinstance(payload, pd.DataFrame):
             raise TypeError(f"{path} does not contain a pandas.DataFrame payload.")
-        frames.append(
-            _simplify_feature_table(
-                payload,
-                relative_path,
-                merge_name=merge_name,
-                source_trial=_source_trial_from_path(path),
-            )
+        subject, record, trial = _source_context_from_path(path)
+        simplified = _simplify_feature_table(
+            payload,
+            relative_path,
+            merge_name=merge_name,
+            source_trial=trial,
         )
-    if not frames:
+        entries.append((subject, record, trial, payload, simplified))
+    if not entries:
         raise ValueError("No tables were provided for merging.")
-    merged = pd.concat(frames, axis=0, ignore_index=True)
-    return merged.reset_index(drop=True)
+    if project_root is None:
+        first_path = paths[0]
+        parts = first_path.parts
+        if "derivatives" in parts:
+            deriv_idx = parts.index("derivatives")
+            project_root = Path(*parts[:deriv_idx])
+        else:
+            project_root = first_path.parent
+    return _combine_multi_record_rows(
+        entries,
+        relative_path,
+        project_root=project_root,
+    )
 
 
 def _ensure_report(
@@ -537,7 +975,12 @@ def export_named_tables(
             grouped_paths.items(), key=lambda item: item[0].as_posix()
         ):
             try:
-                merged = _merge_pickled_tables(paths, relative_path, merge_name=name)
+                merged = _merge_pickled_tables(
+                    paths,
+                    relative_path,
+                    merge_name=name,
+                    project_root=resolved_root,
+                )
             except Exception as exc:  # noqa: BLE001
                 current_report.load_errors.append(
                     f"name={name}, path={relative_path.as_posix()}: {exc}"

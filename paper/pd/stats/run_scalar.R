@@ -59,9 +59,14 @@ detect_default_jobs <- function() {
   as.integer(jobs)
 }
 
+DEFAULT_PROJECT <- "/Users/mojackhu/Research/pd"
+
 parse_cli_args <- function() {
   args <- commandArgs(trailingOnly = TRUE)
-  opts <- list(jobs = detect_default_jobs())
+  opts <- list(
+    project_root = DEFAULT_PROJECT,
+    jobs = detect_default_jobs()
+  )
 
   if (length(args) == 0L) {
     return(opts)
@@ -70,6 +75,15 @@ parse_cli_args <- function() {
   i <- 1L
   while (i <= length(args)) {
     key <- args[[i]]
+    if (key == "--project-root") {
+      if (i == length(args)) {
+        stop("Missing value for --project-root")
+      }
+      opts$project_root <- args[[i + 1L]]
+      i <- i + 2L
+      next
+    }
+
     if (key == "--jobs") {
       if (i == length(args)) {
         stop("Missing value for --jobs")
@@ -83,9 +97,10 @@ parse_cli_args <- function() {
       default_jobs <- detect_default_jobs()
       cat(
         paste(
-          "Usage: Rscript run_scalar.R [--jobs N]",
+          "Usage: Rscript run_scalar.R [--project-root PATH] [--jobs N]",
           "",
           "Defaults:",
+          paste("  --project-root", DEFAULT_PROJECT),
           paste("  --jobs", default_jobs),
           sep = "\n"
         )
@@ -107,11 +122,11 @@ normalize_jobs <- function(jobs) {
   jobs_int
 }
 
-project <- "/Users/mojackhu/Research/pd"
+project <- DEFAULT_PROJECT
 stats_dir <- path(project, "summary", "table")
 
 SINGLE_METRICS <- c("raw_power", "periodic", "aperiodic", "burst")
-DOUBLE_METRICS <- c("coherence", "ciplv", "pli", "plv", "psi", "trgc", "wpli")
+DOUBLE_METRICS <- c("coherence", "imcoh_abs", "ciplv", "pli", "plv", "psi", "trgc", "wpli")
 
 MODEL_SPECS <- list(
   lmer_model = list(
@@ -217,8 +232,8 @@ ANALYSIS_SPECS <- list(
 
 SELECTED_ANALYSES <- names(ANALYSIS_SPECS)
 
-collect_workbook_paths <- function(section, metric_dirs) {
-  section_dir <- path(stats_dir, section)
+collect_workbook_paths <- function(section, metric_dirs, root_stats_dir = stats_dir) {
+  section_dir <- path(root_stats_dir, section)
   wk_dirs <- path(section_dir, metric_dirs)
   wk_dirs <- wk_dirs[file_exists(wk_dirs)]
   if (length(wk_dirs) == 0) {
@@ -235,11 +250,13 @@ collect_workbook_paths <- function(section, metric_dirs) {
 load_scalar_table <- function(df_path) {
   df <- readxl::read_xlsx(df_path)
   value_raw <- df$Value
-  df <- df %>%
-    mutate(Value = readr::parse_double(Value))
+  if (!is.numeric(value_raw)) {
+    df <- df %>%
+      mutate(Value = readr::parse_double(as.character(Value)))
 
-  if (any(is.na(df$Value) & !is.na(value_raw))) {
-    stop(paste("Failed to parse numeric Value from", df_path))
+    if (any(is.na(df$Value) & !is.na(value_raw))) {
+      stop(paste("Failed to parse numeric Value from", df_path))
+    }
   }
 
   df
@@ -293,13 +310,16 @@ run_emm_export <- function(model, data, emm_spec, save_dir) {
   write_csv(out$tuk, path(save_dir, paste0(emm_spec$base_name, "_tukey.csv")))
 }
 
-build_workbook_tasks <- function(selected_analyses = SELECTED_ANALYSES) {
+build_workbook_tasks <- function(
+  selected_analyses = SELECTED_ANALYSES,
+  root_stats_dir = stats_dir
+) {
   tasks <- list()
   idx <- 1L
 
   for (spec_name in selected_analyses) {
     spec <- ANALYSIS_SPECS[[spec_name]]
-    df_paths <- collect_workbook_paths(spec$section, spec$metric_dirs)
+    df_paths <- collect_workbook_paths(spec$section, spec$metric_dirs, root_stats_dir)
     if (length(df_paths) == 0L) {
       next
     }
@@ -317,6 +337,40 @@ build_workbook_tasks <- function(selected_analyses = SELECTED_ANALYSES) {
   tasks
 }
 
+retire_scalar_files <- function(files) {
+  existing <- as.character(files[file_exists(files)])
+  if (length(existing) && system2("python", c("-m", "send2trash", shQuote(existing))) != 0L) {
+    stop("Could not retire scalar results: ", paste(existing, collapse = ", "))
+  }
+}
+
+band_model_files <- function(band_dir, base_name) {
+  unlist(lapply(names(MODEL_SPECS), function(nm) {
+    plots <- seq_len(MODEL_SPECS[[nm]]$diagnostic_plots)
+    path(band_dir, nm, c(
+      "model_omnibus.csv", "model_evaluation.pdf", paste0("model_evaluation", plots, ".pdf"),
+      paste0(base_name, c("_emm.csv", "_tukey.csv", "_raw.pdf"))
+    ))
+  }), use.names = FALSE)
+}
+
+update_band_input <- function(d, band_dir, model_columns, base_name) {
+  snapshot <- path(band_dir, "input_band.xlsx")
+  candidate <- tempfile(tmpdir = band_dir, fileext = ".xlsx")
+  on.exit(unlink(candidate), add = TRUE)
+  openxlsx::write.xlsx(d, candidate)
+  current <- load_scalar_table(candidate)
+  previous <- if (file_exists(snapshot)) load_scalar_table(snapshot) else NULL
+  if (nrow(current) <= 3 || is.null(previous) || !identical(previous[model_columns], current[model_columns])) {
+    retire_scalar_files(band_model_files(band_dir, base_name))
+  }
+  if (!identical(previous, current)) {
+    retire_scalar_files(snapshot)
+    file_move(candidate, snapshot)
+  }
+  current
+}
+
 run_workbook_task <- function(task) {
   spec_name <- task$spec_name
   spec <- task$spec
@@ -330,13 +384,20 @@ run_workbook_task <- function(task) {
 
   df <- load_scalar_table(df_path)
   bands <- sort(unique(df$Band[!is.na(df$Band)]))
+  model_columns <- all.vars(as.formula(spec$formula))
+  for (prior in dir_ls(df_dir, type = "directory")) {
+    snapshot <- path(prior, "input_band.xlsx")
+    if (!(path_file(prior) %in% bands)) {
+      retire_scalar_files(c(snapshot, band_model_files(prior, spec$emm$base_name)))
+    }
+  }
 
   for (bd in bands) {
     save_dir_bd <- path(df_dir, bd)
     dir_create(save_dir_bd, recurse = TRUE)
 
-    d <- df %>% filter(Band == bd) %>% droplevels()
-    openxlsx::write.xlsx(d, path(save_dir_bd, "input_band.xlsx"), overwrite = TRUE)
+    d <- df %>% filter(Band == bd, is.finite(Value)) %>% drop_na(all_of(model_columns)) %>% droplevels()
+    d <- update_band_input(d, save_dir_bd, model_columns, spec$emm$base_name)
 
     if (nrow(d) <= 3) {
       next
@@ -445,7 +506,8 @@ report_failures <- function(results) {
 
 main <- function() {
   opts <- parse_cli_args()
-  tasks <- build_workbook_tasks()
+  root_stats_dir <- path(opts$project_root, "summary", "table")
+  tasks <- build_workbook_tasks(root_stats_dir = root_stats_dir)
   results <- run_workbook_tasks(tasks, opts$jobs)
   report_failures(results)
   invisible(results)

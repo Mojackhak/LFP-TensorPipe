@@ -15,7 +15,7 @@ DEFAULT_STRICT_SELECTION = False
 DEFAULT_MERGE_SPEC: dict[str, dict[str, MergeSpecValue]] = {
     "cycle": {"gait": "cycle_l"},
     "med": {"sit": "off", "sit_medon": "on"},
-    "motor": {"gait": ["stand", "walk"]},
+    "motor": {"gait": ["stand", "walk"], "standing": "stand"},
     "turn_stack": {"gait": "turn_stack"},
     "turn": {"gait": "turn"},
 }
@@ -35,6 +35,9 @@ DEFAULT_TRANSFORM_MODE_CFG: dict[str, dict[str, str]] = {
     },
     "coherence": {
         "default": "fisherz_sqrt",
+    },
+    "imcoh_abs": {
+        "default": "fisherz",
     },
     "ciplv": {
         "default": "logit",
@@ -117,6 +120,7 @@ NON_CONNECTIVITY_METRICS: frozenset[str] = frozenset(
 UNORDERED_CONNECTIVITY_METRICS: frozenset[str] = frozenset(
     {
         "coherence",
+        "imcoh_abs",
         "plv",
         "pli",
         "ciplv",

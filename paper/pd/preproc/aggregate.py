@@ -97,17 +97,26 @@ def summarize_df(
 
         any_value = False
         for column in value_cols:
-            template = templates[column]
-            values = []
-            for cell in group_df[column]:
-                if cell_is_empty_or_all_nan(cell, drop_empty=drop_empty):
-                    continue
-                values.append(coerce_cell_to_array(cell, template, align=align, drop_empty=drop_empty))
-
-            if not values:
+            cells = [
+                cell for cell in group_df[column]
+                if not cell_is_empty_or_all_nan(cell, drop_empty=drop_empty)
+            ]
+            if len(cells) == 1 and mode in {"mean", "median", "min", "max"}:
+                cell = cells[0]
+                value = cell.copy() if isinstance(cell, (pd.Series, pd.DataFrame)) else float(cell)
+                any_value = True
+            elif not cells:
+                template = templates[column]
                 aggregated = coerce_cell_to_array(np.nan, template, align=align, drop_empty=drop_empty)
                 value = rebuild_cell_from_array(aggregated, template)
             else:
+                template = infer_nested_template(
+                    group_df[column], value_col=column, drop_empty=drop_empty
+                )
+                values = [
+                    coerce_cell_to_array(cell, template, align=align, drop_empty=drop_empty)
+                    for cell in cells
+                ]
                 stack = np.stack(values, axis=0)
                 ddof = 1 if template.kind == "scalar" else 0
                 aggregated = _agg_stack(stack, ddof=ddof)

@@ -18,6 +18,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from matplotlib.lines import Line2D
+from matplotlib.patches import Rectangle
 
 # ----------------------- global matplotlib defaults -----------------------
 
@@ -199,6 +200,10 @@ def _safe_axvspan(ax, x0: float, x1: float, **kwargs):
         if x1 <= 0:
             return None
         x0 = max(x0, np.finfo(float).tiny)
+    if "color" in kwargs and "facecolor" not in kwargs and "edgecolor" not in kwargs:
+        kwargs["facecolor"] = kwargs.pop("color")
+        kwargs["edgecolor"] = "none"
+        kwargs.setdefault("linewidth", 0.0)
     return ax.axvspan(x0, x1, **kwargs)
 
 
@@ -208,6 +213,10 @@ def _safe_axhspan(ax, y0: float, y1: float, **kwargs):
         if y1 <= 0:
             return None
         y0 = max(y0, np.finfo(float).tiny)
+    if "color" in kwargs and "facecolor" not in kwargs and "edgecolor" not in kwargs:
+        kwargs["facecolor"] = kwargs.pop("color")
+        kwargs["edgecolor"] = "none"
+        kwargs.setdefault("linewidth", 0.0)
     return ax.axhspan(y0, y1, **kwargs)
 
 
@@ -549,7 +558,18 @@ def _add_strips_mm(
             ax_strip = fig.add_axes(
                 [pos.x0, pos.y1 + pad_y_frac, pos.width, top_h_frac]
             )
-            ax_strip.set_facecolor(label_top_bg_color)
+            ax_strip.patch.set_alpha(0.0)
+            ax_strip.add_patch(
+                Rectangle(
+                    (0.0, 0.0),
+                    1.0,
+                    1.0,
+                    transform=ax_strip.transAxes,
+                    facecolor=label_top_bg_color,
+                    edgecolor="none",
+                    zorder=0,
+                )
+            )
             ax_strip.text(
                 0.5,
                 0.5,
@@ -559,6 +579,7 @@ def _add_strips_mm(
                 fontsize=label_fontsize,
                 color=label_text_color,
                 fontweight=label_fontweight,
+                zorder=2,
             )
             ax_strip.set_xticks([])
             ax_strip.set_yticks([])
@@ -573,7 +594,18 @@ def _add_strips_mm(
             ax_strip = fig.add_axes(
                 [pos.x1 + pad_x_frac, pos.y0, right_w_frac, pos.height]
             )
-            ax_strip.set_facecolor(label_right_bg_color)
+            ax_strip.patch.set_alpha(0.0)
+            ax_strip.add_patch(
+                Rectangle(
+                    (0.0, 0.0),
+                    1.0,
+                    1.0,
+                    transform=ax_strip.transAxes,
+                    facecolor=label_right_bg_color,
+                    edgecolor="none",
+                    zorder=0,
+                )
+            )
             ax_strip.text(
                 0.5,
                 0.5,
@@ -584,6 +616,7 @@ def _add_strips_mm(
                 fontsize=label_fontsize,
                 color=label_text_color,
                 fontweight=label_fontweight,
+                zorder=2,
             )
             ax_strip.set_xticks([])
             ax_strip.set_yticks([])
@@ -595,6 +628,128 @@ def _add_strips_mm(
         right_edge = max(ax.get_position().x1 for ax in axes.ravel())
 
     return right_edge
+
+
+def _add_legend_top_strip_mm(
+    fig,
+    ax,
+    items: List[Tuple[str, Optional[str]]],
+    *,
+    strip_top_height_mm: float = 4.5,
+    strip_pad_mm: float = 2.0,
+    label_fontsize: float = 7.0,
+    label_top_bg_color: str = "#D7E3E0",
+    label_text_color: str = "#000000",
+    label_fontweight: str = "bold",
+) -> plt.Axes:
+    """Add a single-panel top strip showing either centered text or horizontal pure-line legend items."""
+    fig_w_in, fig_h_in = fig.get_size_inches()
+    top_h_frac = _mm_to_in(strip_top_height_mm) / fig_h_in
+    pad_y_frac = _mm_to_in(strip_pad_mm) / fig_h_in
+    pos = ax.get_position()
+
+    ax_strip = fig.add_axes([pos.x0, pos.y1 + pad_y_frac, pos.width, top_h_frac])
+    ax_strip.patch.set_alpha(0.0)
+    ax_strip.set_xlim(0.0, 1.0)
+    ax_strip.set_ylim(0.0, 1.0)
+    ax_strip.set_xticks([])
+    ax_strip.set_yticks([])
+    for spine in ax_strip.spines.values():
+        spine.set_visible(False)
+
+    ax_strip.add_patch(
+        Rectangle(
+            (0.0, 0.0),
+            1.0,
+            1.0,
+            transform=ax_strip.transAxes,
+            facecolor=label_top_bg_color,
+            edgecolor="none",
+            zorder=0,
+        )
+    )
+
+    if len(items) == 1 and items[0][1] is None:
+        ax_strip.text(
+            0.5,
+            0.5,
+            str(items[0][0]),
+            ha="center",
+            va="center",
+            fontsize=label_fontsize,
+            color=label_text_color,
+            fontweight=label_fontweight,
+            zorder=2,
+        )
+        return ax_strip
+
+    strip_w_pt = pos.width * fig_w_in * 72.0
+    fig.canvas.draw()
+    renderer = fig.canvas.get_renderer()
+
+    swatch_pt = 9.0
+    gap_swatch_text_pt = 2.6
+    sep_pad_pt = 5.0
+    sep_w_pt = 1.0
+
+    measured: List[Tuple[str, Optional[str], float]] = []
+    for label, color in items:
+        t_tmp = ax_strip.text(
+            0.5, 0.5, str(label), fontsize=label_fontsize, fontweight=label_fontweight
+        )
+        bb = t_tmp.get_window_extent(renderer=renderer)
+        w_pt = bb.width * 72.0 / fig.dpi
+        t_tmp.remove()
+        measured.append((str(label), color, w_pt))
+
+    total_pt = sum(
+        (swatch_pt + gap_swatch_text_pt if color is not None else 0.0) + w_pt
+        for _, color, w_pt in measured
+    )
+    total_pt += max(0, len(measured) - 1) * (2.0 * sep_pad_pt + sep_w_pt)
+
+    cur_pt = 0.5 * (strip_w_pt - total_pt)
+    for idx, (label, color, w_pt) in enumerate(measured):
+        if color is not None:
+            x0_f = cur_pt / strip_w_pt
+            x1_f = (cur_pt + swatch_pt) / strip_w_pt
+            ax_strip.plot(
+                [x0_f, x1_f],
+                [0.5, 0.5],
+                transform=ax_strip.transAxes,
+                color=color,
+                linewidth=1.6,
+                solid_capstyle="butt",
+                zorder=3,
+            )
+            cur_pt += swatch_pt + gap_swatch_text_pt
+        ax_strip.text(
+            cur_pt / strip_w_pt,
+            0.5,
+            label,
+            transform=ax_strip.transAxes,
+            ha="left",
+            va="center",
+            fontsize=label_fontsize,
+            color=label_text_color,
+            fontweight=label_fontweight,
+            zorder=3,
+        )
+        cur_pt += w_pt
+        if idx < len(measured) - 1:
+            sep_x_f = (cur_pt + sep_pad_pt + 0.5 * sep_w_pt) / strip_w_pt
+            ax_strip.plot(
+                [sep_x_f, sep_x_f],
+                [0.24, 0.76],
+                transform=ax_strip.transAxes,
+                color="#555555",
+                linewidth=0.65,
+                solid_capstyle="butt",
+                zorder=2,
+            )
+            cur_pt += 2.0 * sep_pad_pt + sep_w_pt
+
+    return ax_strip
 
 
 def _init_box_figure(
@@ -676,6 +831,9 @@ def _init_box_figure(
         gap_y_in=layout["gap_y_in"],
         align="left",
     )
+    fig._vp_data_axes = axes
+    for ax in axes.ravel():
+        ax.set_gid("vp_data_ax")
 
     return fig, axes, layout
 
@@ -704,7 +862,7 @@ def _draw_global_labels_and_title(
 
     if single_x_label and x_label:
         x_off_frac = float(layout["x_off_in"]) / fig_h_in
-        fig.text(
+        t_x = fig.text(
             cx,
             B - x_off_frac,
             x_label,
@@ -712,10 +870,11 @@ def _draw_global_labels_and_title(
             va="top",
             fontsize=axis_label_fontsize,
         )
+        t_x.set_gid("vp_global_xlabel")
 
     if single_y_label and y_label:
         y_off_frac = float(layout["y_off_in"]) / fig_w_in
-        fig.text(
+        t_y = fig.text(
             L - y_off_frac,
             cy,
             y_label,
@@ -724,6 +883,7 @@ def _draw_global_labels_and_title(
             rotation=90,
             fontsize=axis_label_fontsize,
         )
+        t_y.set_gid("vp_global_ylabel")
 
     if title:
         fig.suptitle(title, fontsize=title_fontsize, y=min(0.995, T + 0.01))
@@ -759,7 +919,11 @@ def _add_global_colorbar(
         x0 = max(0.0, 0.99 - cb_w_frac)
 
     cax = fig.add_axes([x0, B, cb_w_frac, T - B])
+    cax.set_gid("vp_global_cbar")
     cbar = fig.colorbar(mappable, cax=cax)
+    fig._vp_global_cbar = cbar
+    if cbar.solids is not None:
+        cbar.solids.set_rasterized(True)
     cbar.ax.tick_params(labelsize=tick_label_fontsize)
     # Keep scientific-notation offset text aligned with the colorbar tick labels.
     cbar.ax.xaxis.get_offset_text().set_fontsize(tick_label_fontsize)
@@ -768,7 +932,7 @@ def _add_global_colorbar(
     if colorbar_label:
         cbar_off_frac = float(layout["cbar_off_in"]) / fig_w_in
         cx_right = x0 + cb_w_frac
-        fig.text(
+        t_z = fig.text(
             cx_right + cbar_off_frac,
             B + (T - B) / 2.0,
             colorbar_label,
@@ -777,6 +941,7 @@ def _add_global_colorbar(
             rotation=90,
             fontsize=axis_label_fontsize,
         )
+        t_z.set_gid("vp_global_zlabel")
 
     return cbar
 
@@ -808,31 +973,45 @@ def _place_legend(
 ):
     """Standardized legend placement (inside or outside an anchor axis)."""
     if inside_map:
-        ax.legend(
+        leg = ax.legend(
             handles,
             labels,
             loc=legend_loc,
             fontsize=legend_fontsize,
+            frameon=True,
             framealpha=legend_framealpha,
             ncol=legend_ncol,
+            handlelength=1.2,
+            handletextpad=0.4,
+            borderpad=0.35,
+            labelspacing=0.25,
         )
-        return
-
-    spec = _legend_outside_spec(legend_loc)
-    if spec is None:
-        out_loc, anchor = (str(legend_loc), (1.02, 0.5))
     else:
-        out_loc, anchor = spec
+        spec = _legend_outside_spec(legend_loc)
+        if spec is None:
+            out_loc, anchor = (str(legend_loc), (1.02, 0.5))
+        else:
+            out_loc, anchor = spec
 
-    fig.legend(
-        handles,
-        labels,
-        loc=out_loc,
-        bbox_to_anchor=anchor,
-        fontsize=legend_fontsize,
-        framealpha=legend_framealpha,
-        ncol=legend_ncol,
-    )
+        leg = fig.legend(
+            handles,
+            labels,
+            loc=out_loc,
+            bbox_to_anchor=anchor,
+            fontsize=legend_fontsize,
+            frameon=True,
+            framealpha=legend_framealpha,
+            ncol=legend_ncol,
+            handlelength=1.2,
+            handletextpad=0.4,
+            borderpad=0.35,
+            labelspacing=0.25,
+        )
+    frame = leg.get_frame()
+    frame.set_facecolor("#FFFFFF")
+    frame.set_edgecolor("#CCCCCC")
+    frame.set_linewidth(0.60)
+    frame.set_alpha(legend_framealpha)
 
 
 def _ensure_strip_background_opaque(fig):
@@ -1320,7 +1499,9 @@ def _plot_interaction_scalar_grid(
     jitter_width: float,
     jitter_alpha: float,
     jitter_size: float,
-    grid: bool,
+    jitter_edge_color: Optional[str] = None,
+    jitter_edge_width: float = 0.0,
+    grid: bool = False,
     grid_alpha: float,
     dpi: int,
     seed: int,
@@ -1352,6 +1533,10 @@ def _plot_interaction_scalar_grid(
     error_bar_linewidth: float,
     error_bar_cap: float,
     error_bar_color: str,
+    error_bar_marker: str = "o",
+    error_bar_marker_size: float = 0.0,
+    error_bar_marker_color: Optional[str] = None,
+    error_bar_marker_edge_width: float = 0.0,
     # refs
     vertical_lines: Optional[Union[List, np.ndarray]],
     vline_color: str,
@@ -1404,6 +1589,7 @@ def _plot_interaction_scalar_grid(
     sharex: Union[bool, str] = True,
     sharey: Union[bool, str] = True,
     drop_empty_x: bool = False,
+    top_strip_label: Optional[str] = None,
 ) -> plt.Figure:
     """Core scalar grid plotter (supports 1D/2D faceting)."""
     rng = np.random.default_rng(seed)
@@ -1510,7 +1696,8 @@ def _plot_interaction_scalar_grid(
             col_x_levels[j] = subset if subset else list(x_levels)
 
     # Layout: strips only if the dimension exists
-    top_h = strip_top_height_mm if (col_var is not None and ncols > 1) else 0.0
+    show_top = (col_var is not None and ncols > 1) or (top_strip_label is not None)
+    top_h = strip_top_height_mm if show_top else 0.0
     right_w = strip_right_width_mm if (row_var is not None and nrows > 1) else 0.0
 
     fig, axes, layout = _init_box_figure(
@@ -1621,7 +1808,9 @@ def _plot_interaction_scalar_grid(
                         showfliers=True,
                         whis=whis,
                         medianprops=dict(
-                            color=median_color, linewidth=median_linewidth
+                            color=median_color,
+                            linewidth=median_linewidth,
+                            solid_capstyle="butt",
                         ),
                         whiskerprops=dict(
                             color=whisker_color, linewidth=whisker_linewidth
@@ -1707,8 +1896,9 @@ def _plot_interaction_scalar_grid(
                     c=cols,
                     alpha=jitter_alpha,
                     s=jitter_size,
-                    linewidths=0,
-                    zorder=2.5,
+                    edgecolors=jitter_edge_color if jitter_edge_color else "none",
+                    linewidths=jitter_edge_width if jitter_edge_color else 0,
+                    zorder=4.0,
                 )
 
             # EMM CI + mean line
@@ -1728,16 +1918,21 @@ def _plot_interaction_scalar_grid(
                 if show_emm_ci and {"lower.CL", "upper.CL"}.issubset(cell_emm.columns):
                     lower = cell_emm["lower.CL"].to_numpy(dtype=float)
                     upper = cell_emm["upper.CL"].to_numpy(dtype=float)
+                    marker_color = error_bar_marker_color or error_bar_color
                     ax.errorbar(
                         x_sorted,
                         emmean,
                         yerr=[emmean - lower, upper - emmean],
-                        fmt="o",
-                        ms=0,
+                        fmt=error_bar_marker,
+                        ms=error_bar_marker_size,
+                        markerfacecolor=marker_color,
+                        markeredgecolor=marker_color,
+                        markeredgewidth=error_bar_marker_edge_width,
                         elinewidth=error_bar_linewidth,
                         ecolor=error_bar_color,
                         capsize=error_bar_cap,
-                        zorder=3.0,
+                        capthick=error_bar_linewidth,
+                        zorder=5.5,
                     )
 
                 if show_emm_line:
@@ -1747,7 +1942,7 @@ def _plot_interaction_scalar_grid(
                         color=emm_line_color,
                         lw=emm_line_width,
                         ls=emm_line_style,
-                        zorder=3.1,
+                        zorder=5.6,
                         label="EMM",
                     )
 
@@ -1861,7 +2056,9 @@ def _plot_interaction_scalar_grid(
 
     # strips
     col_labs = (
-        [f"{lv}" for lv in col_levels] if (col_var is not None and ncols > 1) else None
+        [f"{lv}" for lv in col_levels]
+        if (col_var is not None and ncols > 1)
+        else ([top_strip_label] if top_strip_label is not None else None)
     )
     row_labs = (
         [f"{lv}" for lv in row_levels] if (row_var is not None and nrows > 1) else None
@@ -1991,6 +2188,8 @@ def plot_single_effect_scalar(
     jitter_width: float = 0.18,
     jitter_alpha: float = 0.35,
     jitter_size: float = 12.0,
+    jitter_edge_color: Optional[str] = None,
+    jitter_edge_width: float = 0.0,
     grid: bool = False,
     grid_alpha: float = 0.3,
     dpi: int = 300,
@@ -2021,6 +2220,10 @@ def plot_single_effect_scalar(
     error_bar_linewidth: float = 1.0,
     error_bar_cap: float = 3.0,
     error_bar_color: str = "black",
+    error_bar_marker: str = "o",
+    error_bar_marker_size: float = 0.0,
+    error_bar_marker_color: Optional[str] = None,
+    error_bar_marker_edge_width: float = 0.0,
     vertical_lines: Optional[Union[List, np.ndarray]] = None,
     vline_color: str = "gray",
     vline_style: str = "--",
@@ -2054,6 +2257,13 @@ def plot_single_effect_scalar(
     bracket_linewidth: float = 1.2,
     bracket_text_size: int = 12,
     transparent: bool = False,
+    top_strip_label: Optional[str] = None,
+    label_fontsize: float = 16,
+    label_top_bg_color: str = "lightgray",
+    label_text_color: str = "black",
+    label_fontweight: str = "normal",
+    strip_top_height_mm: float = 0.0,
+    strip_pad_mm: float = 0.0,
 ) -> plt.Figure:
     """Single effect scalar plot (no faceting).
 
@@ -2091,6 +2301,8 @@ def plot_single_effect_scalar(
         jitter_width=jitter_width,
         jitter_alpha=jitter_alpha,
         jitter_size=jitter_size,
+        jitter_edge_color=jitter_edge_color,
+        jitter_edge_width=jitter_edge_width,
         grid=grid,
         grid_alpha=grid_alpha,
         dpi=dpi,
@@ -2121,6 +2333,10 @@ def plot_single_effect_scalar(
         error_bar_linewidth=error_bar_linewidth,
         error_bar_cap=error_bar_cap,
         error_bar_color=error_bar_color,
+        error_bar_marker=error_bar_marker,
+        error_bar_marker_size=error_bar_marker_size,
+        error_bar_marker_color=error_bar_marker_color,
+        error_bar_marker_edge_width=error_bar_marker_edge_width,
         vertical_lines=vertical_lines,
         vline_color=vline_color,
         vline_style=vline_style,
@@ -2133,14 +2349,14 @@ def plot_single_effect_scalar(
         hline_alpha=hline_alpha,
         vertical_shadows=vertical_shadows,
         horizontal_shadows=horizontal_shadows,
-        label_fontsize=16,
-        label_top_bg_color="lightgray",
+        label_fontsize=label_fontsize,
+        label_top_bg_color=label_top_bg_color,
         label_right_bg_color="lightgray",
-        label_text_color="black",
-        label_fontweight="normal",
-        strip_top_height_mm=0.0,
+        label_text_color=label_text_color,
+        label_fontweight=label_fontweight,
+        strip_top_height_mm=strip_top_height_mm,
         strip_right_width_mm=0.0,
-        strip_pad_mm=0.0,
+        strip_pad_mm=strip_pad_mm,
         title_fontsize=title_fontsize,
         axis_label_fontsize=axis_label_fontsize,
         tick_label_fontsize=tick_label_fontsize,
@@ -2163,6 +2379,7 @@ def plot_single_effect_scalar(
         bracket_linewidth=bracket_linewidth,
         bracket_text_size=bracket_text_size,
         transparent=transparent,
+        top_strip_label=top_strip_label,
     )
 
 
@@ -2198,6 +2415,8 @@ def plot_triple_interaction_scalar(
     jitter_width: float = 0.18,
     jitter_alpha: float = 0.35,
     jitter_size: float = 12.0,
+    jitter_edge_color: Optional[str] = None,
+    jitter_edge_width: float = 0.0,
     grid: bool = True,
     grid_alpha: float = 0.3,
     dpi: int = 100,
@@ -2228,6 +2447,10 @@ def plot_triple_interaction_scalar(
     error_bar_linewidth: float = 1.0,
     error_bar_cap: float = 3.0,
     error_bar_color: str = "black",
+    error_bar_marker: str = "o",
+    error_bar_marker_size: float = 0.0,
+    error_bar_marker_color: Optional[str] = None,
+    error_bar_marker_edge_width: float = 0.0,
     vertical_lines: Optional[Union[List, np.ndarray]] = None,
     vline_color: str = "gray",
     vline_style: str = "--",
@@ -2310,6 +2533,8 @@ def plot_triple_interaction_scalar(
         jitter_width=jitter_width,
         jitter_alpha=jitter_alpha,
         jitter_size=jitter_size,
+        jitter_edge_color=jitter_edge_color,
+        jitter_edge_width=jitter_edge_width,
         grid=grid,
         grid_alpha=grid_alpha,
         dpi=dpi,
@@ -2340,6 +2565,10 @@ def plot_triple_interaction_scalar(
         error_bar_linewidth=error_bar_linewidth,
         error_bar_cap=error_bar_cap,
         error_bar_color=error_bar_color,
+        error_bar_marker=error_bar_marker,
+        error_bar_marker_size=error_bar_marker_size,
+        error_bar_marker_color=error_bar_marker_color,
+        error_bar_marker_edge_width=error_bar_marker_edge_width,
         vertical_lines=vertical_lines,
         vline_color=vline_color,
         vline_style=vline_style,
@@ -2418,6 +2647,8 @@ def plot_double_interaction_scalar(
     jitter_width: float = 0.18,
     jitter_alpha: float = 0.35,
     jitter_size: float = 12.0,
+    jitter_edge_color: Optional[str] = None,
+    jitter_edge_width: float = 0.0,
     grid: bool = True,
     grid_alpha: float = 0.3,
     dpi: int = 100,
@@ -2448,6 +2679,10 @@ def plot_double_interaction_scalar(
     error_bar_linewidth: float = 1.0,
     error_bar_cap: float = 3.0,
     error_bar_color: str = "black",
+    error_bar_marker: str = "o",
+    error_bar_marker_size: float = 0.0,
+    error_bar_marker_color: Optional[str] = None,
+    error_bar_marker_edge_width: float = 0.0,
     vertical_lines: Optional[Union[List, np.ndarray]] = None,
     vline_color: str = "gray",
     vline_style: str = "--",
@@ -2528,6 +2763,8 @@ def plot_double_interaction_scalar(
         jitter_width=jitter_width,
         jitter_alpha=jitter_alpha,
         jitter_size=jitter_size,
+        jitter_edge_color=jitter_edge_color,
+        jitter_edge_width=jitter_edge_width,
         grid=grid,
         grid_alpha=grid_alpha,
         dpi=dpi,
@@ -2558,6 +2795,10 @@ def plot_double_interaction_scalar(
         error_bar_linewidth=error_bar_linewidth,
         error_bar_cap=error_bar_cap,
         error_bar_color=error_bar_color,
+        error_bar_marker=error_bar_marker,
+        error_bar_marker_size=error_bar_marker_size,
+        error_bar_marker_color=error_bar_marker_color,
+        error_bar_marker_edge_width=error_bar_marker_edge_width,
         vertical_lines=vertical_lines,
         vline_color=vline_color,
         vline_style=vline_style,
@@ -2832,6 +3073,8 @@ def _plot_interaction_series_grid(
     sharex: Union[bool, str] = True,
     sharey: Union[bool, str] = True,
     n_grid: Optional[int] = 400,
+    show_single_strip: bool = False,
+    top_strip_legend_items: Optional[List[Tuple[str, Optional[str]]]] = None,
 ) -> plt.Figure:
     """Core series grid plotter."""
     plt.rcParams["font.family"] = font_family
@@ -2930,8 +3173,12 @@ def _plot_interaction_series_grid(
             )
             col_x_limits[j] = col_xlim
 
-    top_h = strip_top_height_mm if (col_var is not None and ncols > 1) else 0.0
-    right_w = strip_right_width_mm if (row_var is not None and nrows > 1) else 0.0
+    show_top = (col_var is not None and (ncols > 1 or show_single_strip)) or bool(
+        top_strip_legend_items
+    )
+    show_right = row_var is not None and (nrows > 1 or show_single_strip)
+    top_h = strip_top_height_mm if show_top else 0.0
+    right_w = strip_right_width_mm if show_right else 0.0
 
     fig, axes, layout = _init_box_figure(
         nrows=nrows,
@@ -3134,18 +3381,28 @@ def _plot_interaction_series_grid(
                 ax.set_ylabel(y_label or value_col, fontsize=axis_label_fontsize)
 
     # strips
-    col_labs = (
-        [f"{lv}" for lv in col_levels] if (col_var is not None and ncols > 1) else None
-    )
-    row_labs = (
-        [f"{lv}" for lv in row_levels] if (row_var is not None and nrows > 1) else None
-    )
+    if top_strip_legend_items and top_h > 0:
+        _add_legend_top_strip_mm(
+            fig,
+            axes[0, 0],
+            top_strip_legend_items,
+            strip_top_height_mm=top_h,
+            strip_pad_mm=strip_pad_mm,
+            label_fontsize=label_fontsize,
+            label_top_bg_color=label_top_bg_color,
+            label_text_color=label_text_color,
+            label_fontweight=label_fontweight,
+        )
+        col_labs = None
+    else:
+        col_labs = [f"{lv}" for lv in col_levels] if show_top else None
+    row_labs = [f"{lv}" for lv in row_levels] if show_right else None
     _ = _add_strips_mm(
         fig,
         axes,
         col_labels=col_labs,
         row_labels=row_labs,
-        strip_top_height_mm=top_h,
+        strip_top_height_mm=0.0 if top_strip_legend_items else top_h,
         strip_right_width_mm=right_w,
         strip_pad_mm=strip_pad_mm,
         label_fontsize=label_fontsize,
@@ -3254,6 +3511,13 @@ def plot_single_effect_series(
     x_label_offset_mm: float = 10,
     y_label_offset_mm: float = 18,
     transparent: bool = False,
+    top_strip_legend_items: Optional[List[Tuple[str, Optional[str]]]] = None,
+    label_fontsize: float = 16,
+    label_top_bg_color: str = "lightgray",
+    label_text_color: str = "black",
+    label_fontweight: str = "normal",
+    strip_top_height_mm: float = 0.0,
+    strip_pad_mm: float = 0.0,
 ) -> plt.Figure:
     """Single effect series plot (no faceting)."""
     return _plot_interaction_series_grid(
@@ -3299,14 +3563,14 @@ def plot_single_effect_series(
         hline_alpha=hline_alpha,
         vertical_shadows=vertical_shadows,
         horizontal_shadows=horizontal_shadows,
-        label_fontsize=16,
-        label_top_bg_color="lightgray",
+        label_fontsize=label_fontsize,
+        label_top_bg_color=label_top_bg_color,
         label_right_bg_color="lightgray",
-        label_text_color="black",
-        label_fontweight="normal",
-        strip_top_height_mm=0.0,
+        label_text_color=label_text_color,
+        label_fontweight=label_fontweight,
+        strip_top_height_mm=strip_top_height_mm,
         strip_right_width_mm=0.0,
-        strip_pad_mm=0.0,
+        strip_pad_mm=strip_pad_mm,
         title_fontsize=title_fontsize,
         axis_label_fontsize=axis_label_fontsize,
         tick_label_fontsize=tick_label_fontsize,
@@ -3320,6 +3584,7 @@ def plot_single_effect_series(
         x_label_offset_mm=x_label_offset_mm,
         y_label_offset_mm=y_label_offset_mm,
         transparent=transparent,
+        top_strip_legend_items=top_strip_legend_items,
     )
 
 
@@ -3390,6 +3655,7 @@ def plot_triple_interaction_series(
     sharex: Union[bool, str] = True,
     sharey: Union[bool, str] = True,
     n_grid: Optional[int] = 400,
+    show_single_strip: bool = False,
 ) -> plt.Figure:
     """Triple interaction series plot (panel × facet)."""
     return _plot_interaction_series_grid(
@@ -3459,6 +3725,7 @@ def plot_triple_interaction_series(
         sharex=sharex,
         sharey=sharey,
         n_grid=n_grid,
+        show_single_strip=show_single_strip,
     )
 
 
@@ -3525,6 +3792,7 @@ def plot_double_interaction_series(
     sharex: Union[bool, str] = True,
     sharey: Union[bool, str] = True,
     n_grid: Optional[int] = 400,
+    show_single_strip: bool = False,
 ) -> plt.Figure:
     """Double interaction series plot (panel only)."""
     return _plot_interaction_series_grid(
@@ -3594,6 +3862,7 @@ def plot_double_interaction_series(
         sharex=sharex,
         sharey=sharey,
         n_grid=n_grid,
+        show_single_strip=show_single_strip,
     )
 
 
@@ -3720,6 +3989,7 @@ def _plot_interaction_df_grid(
     vmin: Optional[float],
     vmax: Optional[float],
     vmode: str,
+    nan_color: Union[str, Tuple[float, ...]] = "#EFEFEF",
     dpi: int,
     grid: bool,
     grid_alpha: float,
@@ -3768,6 +4038,7 @@ def _plot_interaction_df_grid(
     input_vars_text_color: str,
     # transparent
     transparent: bool,
+    show_single_strip: bool = False,
 ) -> plt.Figure:
     """Core heatmap grid plotter where each row holds a 2D DataFrame."""
     plt.rcParams["font.family"] = font_family
@@ -3788,8 +4059,10 @@ def _plot_interaction_df_grid(
     nrows = len(row_levels)
     ncols = len(col_levels)
 
-    top_h = strip_top_height_mm if (col_var is not None and ncols > 1) else 0.0
-    right_w = strip_right_width_mm if (row_var is not None and nrows > 1) else 0.0
+    show_top = col_var is not None and (ncols > 1 or show_single_strip)
+    show_right = row_var is not None and (nrows > 1 or show_single_strip)
+    top_h = strip_top_height_mm if show_top else 0.0
+    right_w = strip_right_width_mm if show_right else 0.0
 
     fig, axes, layout = _init_box_figure(
         nrows=nrows,
@@ -3847,7 +4120,8 @@ def _plot_interaction_df_grid(
         Z_cells, vmin=vmin, vmax=vmax, vmode=vmode
     )
 
-    cmap_obj = plt.get_cmap(cmap) if isinstance(cmap, str) else cmap
+    cmap_obj = (plt.get_cmap(cmap) if isinstance(cmap, str) else cmap).copy()
+    cmap_obj.set_bad((0.0, 0.0, 0.0, 0.0) if nan_color == "none" else nan_color)
     norm = mpl.colors.Normalize(vmin=vmin_use, vmax=vmax_use)
 
     last_mappable = None
@@ -3873,6 +4147,7 @@ def _plot_interaction_df_grid(
                 m = ax.pcolormesh(
                     X, Y, Z, shading="auto", cmap=cmap_obj, norm=norm, zorder=1
                 )
+                m.set_rasterized(True)
                 last_mappable = m
                 if y_tick_labels is not None:
                     ax.set_yticks(y_coords)
@@ -3925,12 +4200,8 @@ def _plot_interaction_df_grid(
             ax.spines["right"].set_visible(True)
 
     # strips
-    col_labs = (
-        [f"{lv}" for lv in col_levels] if (col_var is not None and ncols > 1) else None
-    )
-    row_labs = (
-        [f"{lv}" for lv in row_levels] if (row_var is not None and nrows > 1) else None
-    )
+    col_labs = [f"{lv}" for lv in col_levels] if show_top else None
+    row_labs = [f"{lv}" for lv in row_levels] if show_right else None
     right_edge = _add_strips_mm(
         fig,
         axes,
@@ -4021,6 +4292,7 @@ def plot_single_effect_df(
     vmin: Optional[float] = None,
     vmax: Optional[float] = None,
     vmode: str = "auto",
+    nan_color: Union[str, Tuple[float, ...]] = "#EFEFEF",
     dpi: int = 300,
     grid: bool = False,
     grid_alpha: float = 0.3,
@@ -4077,6 +4349,7 @@ def plot_single_effect_df(
         vmin=vmin,
         vmax=vmax,
         vmode=vmode,
+        nan_color=nan_color,
         dpi=dpi,
         grid=grid,
         grid_alpha=grid_alpha,
@@ -4143,6 +4416,7 @@ def plot_triple_interaction_df(
     vmin: Optional[float] = None,
     vmax: Optional[float] = None,
     vmode: str = "auto",
+    nan_color: Union[str, Tuple[float, ...]] = "#EFEFEF",
     dpi: int = 300,
     grid: bool = False,
     grid_alpha: float = 0.3,
@@ -4172,6 +4446,7 @@ def plot_triple_interaction_df(
     strip_top_height_mm: float = 2.5,
     strip_right_width_mm: float = 3.0,
     strip_pad_mm: float = 0.3,
+    show_single_strip: bool = False,
     title_fontsize: int = 20,
     axis_label_fontsize: int = 16,
     tick_label_fontsize: int = 12,
@@ -4208,6 +4483,7 @@ def plot_triple_interaction_df(
         vmin=vmin,
         vmax=vmax,
         vmode=vmode,
+        nan_color=nan_color,
         dpi=dpi,
         grid=grid,
         grid_alpha=grid_alpha,
@@ -4249,6 +4525,7 @@ def plot_triple_interaction_df(
         input_vars_facecolor=input_vars_facecolor,
         input_vars_text_color=input_vars_text_color,
         transparent=transparent,
+        show_single_strip=show_single_strip,
     )
 
 
@@ -4272,6 +4549,7 @@ def plot_double_interaction_df(
     vmin: Optional[float] = None,
     vmax: Optional[float] = None,
     vmode: str = "auto",
+    nan_color: Union[str, Tuple[float, ...]] = "#EFEFEF",
     dpi: int = 300,
     grid: bool = False,
     grid_alpha: float = 0.3,
@@ -4299,6 +4577,7 @@ def plot_double_interaction_df(
     label_fontweight: str = "normal",
     strip_top_height_mm: float = 2.5,
     strip_pad_mm: float = 0.3,
+    show_single_strip: bool = False,
     title_fontsize: int = 20,
     axis_label_fontsize: int = 16,
     tick_label_fontsize: int = 12,
@@ -4335,6 +4614,7 @@ def plot_double_interaction_df(
         vmin=vmin,
         vmax=vmax,
         vmode=vmode,
+        nan_color=nan_color,
         dpi=dpi,
         grid=grid,
         grid_alpha=grid_alpha,
@@ -4376,6 +4656,7 @@ def plot_double_interaction_df(
         input_vars_facecolor=input_vars_facecolor,
         input_vars_text_color=input_vars_text_color,
         transparent=transparent,
+        show_single_strip=show_single_strip,
     )
 
 
@@ -5928,6 +6209,7 @@ def plot_well_heatmap_df(
     vmin: Optional[float] = None,
     vmax: Optional[float] = None,
     vmode: str = "auto",
+    nan_color: Union[str, Tuple[float, ...]] = "#EFEFEF",
     dpi: int = 300,
     boxsize: Tuple[float, float] = DEFAULT_BOXSIZE_MM,
     include_global_label_margins: bool = True,
@@ -6016,7 +6298,8 @@ def plot_well_heatmap_df(
     ax = axes[0, 0]
 
     vmin_use, vmax_use = _compute_global_vrange([Z], vmin=vmin, vmax=vmax, vmode=vmode)
-    cmap_obj = plt.get_cmap(cmap) if isinstance(cmap, str) else cmap
+    cmap_obj = (plt.get_cmap(cmap) if isinstance(cmap, str) else cmap).copy()
+    cmap_obj.set_bad((0.0, 0.0, 0.0, 0.0) if nan_color == "none" else nan_color)
     norm = mpl.colors.Normalize(vmin=vmin_use, vmax=vmax_use)
 
     Zm = np.ma.masked_invalid(Z)

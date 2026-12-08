@@ -25,12 +25,8 @@ EXAMPLE_SECTION_KEY = "med_burst_example"
 EXAMPLE_PARAM_TYPE = "burst-mean"
 EXAMPLE_DF_TYPE = "raw"
 EXAMPLE_BAND_TICK_LABELS: dict[str, str] = {
-    "delta": "δ",
-    "theta": "θ",
-    "alpha": "α",
-    "beta_low": "β-low",
-    "beta_high": "β-high",
-    "gamma": "γ",
+    key: cfg.BAND_DISPLAY_LABELS[key]
+    for key in ("delta", "theta", "alpha", "beta_low", "beta_high", "gamma")
 }
 
 
@@ -202,13 +198,24 @@ def run_subject_burst_example_viz(
             )
         df_channel = _with_display_band_labels(df_channel)
         df_channel = _with_display_time_axis(df_channel)
+        panel_var = "Phase"
+        panel_levels = list(EXAMPLE_PANEL_LEVELS)
+        if "Region" in df_channel.columns:
+            regions = df_channel["Region"].dropna().astype(str).unique().tolist()
+            if len(regions) == 1 and regions[0].strip():
+                region = regions[0].strip()
+                panel_var = "Panel"
+                df_channel[panel_var] = [
+                    f"{region}-{phase}" for phase in df_channel["Phase"].astype(str)
+                ]
+                panel_levels = [f"{region}-{phase}" for phase in EXAMPLE_PANEL_LEVELS]
         fig = cfg.plot_raw_wrapper(
             df=df_channel,
             df_type=EXAMPLE_DF_TYPE,
             save_dir=save_dir,
             param_type=EXAMPLE_PARAM_TYPE,
-            panel_var="Phase",
-            panel_levels=list(EXAMPLE_PANEL_LEVELS),
+            panel_var=panel_var,
+            panel_levels=panel_levels,
             section=EXAMPLE_SECTION_KEY,
             filebase_override=_channel_filebase(subject, str(channel)),
         )

@@ -31,6 +31,7 @@ ALPHA_LEVEL <- 0.05
 LOCAL_METRICS <- c("aperiodic", "periodic", "raw_power")
 CONNECTIVITY_METRICS <- c(
   "coherence",
+  "imcoh_abs",
   "wpli",
   "ciplv",
   "pli",

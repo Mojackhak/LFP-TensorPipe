@@ -39,7 +39,16 @@ from paper.pd.viz import defaults as cfg  # noqa: E402
 PROJECT = Path(DEFAULT_PROJECT_ROOT)
 DEFAULT_JOBS = max(1, os.cpu_count() or 1)
 SINGLE_METRICS = ["raw_power", "periodic", "aperiodic", "burst"]
-DOUBLE_METRICS = ["coherence", "ciplv", "pli", "plv", "psi", "trgc", "wpli"]
+DOUBLE_METRICS = [
+    "coherence",
+    "imcoh_abs",
+    "ciplv",
+    "pli",
+    "plv",
+    "psi",
+    "trgc",
+    "wpli",
+]
 
 PREFIX_PARAM_MAP = {
     ("aperiodic", "mean"): "aperiod-mean",
@@ -58,6 +67,7 @@ PREFIX_PARAM_MAP = {
 
 CONNECTIVITY_PARAM_MAP = {
     "coherence": "coh-mean",
+    "imcoh_abs": "imcoh_abs-mean",
     "ciplv": "ciplv-mean",
     "pli": "pli-mean",
     "plv": "plv-mean",
@@ -394,8 +404,11 @@ def _parse_jobs(value: str) -> int:
     return jobs
 
 
-def _collect_df_paths(spec: dict[str, Any]) -> list[Path]:
-    section_dir = PROJECT / "summary" / "table" / spec["section"]
+def _collect_df_paths(
+    spec: dict[str, Any], *, project_root: Path | None = None
+) -> list[Path]:
+    root = project_root if project_root is not None else PROJECT
+    section_dir = root / "summary" / "table" / spec["section"]
     wk_dirs = [section_dir / metric_name for metric_name in spec["metric_dirs"]]
     return sorted(
         df_path
@@ -479,6 +492,50 @@ def _run_scalar_recipe(
     )
 
 
+def _load_cycle_sig_intervals(
+    df_path: Path,
+    *,
+    metric_name: str,
+    bd: str | None,
+    df_band: pd.DataFrame,
+    x_var: str,
+    x_levels: list[str] | None = None,
+) -> list[dict[str, object]] | None:
+    if bd is None or x_var != "Region":
+        return None
+    if not df_path.stem.endswith("_shift"):
+        return None
+    # df_path is <project>/summary/table/cycle/<metric>/<file>.pkl
+    interval_csv = df_path.parents[1] / "interval" / "cycle_timepoint_rlmer_intervals.csv"
+    if not interval_csv.exists():
+        return None
+    iv_df = pd.read_csv(interval_csv)
+    if iv_df.empty:
+        return None
+    sub = iv_df[(iv_df["Metric"] == metric_name) & (iv_df["Band"] == bd)]
+    if sub.empty:
+        return None
+    levels = cfg.trace_region_levels(df_band[x_var], x_levels)
+    single_contrast = len(levels) <= 1
+    out: list[dict[str, object]] = []
+    for row_idx, region in enumerate(levels):
+        reg_rows = sub[sub["Region"].astype(str) == region]
+        if reg_rows.empty:
+            continue
+        color = "#000000" if single_contrast else cfg.NPG_PALETTE[row_idx % len(cfg.NPG_PALETTE)]
+        for _, r in reg_rows.iterrows():
+            out.append(
+                {
+                    "row": row_idx,
+                    "color": color,
+                    "start": float(r["start_pct"]),
+                    "end": float(r["end_pct"]),
+                    "wraps": bool(r.get("wraps_cycle", False)),
+                }
+            )
+    return out or None
+
+
 def _run_series_recipe(
     *,
     df: pd.DataFrame,
@@ -487,20 +544,24 @@ def _run_series_recipe(
     spec: dict[str, Any],
     recipe: dict[str, str],
     bd: str | None = None,
+    sig_intervals: list[dict[str, object]] | None = None,
 ) -> plt.Figure:
-    return cfg.plot_series_wrapper(
-        df=df,
-        df_type=spec["df_type"],
-        save_dir=save_dir,
-        param_type=param_type,
-        bd=bd,
-        x_var=recipe["x_var"],
-        x_levels=_resolve_recipe_x_levels(spec=spec, recipe=recipe),
-        panel_var=recipe.get("panel_var"),
-        facet_var=recipe.get("facet_var"),
-        derive_type=spec["derive_type"],
-        section=spec["section"],
-    )
+    kwargs: dict[str, Any] = {
+        "df": df,
+        "df_type": spec["df_type"],
+        "save_dir": save_dir,
+        "param_type": param_type,
+        "bd": bd,
+        "x_var": recipe["x_var"],
+        "x_levels": _resolve_recipe_x_levels(spec=spec, recipe=recipe),
+        "panel_var": recipe.get("panel_var"),
+        "facet_var": recipe.get("facet_var"),
+        "derive_type": spec["derive_type"],
+        "section": spec["section"],
+    }
+    if sig_intervals is not None:
+        kwargs["sig_intervals"] = sig_intervals
+    return cfg.plot_series_wrapper(**kwargs)
 
 
 def _run_raw_recipe(
@@ -542,7 +603,9 @@ def collect_spec_names(
     return list(VIZ_SPECS.keys())
 
 
-def collect_workbook_tasks(spec_names: Iterable[str]) -> list[VizTask]:
+def collect_workbook_tasks(
+    spec_names: Iterable[str], *, project_root: Path | None = None
+) -> list[VizTask]:
     tasks: list[VizTask] = []
     for spec_name in spec_names:
         try:
@@ -551,7 +614,7 @@ def collect_workbook_tasks(spec_names: Iterable[str]) -> list[VizTask]:
             raise KeyError(f"Unknown visualization spec: {spec_name!r}") from exc
         tasks.extend(
             VizTask(spec_name=spec_name, df_path=df_path)
-            for df_path in _collect_df_paths(spec)
+            for df_path in _collect_df_paths(spec, project_root=project_root)
         )
     return tasks
 
@@ -573,6 +636,8 @@ def _run_scalar_workbook(spec_name: str, spec: dict[str, Any], df_path: Path) ->
     for band_dir in band_dirs:
         bd = band_dir.name
         df_band = _load_scalar_band_frame(band_dir)
+        if df_band["Value"].count() <= 3:
+            continue
         save_dir_model_list = sorted(
             save_dir_model
             for save_dir_model in band_dir.iterdir()
@@ -601,7 +666,11 @@ def _run_series_workbook(spec_name: str, spec: dict[str, Any], df_path: Path) ->
     print(f"[{spec_name}] Processing data: {df_path.stem}")
 
     df = _load_pkl_frame(df_path)
-    if spec.get("smooth_trace", False):
+    if spec["family"] == "trace" and spec["section"] == "cycle" and df_path.stem.endswith("_shift"):
+        from paper.pd.preproc.cycle_trace_export import preprocess_cycle_trace_series
+
+        df["Value"] = df["Value"].map(preprocess_cycle_trace_series)
+    elif spec.get("smooth_trace", False):
         df = cfg.smooth_trace(df)
 
     if spec.get("banded", False):
@@ -612,6 +681,18 @@ def _run_series_workbook(spec_name: str, spec: dict[str, Any], df_path: Path) ->
             save_dir = wk_dir / bd
             save_dir.mkdir(parents=True, exist_ok=True)
             for recipe in spec["recipes"]:
+                sig_intervals = (
+                    _load_cycle_sig_intervals(
+                        df_path,
+                        metric_name=df_path.parent.name,
+                        bd=bd,
+                        df_band=df_band,
+                        x_var=recipe["x_var"],
+                        x_levels=_resolve_recipe_x_levels(spec=spec, recipe=recipe),
+                    )
+                    if spec["section"] == "cycle" and spec["family"] == "trace"
+                    else None
+                )
                 _run_series_recipe(
                     df=df_band,
                     save_dir=save_dir,
@@ -619,6 +700,7 @@ def _run_series_workbook(spec_name: str, spec: dict[str, Any], df_path: Path) ->
                     spec=spec,
                     recipe=recipe,
                     bd=bd,
+                    sig_intervals=sig_intervals,
                 )
             plt.close("all")
     else:
@@ -735,9 +817,12 @@ def _raise_failures(results: list[dict[str, Any]]) -> None:
 
 
 def run_selected_specs(
-    spec_names: Iterable[str], *, jobs: int = DEFAULT_JOBS
+    spec_names: Iterable[str],
+    *,
+    jobs: int = DEFAULT_JOBS,
+    project_root: Path | None = None,
 ) -> list[dict[str, Any]]:
-    tasks = collect_workbook_tasks(spec_names)
+    tasks = collect_workbook_tasks(spec_names, project_root=project_root)
     if not tasks:
         print("No visualization workbook tasks matched the selection.")
         return []
@@ -747,16 +832,24 @@ def run_selected_specs(
     return results
 
 
-def run_spec(spec_name: str, *, jobs: int = 1) -> list[dict[str, Any]]:
-    return run_selected_specs([spec_name], jobs=jobs)
+def run_spec(
+    spec_name: str, *, jobs: int = 1, project_root: Path | None = None
+) -> list[dict[str, Any]]:
+    return run_selected_specs([spec_name], jobs=jobs, project_root=project_root)
 
 
-def run_section(section: str, *, jobs: int = 1) -> list[dict[str, Any]]:
-    return run_selected_specs(collect_spec_names(section=section), jobs=jobs)
+def run_section(
+    section: str, *, jobs: int = 1, project_root: Path | None = None
+) -> list[dict[str, Any]]:
+    return run_selected_specs(
+        collect_spec_names(section=section), jobs=jobs, project_root=project_root
+    )
 
 
-def run_all(*, jobs: int = 1) -> list[dict[str, Any]]:
-    return run_selected_specs(collect_spec_names(), jobs=jobs)
+def run_all(*, jobs: int = 1, project_root: Path | None = None) -> list[dict[str, Any]]:
+    return run_selected_specs(
+        collect_spec_names(), jobs=jobs, project_root=project_root
+    )
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -783,6 +876,12 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Run all visualization specs. This is also the default.",
     )
     parser.add_argument(
+        "--project-root",
+        type=Path,
+        default=None,
+        help=f"PD project root containing summary/table/. Default: {DEFAULT_PROJECT_ROOT}.",
+    )
+    parser.add_argument(
         "--jobs",
         type=_parse_jobs,
         default=DEFAULT_JOBS,
@@ -797,13 +896,26 @@ def _build_parser() -> argparse.ArgumentParser:
 def main() -> None:
     parser = _build_parser()
     args = parser.parse_args()
+    project_root = args.project_root.expanduser().resolve() if args.project_root else None
 
     if args.spec:
-        run_selected_specs(collect_spec_names(spec_name=args.spec), jobs=args.jobs)
+        run_selected_specs(
+            collect_spec_names(spec_name=args.spec),
+            jobs=args.jobs,
+            project_root=project_root,
+        )
     elif args.section:
-        run_selected_specs(collect_spec_names(section=args.section), jobs=args.jobs)
+        run_selected_specs(
+            collect_spec_names(section=args.section),
+            jobs=args.jobs,
+            project_root=project_root,
+        )
     else:
-        run_selected_specs(collect_spec_names(), jobs=args.jobs)
+        run_selected_specs(
+            collect_spec_names(),
+            jobs=args.jobs,
+            project_root=project_root,
+        )
 
 
 if __name__ == "__main__":

@@ -127,16 +127,21 @@ def build_cycle_trace_parameters_frame(long_frame: pd.DataFrame) -> pd.DataFrame
             ]
         )
 
+    keys = ["Metric", "Band", "Region"]
+    channel_counts = (
+        long_frame.drop_duplicates([*keys, "Subject", "Channel"])
+        .groupby(keys, dropna=False).size()
+    )
     params = (
-        long_frame.groupby(["Metric", "Band", "Region"], dropna=False)
+        long_frame.groupby(keys, dropna=False)
         .agg(
             n_subjects=("Subject", "nunique"),
-            n_channels=("Channel", "nunique"),
             n_rows=("Value", "size"),
             n_timepoints=("t_pct", "nunique"),
         )
-        .reset_index()
     )
+    params.insert(1, "n_channels", channel_counts)
+    params = params.reset_index()
     params["n_trace_rows"] = params["n_rows"] / params["n_timepoints"]
     return params
 
@@ -232,7 +237,7 @@ def circular_lowess_smooth(values: np.ndarray, *, frac: float = LOWESS_FRAC) -> 
     n_points = len(values)
     wrapped = np.concatenate([values, values, values])
     x = np.arange(len(wrapped), dtype=float)
-    smoothed = lowess(wrapped, x, frac=frac, return_sorted=False)
+    smoothed = lowess(wrapped, x, frac=frac / 3, return_sorted=False)
     return np.asarray(smoothed[n_points : 2 * n_points], dtype=float)
 
 
