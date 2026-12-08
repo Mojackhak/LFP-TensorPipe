@@ -66,10 +66,9 @@ def _build_features_page(self) -> QWidget:
     right_layout = QVBoxLayout(right)
     right_layout.setContentsMargins(0, 0, 0, 0)
     right_layout.setSpacing(page_spacing)
-    right_layout.addWidget(self._build_features_available_block())
+    right_layout.addWidget(self._build_features_available_block(), stretch=1)
     right_layout.addWidget(self._build_features_subset_block())
     right_layout.addWidget(self._build_features_plot_block())
-    right_layout.addStretch(1)
 
     layout.addWidget(left, stretch=1)
     layout.addWidget(right, stretch=1)
@@ -209,7 +208,6 @@ def _build_features_available_block(self) -> QGroupBox:
     header.setSectionResizeMode(0, QHeaderView.Stretch)
     header.setSectionResizeMode(1, QHeaderView.Stretch)
     header.setSectionResizeMode(2, QHeaderView.Stretch)
-    self._features_available_table.setMinimumHeight(180)
     layout.addWidget(self._features_available_table, stretch=1)
     return block
 
