@@ -177,7 +177,9 @@ file outside the copied folder requires that file on the destination.
 Videos inside the project are registered relative to its root. Opening Video
 uses the media in the current copy, even when the original is still online.
 For an older absolute registration, the record's saved Raw or Finish output
-location can identify the original project root. The player checks the file
+location can identify the original project root, including the `/var` and
+`/private/var` names for the same macOS directory. Closing the editor with
+unchanged settings preserves the registry. The player checks the file
 size and stream before playback. Moving a project preserves video IDs, event
 frames and annotation revisions. For media stored outside the project, keep
 the external location accessible or use `Locate` to select the file.

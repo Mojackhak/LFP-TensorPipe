@@ -442,7 +442,7 @@ class VideoAnnotationDialog(QDialog):
                     choice == QMessageBox.Save and not self.save()
                 ):
                     return False
-            elif (self.document.directory / "videos.json").exists() and not self.save():
+            elif self.document.view_changed() and not self.save():
                 return False
         self._closed = True
         self.player.shutdown()
