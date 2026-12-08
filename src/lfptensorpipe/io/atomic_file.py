@@ -17,7 +17,7 @@ def atomic_binary_file(path: Path, *, create_mode: int) -> Iterator[BinaryIO]:
     """Publish a sibling temporary file on success, preserving an existing mode."""
     path.parent.mkdir(parents=True, exist_ok=True)
     old_mode = stat.S_IMODE(path.stat().st_mode) if path.exists() else None
-    temporary = path.with_name(f".{path.name}.{uuid4().hex}.tmp")
+    temporary = path.with_name(f".{uuid4().hex}.tmp")
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
     mode = create_mode if old_mode is None else create_mode & old_mode
     fd = os.open(temporary, flags, mode)

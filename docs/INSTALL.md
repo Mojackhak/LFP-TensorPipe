@@ -42,6 +42,10 @@ For a Windows desktop package:
 2. Keep the application folder and its bundled files together.
 3. Launch `LFP-TensorPipe.exe` from that folder.
 
+Align Run writes each candidate file beside its destination. The binary
+writer uses a short temporary basename, including when the destination is
+already a staged file. The completed set is promoted together.
+
 ### 2.3 External Resources
 
 Install MATLAB and Lead-DBS separately when using Localize or Contact Viewer.
