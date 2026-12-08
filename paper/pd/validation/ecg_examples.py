@@ -32,7 +32,7 @@ TEMPLATE = ("template", "2.5", "PQRST -250/+400")
 SVD = ("svd", "2.5", "2")
 PERCEIVE = ("perceive", "20", "0.95")
 LOOSE_PERCEIVE = ("perceive", "20", "0.85")
-STRICT_SVD = ("svd", "5.75", "2")
+STRICT_SVD = ("svd", "6", "2")
 MATCH_MS, TARGET_S = 20.0, 30.0
 TIME_WINDOW = (-250, 400)
 PSD_MAX_HZ = 60
@@ -187,7 +187,7 @@ def facet_strip(fig, left, bottom, width, height, label, color, rotation=0):
     ax.add_patch(Rectangle((0, 0), 1, 1, transform=ax.transAxes, facecolor=color, edgecolor="none"))
     text_mm(
         fig, left + width / 2, bottom + height / 2, label,
-        fontsize=7, fontfamily="Arial", fontweight="bold", rotation=rotation,
+        fontsize=7, fontfamily="Arial Unicode MS", fontweight="bold", rotation=rotation,
     )
 
 
@@ -208,21 +208,34 @@ def draw_row(wave, psd, row, replayed):
         psd.plot(frequency, power_db[name], color=color, ls=linestyle, lw=1)
 
 
-def render(rows, replayed, amplitude_limits, power_limits, output, *, comparison=False):
-    top = PLOT_BOTTOM + len(rows) * PLOT_HEIGHT + (len(rows) - 1) * ROW_GAP
-    right = PSD_LEFT + PLOT_WIDTH + STRIP_GAP
+def render(
+    rows,
+    replayed,
+    amplitude_limits,
+    power_limits,
+    output,
+    *,
+    comparison=False,
+    plot_width=PLOT_WIDTH,
+    plot_height=PLOT_HEIGHT,
+    time_left=TIME_LEFT,
+    psd_left=PSD_LEFT,
+    bottom_legend=False,
+):
+    top = PLOT_BOTTOM + len(rows) * plot_height + (len(rows) - 1) * ROW_GAP
+    right = psd_left + plot_width + STRIP_GAP
     width = right + STRIP_SIZE + STRIP_GAP
     height = top + STRIP_GAP + STRIP_SIZE + 3
     fig = Figure(figsize=(width / 25.4, height / 25.4), dpi=600)
     FigureCanvasAgg(fig)
-    for left, label in ((TIME_LEFT, "Time domain"), (PSD_LEFT, "PSD")):
-        facet_strip(fig, left, top + STRIP_GAP, PLOT_WIDTH, STRIP_SIZE, label, "#D7E3E0")
+    for left, label in ((time_left, "Time domain"), (psd_left, "PSD")):
+        facet_strip(fig, left, top + STRIP_GAP, plot_width, STRIP_SIZE, label, "#D7E3E0")
 
     for index, row in enumerate(rows):
-        bottom = top - PLOT_HEIGHT - index * (PLOT_HEIGHT + ROW_GAP)
+        bottom = top - plot_height - index * (plot_height + ROW_GAP)
         wave, psd = (
-            axes_mm(fig, left, bottom, PLOT_WIDTH, PLOT_HEIGHT)
-            for left in (TIME_LEFT, PSD_LEFT)
+            axes_mm(fig, left, bottom, plot_width, plot_height)
+            for left in (time_left, psd_left)
         )
         if index == 0:
             legend_box = psd
@@ -240,14 +253,14 @@ def render(rows, replayed, amplitude_limits, power_limits, output, *, comparison
             show_x = index == len(rows) - 1
             ax.tick_params(axis="x", bottom=show_x, labelbottom=show_x)
             ax.tick_params(axis="both", length=2, width=0.60, pad=1.4, labelsize=6)
-        facet_strip(fig, right, bottom, STRIP_SIZE, PLOT_HEIGHT, row.label, "#E3DCCF", -90)
+        facet_strip(fig, right, bottom, STRIP_SIZE, plot_height, row.label, "#E3DCCF", -90)
 
     grid_center = (top + PLOT_BOTTOM) / 2
-    text_mm(fig, TIME_LEFT - 7, grid_center, "Amplitude (µV)", fontsize=7, rotation=90)
-    text_mm(fig, PSD_LEFT - 7, grid_center, "PSD (dB)", fontsize=7, rotation=90)
+    text_mm(fig, time_left - 7, grid_center, "Amplitude (µV)", fontsize=7, rotation=90)
+    text_mm(fig, psd_left - 7, grid_center, "PSD (dB)", fontsize=7, rotation=90)
     time_label = "Time from marked event (ms)" if comparison else "Time from true R (ms)"
-    text_mm(fig, TIME_LEFT + PLOT_WIDTH / 2, PLOT_BOTTOM - 5.5, time_label, fontsize=7)
-    text_mm(fig, PSD_LEFT + PLOT_WIDTH / 2, PLOT_BOTTOM - 5.5, "Frequency (Hz)", fontsize=7)
+    text_mm(fig, time_left + plot_width / 2, PLOT_BOTTOM - 5.5, time_label, fontsize=7)
+    text_mm(fig, psd_left + plot_width / 2, PLOT_BOTTOM - 5.5, "Frequency (Hz)", fontsize=7)
 
     roles = ("input", "selected", "comparison", "truth") if comparison else ("input", "selected", "truth")
     handles = [
@@ -255,11 +268,23 @@ def render(rows, replayed, amplitude_limits, power_limits, output, *, comparison
         for role in roles
     ]
     handles.append(Line2D([], [], label="True R peak", **GUIDE))
-    legend = legend_box.legend(
-        handles=handles, loc="lower left", fontsize=6, frameon=True,
-        facecolor="white", edgecolor="#CCCCCC", framealpha=0.90,
-        borderaxespad=0.35, borderpad=0.30, labelspacing=0.18, handlelength=1.4, handletextpad=0.50,
-    )
+    if bottom_legend:
+        grid_mid_x = 0.5 * (time_left + psd_left + plot_width) / width
+        legend_y = (PLOT_BOTTOM - 8.8) / height
+        legend = fig.legend(
+            handles=handles, loc="upper center", bbox_to_anchor=(grid_mid_x, legend_y),
+            ncol=3, fontsize=7, frameon=True,
+            facecolor="white", edgecolor="#CCCCCC", framealpha=0.90,
+            borderpad=0.28, labelspacing=0.22, columnspacing=0.90,
+            handlelength=1.2, handletextpad=0.38,
+        )
+    else:
+        legend = legend_box.legend(
+            handles=handles, loc="lower left", fontsize=7, frameon=True,
+            facecolor="white", edgecolor="#CCCCCC", framealpha=0.90,
+            borderaxespad=0.30, borderpad=0.25, labelspacing=0.16,
+            handlelength=1.2, handletextpad=0.40,
+        )
     legend.get_frame().set_linewidth(0.60)
     with output.open("xb") as stream:
         fig.savefig(
@@ -292,8 +317,32 @@ def main():
         "font.family": "Arial Unicode MS", "pdf.fonttype": 42, "axes.unicode_minus": False,
         "axes.spines.top": False, "axes.spines.right": False, "axes.linewidth": 0.60, "axes.grid": False,
     }):
-        render(main_rows, replayed, bounds, power_limits, args.output_dir / "ecg_waveforms_psd.pdf")
-        render(contrasts, replayed, bounds, power_limits, args.output_dir / "ecg_detection_examples.pdf", comparison=True)
+        render(
+            main_rows,
+            replayed,
+            bounds,
+            power_limits,
+            args.output_dir / "ecg_waveforms_psd.pdf",
+            plot_height=22.0,
+        )
+        contrast_files = (
+            "ecg_false_correction_example.pdf",
+            "ecg_missed_r_example.pdf",
+        )
+        for row, filename in zip(contrasts, contrast_files, strict=True):
+            render(
+                (row,),
+                replayed,
+                bounds,
+                power_limits,
+                args.output_dir / filename,
+                comparison=True,
+                plot_width=28.0,
+                plot_height=22.0,
+                time_left=10.0,
+                psd_left=49.5,
+                bottom_legend=True,
+            )
 
 
 if __name__ == "__main__":

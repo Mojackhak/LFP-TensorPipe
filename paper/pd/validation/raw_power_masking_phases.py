@@ -45,6 +45,12 @@ CONDITIONS = {
     "multitaper_t0_0p3s_p4": ("multitaper", 0.3),
     "multitaper_t0_5s_p4": ("multitaper", 5.0),
 }
+CONDITION_STRIP_LABELS = {
+    "morlet_fwhm0p3s": "Total power (Morlet 0.3 s)",
+    "morlet_fwhm5s": "Total power (Morlet 5 s)",
+    "multitaper_t0_0p3s_p4": "Total power (MT 0.3 s, P=4)",
+    "multitaper_t0_5s_p4": "Total power (MT 5 s, P=4)",
+}
 
 
 def broadband_disturbance(n_samples, phase_seed):
@@ -302,9 +308,9 @@ def compute(output, condition, clean, reference):
     return summary
 
 
-def save_panel(fig, dest):
+def save_panel(fig, dest, *, top_label="Total power"):
     vp._add_strips_mm(
-        fig, np.array([[fig.axes[0]]]), col_labels=["Total power"], **TOP_STRIP_STYLE
+        fig, np.array([[fig.axes[0]]]), col_labels=[top_label], **TOP_STRIP_STYLE
     )
     # Keep the strip fill in transparent exports.
     strip = fig.axes[-1]
@@ -451,7 +457,11 @@ def render_condition(
         color_ticks = [0, 0.1, 1, 10, upper_db]
         colorbar.set_yticks(color_ticks, labels=[f"{v:g}" for v in color_ticks])
         colorbar.yaxis.set_minor_locator(NullLocator())
-        save_panel(fig, figures / f"{stem}_mask_heatmap.pdf")
+        save_panel(
+            fig,
+            figures / f"{stem}_mask_heatmap.pdf",
+            top_label=CONDITION_STRIP_LABELS[condition],
+        )
 
         sides = ["Left", "Right"]
         series = [

@@ -282,6 +282,12 @@ def finite_peak(values):
     return float(peak) if np.isfinite(peak) else None
 
 
+def prefit_peaks(clean, contaminated, outside_bad, retained):
+    """Measure pre-fit distortion in dB on the two plotted sets of centers."""
+    delta = np.abs(10 * np.log10(contaminated / clean))
+    return finite_peak(delta[:, outside_bad]), finite_peak(delta[:, retained])
+
+
 def boundary_table(freqs, times, left, right, on_delta, paired):
     frame = pd.DataFrame(
         {
@@ -331,12 +337,7 @@ def score_condition(output, condition, measurements, reference):
             dirty_qc[index], dirty_rsq[index] = source["qc_pass"], source["fit_rsq"]
             paired = clean_qc & dirty_qc[index]
             param_delta = np.abs(source["aperiodic_params"][1] - clean_params[1])
-            prefit = np.abs(
-                10
-                * np.log10(
-                    source["prefit_power"][:, included] / clean_power[:, included]
-                )
-            )
+            off_prefit, on_prefit = prefit_peaks(clean_power, source["prefit_power"], exterior, included)
             qc_disagreement = clean_qc[1] ^ dirty_qc[index, 1]
             score = dict(
                 phase_seed=int(seed),
@@ -349,7 +350,8 @@ def score_condition(output, condition, measurements, reference):
                 on_qc_disagreements=int(np.count_nonzero(qc_disagreement & included)),
                 on_offset_peak_abs_delta=finite_peak(param_delta[0]),
                 on_exponent_peak_abs_delta=finite_peak(param_delta[1]),
-                on_prefit_peak_abs_delta_db=finite_peak(prefit),
+                off_prefit_peak_abs_delta_db=off_prefit,
+                on_prefit_peak_abs_delta_db=on_prefit,
             )
         for component, values in zip(COMPONENTS, delta.swapaxes(0, 1), strict=True):
             off, on = values
@@ -411,6 +413,9 @@ def score_condition(output, condition, measurements, reference):
         clean_qc_pass_time_centers=clean_qc.sum(axis=1).tolist(),
         on_paired_qc_centers=int(paired[:, 1].sum()),
         on_qc_disagreements=int(score_table["on_qc_disagreements"].sum()),
+        off_prefit_peak_abs_delta_db=finite_peak(
+            score_table["off_prefit_peak_abs_delta_db"].to_numpy(dtype=float)
+        ),
         on_prefit_peak_abs_delta_db=finite_peak(
             score_table["on_prefit_peak_abs_delta_db"].to_numpy(dtype=float)
         ),

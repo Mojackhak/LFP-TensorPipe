@@ -348,14 +348,14 @@ def _place_box_legend(ax, handles: list[Line2D], *, loc: str) -> None:
     legend = ax.legend(
         handles=handles,
         loc=loc,
-        fontsize=5.5,
+        fontsize=7.0,
         frameon=True,
         framealpha=0.92,
-        handlelength=1.4,
-        handletextpad=0.40,
-        labelspacing=0.25,
-        borderpad=0.28,
-        borderaxespad=0.30,
+        handlelength=1.2,
+        handletextpad=0.35,
+        labelspacing=0.22,
+        borderpad=0.24,
+        borderaxespad=0.28,
     )
     legend.set_zorder(10.0)
     frame = legend.get_frame()

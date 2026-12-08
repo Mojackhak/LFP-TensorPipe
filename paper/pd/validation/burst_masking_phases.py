@@ -660,13 +660,14 @@ def render(output, *, edge_only=False):
             "savefig.pad_inches": 0.025,
         }
     ):
-        for panels, labels, ylabel, scale in (
-            (edge_panels, (None,), "Max. envelope error\n(P75 units)", 1.04),
+        for panels, labels, ylabel, scale, title_prefix in (
+            (edge_panels, (None,), "Max. envelope error\n(× P75 thr.)", 1.04, "Edge guard"),
             (
                 leakage_panels,
                 MODE_LABELS,
-                "Max. envelope difference\n(P75 units)",
+                "Max. envelope difference\n(× P75 thr.)",
                 1 / 0.72,
+                "BAD leakage",
             ),
         ):
             if panels:
@@ -675,7 +676,14 @@ def render(output, *, edge_only=False):
                 )
                 for label, times, edges, traces, path in panels:
                     render_panel(
-                        times, traces, labels, edges, ticks, label, ylabel, path
+                        times,
+                        traces,
+                        labels,
+                        edges,
+                        ticks,
+                        f"{title_prefix} ({label})",
+                        ylabel,
+                        path,
                     )
 
 

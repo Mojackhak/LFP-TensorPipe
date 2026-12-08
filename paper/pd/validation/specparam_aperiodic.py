@@ -8,6 +8,7 @@ from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
 import numpy as np
+import pandas as pd
 from scipy.io import loadmat
 
 from .spectral_paths import SPECPARAM_ARCHIVE
@@ -95,8 +96,12 @@ def _load_fit(work, backend, case, mode, smoothing, times, archive, periodic_sou
     archive[f"{stem}_r_squared"] = records["r_squared"]
     archive[f"{stem}_qc_pass"] = qc
     periodic_sources[stem] = (periodic_path, times)
-    values = np.full((SEED_COUNT, len(PARAMETERS), len(times)), np.nan)
-    values[:, [PARAMETERS.index(name) for name in names]] = records["parameters"]
+    return _parameter_values(records["parameters"], mode), qc
+
+
+def _parameter_values(native, mode):
+    values = np.full((native.shape[0], len(PARAMETERS), native.shape[-1]), np.nan)
+    values[:, [PARAMETERS.index(name) for name in APERIODIC_PARAMETERS[mode]]] = native
     if mode == "knee":
         knee = values[:, PARAMETERS.index("knee")]
         exponent = values[:, PARAMETERS.index("exponent")]
@@ -105,7 +110,7 @@ def _load_fit(work, backend, case, mode, smoothing, times, archive, periodic_sou
         with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
             frequency[defined] = knee[defined] ** (1 / exponent[defined])
         frequency[~np.isfinite(frequency)] = np.nan
-    return values, qc
+    return values
 
 
 def _append_periodic(path, periodic_sources, archive, frequencies):
@@ -129,6 +134,39 @@ def _seed_summary(values):
     if not finite.size:
         return (np.nan,) * 4
     return (finite.mean(), *np.quantile(finite, [0.25, 0.5, 0.75]))
+
+
+def paired_steady_mae(archive_path, cases):
+    """Summarize paired Before/After MAE across seeds from the archived baseline fits."""
+    rows = []
+    with np.load(archive_path) as saved:
+        for case in cases:
+            times = saved["times_s"][saved["sampled"][case].astype(bool)]
+            method, resolution, bandwidth = CONDITIONS[case]
+            for mode_index, mode in enumerate(saved["modes"].tolist()):
+                backends = ["lfp_tensorpipe"] if mode == "fixed_floor" else ["lfp_tensorpipe", "fieldtrip"]
+                fits, masks = [], []
+                for backend in backends:
+                    stem = fit_path(Path("."), backend, case, mode, 0).stem
+                    fits.append(_parameter_values(saved[f"{stem}_parameters"], mode))
+                    masks.append(saved[f"{stem}_qc_pass"].astype(bool))
+                shared = np.logical_and.reduce(masks)[:, None, :] & np.logical_and.reduce(np.isfinite(fits))
+                targets = saved["truth_parameters"][mode_index]
+                for comparison in ([0, 2] if len(fits) == 2 else [0]):
+                    per_state = []
+                    for state, (_, begin, end) in enumerate(STEADY_WINDOWS_S):
+                        sel = time_mask(times, (begin, end))
+                        reference = targets[:, :, state, None] if comparison == 0 else fits[1][:, :, sel]
+                        delta = np.abs(fits[0][:, :, sel] - reference) * ERROR_SCALE[:, None]
+                        valid = shared[:, :, sel]
+                        per_state.append(_divide(np.where(valid, delta, 0.).sum(axis=-1), valid.sum(axis=-1)))
+                    paired = (per_state[0] + per_state[1]) / 2
+                    for name in DISPLAY_PARAMETERS[mode]:
+                        _, q25, median, q75 = _seed_summary(paired[:, PARAMETERS.index(name)])
+                        rows.append((mode, method, resolution, bandwidth, COMPARISONS[comparison],
+                                     name, q25, median, q75))
+    return pd.DataFrame(rows, columns=("mode", "method", "resolution_s", "bandwidth_product",
+                                       "comparison", "parameter", "mae_q25", "mae_median", "mae_q75"))
 
 
 def _score_group(deltas, fits, sources, comparison_names, times, mode, group, table):

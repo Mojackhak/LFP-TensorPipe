@@ -39,7 +39,7 @@ RC_STYLE = {
     "axes.labelsize": 7,
     "xtick.labelsize": 6,
     "ytick.labelsize": 6,
-    "legend.fontsize": 6,
+    "legend.fontsize": 7,
     "pdf.fonttype": 42,
     "axes.unicode_minus": False,
 }
@@ -342,7 +342,7 @@ def _render_metrics_panel(df: pd.DataFrame, destination: Path) -> Path:
             f"{med:.1f}",
             ha="center",
             va="bottom",
-            fontsize=5.5,
+            fontsize=6.0,
             color="#222222",
         )
 
@@ -375,7 +375,7 @@ def _render_metrics_panel(df: pd.DataFrame, destination: Path) -> Path:
         loc="upper left",
         bbox_to_anchor=(0.01, 0.97),
         ncol=4,
-        fontsize=6,
+        fontsize=7,
         frameon=True,
         framealpha=0.90,
         handlelength=1.0,
@@ -457,14 +457,14 @@ def _render_cpu_scaling_panel(df: pd.DataFrame, destination: Path) -> Path:
 
     ax.set_xlim(0.2, 12.8)
     ax.set_xticks(slots_grid)
-    ax.set_ylim(0.0, 74.0)
-    ax.set_yticks((0, 20, 40, 60))
+    ax.set_ylim(0.0, 84.0)
+    ax.set_yticks((0, 20, 40, 60, 80))
     ax.set_xlabel("CPU slots (12-core host)", labelpad=3.0)
     ax.set_ylabel("Wall time (s)", labelpad=4.0)
 
     legend = ax.legend(
         loc="upper right",
-        fontsize=6,
+        fontsize=7,
         frameon=True,
         framealpha=0.90,
         handlelength=1.2,
@@ -484,7 +484,7 @@ def _render_cpu_scaling_panel(df: pd.DataFrame, destination: Path) -> Path:
 
 
 def _render_parameter_scaling_panel(df: pd.DataFrame, destination: Path) -> Path:
-    widths_mm: Sequence[float] = (30.0, 25.0, 25.0, 25.0)
+    widths_mm: Sequence[float] = (30.0, 25.0, 25.0, 28.5)
     gap_mm = 3.0
     box_h_mm = 25.0
     left_mm = 11.0
@@ -590,7 +590,7 @@ def _render_parameter_scaling_panel(df: pd.DataFrame, destination: Path) -> Path
 
     legend = axes[-1].legend(
         loc="upper right",
-        fontsize=6,
+        fontsize=7,
         frameon=True,
         framealpha=0.90,
         handlelength=1.0,

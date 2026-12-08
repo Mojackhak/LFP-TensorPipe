@@ -182,7 +182,7 @@ def render_method(method, values, scales, output):
     panels = []
     for row, (metric, (cmap, norm, ticks)) in enumerate(zip(METRICS, scales)):
         for col, (scenario, amplitude, _) in enumerate(WAVEFORMS):
-            matrix = values.loc[(method, scenario, amplitude), metric].to_numpy().reshape(4, 8)
+            matrix = values.loc[(method, scenario, amplitude), metric].to_numpy().reshape(len(y_values), len(x_values))
             panels.append(panel(fig, col, row, matrix, x_values, y_values, cmap, norm))
         strip(fig, RIGHT_STRIP_X, ROW_BOTTOM[row], RIGHT_STRIP_WIDTH, PANEL_HEIGHT, STRIP_LABELS[row], RIGHT_COLOR, -90)
         colorbar(fig, row, cmap, norm, ticks)

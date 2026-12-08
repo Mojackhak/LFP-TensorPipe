@@ -8,13 +8,14 @@ from pathlib import Path
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from matplotlib.colors import TwoSlopeNorm
+from matplotlib.colors import TwoSlopeNorm, to_rgb
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 from matplotlib.ticker import MaxNLocator, NullLocator
 import numpy as np
 import pandas as pd
 
+from ..viz import defaults as pub
 from ..viz import visualpaper as vp
 from .clinical_build_tensor_benchmark import (
     DEFAULT_OUTPUT,
@@ -25,96 +26,85 @@ from .clinical_build_tensor_benchmark import (
 )
 
 
-FONT = "Arial Unicode MS"
-DPI = 600
+FONT = pub.FONT
+DPI = pub.DPI
 FREQ_TICKS = (2, 5, 10, 20, 50, 75)
+OVERVIEW_FREQ_TICKS = pub.SPARSE_FREQ_TICKS_75
+BAND_SHADOWS_2_75 = pub.BAND_SHADOWS_2_75
+BAND_BOUNDARY_HZ = pub.BAND_BOUNDARIES_HZ
 VENDOR_COLORS = {
-    "Medtronic": "#E64B35",
-    "PINS": "#4DBBD5",
-    "SceneRay": "#00A087",
+    "Medtronic": pub.NPG_PALETTE[0],
+    "PINS": pub.NPG_PALETTE[1],
+    "SceneRay": pub.NPG_PALETTE[2],
 }
-LTP_COLOR = "#E64B35"
-COMP_COLOR = "#3C5488"
+LTP_COLOR = pub.NPG_PALETTE[0]
+COMP_COLOR = pub.NPG_PALETTE[3]
 MASK_GRAY = "#BDBDBD"
 SHADE_GRAY = "#E6E6E6"
-TOP_STRIP_BG = "#D7E3E0"
-RIGHT_STRIP_BG = "#E3DCCF"
+TOP_STRIP_BG = pub.TOP_STRIP_BG
+RIGHT_STRIP_BG = pub.RIGHT_STRIP_BG
 
 OVERVIEW_MAE_PANELS = (
-    ("raw_power", "Raw Power", "MAE (dB)"),
-    ("specparam_periodic", "SpecParam Periodic", "MAE (dB)"),
-    ("specparam_offset", "Aperiodic Offset", "MAE (dB)"),
-    ("specparam_exponent", "Aperiodic Exponent", "MAE"),
-    ("specparam_qc", "SpecParam QC", "Agreement (%)"),
-    ("coh", "Coherence", "MAE"),
-    ("imcoh_abs", "|ImCoh|", "MAE"),
-    ("plv", "PLV", "MAE"),
-    ("ciplv", "ciPLV", "MAE"),
-    ("pli", "PLI", "MAE"),
-    ("wpli", "wPLI", "MAE"),
-    ("psi_beta_low", "PSI (Low β)", "MAE"),
-    ("psi_beta_high", "PSI (High β)", "MAE"),
-    ("trgc", "TRGC", "MAE"),
+    ("raw_power", "Raw Power (dB)"),
+    ("specparam_periodic", "Periodic power"),
+    ("specparam_offset", "Offset"),
+    ("specparam_exponent", "Exponent"),
+    ("specparam_qc", "QC agree. (%)"),
+    ("coh", "Coherence"),
+    ("imcoh_abs", "|ImCoh|"),
+    ("plv", "PLV"),
+    ("ciplv", "ciPLV*"),
+    ("pli", "PLI*"),
+    ("wpli", "wPLI"),
+    ("psi_beta_low", "PSI (low-β)"),
+    ("psi_beta_high", "PSI (high-β)"),
+    ("trgc", "TRGC"),
 )
 
 OVERVIEW_SCATTER_PANELS = (
     ("raw_power", "Raw Power (β, dB)"),
-    ("specparam_periodic", "Periodic (β, dB)"),
-    ("specparam_offset", "Offset (dB)"),
+    ("specparam_periodic", "Periodic power (β)"),
+    ("specparam_offset", "Offset"),
     ("specparam_exponent", "Exponent"),
     ("coh", "Coherence (β)"),
     ("imcoh_abs", "|ImCoh| (β)"),
     ("plv", "PLV (β)"),
-    ("ciplv", "ciPLV (β)"),
-    ("pli", "PLI (β)"),
+    ("ciplv", "ciPLV* (β)"),
+    ("pli", "PLI* (β)"),
     ("wpli", "wPLI (β)"),
-    ("psi_beta_low", "PSI (Low β)"),
-    ("psi_beta_high", "PSI (High β)"),
+    ("psi_beta", "PSI (β)"),
     ("trgc", "TRGC (β)"),
 )
 
 FREQ_METRICS = (
-    ("raw_power", "Raw Power", "MAE (dB)"),
-    ("specparam_periodic", "SpecParam Periodic", "MAE (dB)"),
-    ("coh", "Coherence", "MAE"),
-    ("imcoh_abs", "|ImCoh|", "MAE"),
-    ("plv", "PLV", "MAE"),
-    ("ciplv", "ciPLV", "MAE"),
-    ("pli", "PLI", "MAE"),
-    ("wpli", "wPLI", "MAE"),
-    ("trgc", "TRGC", "MAE"),
+    ("raw_power", "Raw Power (dB)"),
+    ("specparam_periodic", "Periodic power"),
+    ("coh", "Coherence"),
+    ("imcoh_abs", "|ImCoh|"),
+    ("plv", "PLV"),
+    ("ciplv", "ciPLV*"),
+    ("pli", "PLI*"),
+    ("wpli", "wPLI"),
+    ("trgc", "TRGC"),
 )
 
 
-def _style_axis(ax: plt.Axes) -> None:
-    ax.spines["top"].set_visible(False)
-    ax.spines["right"].set_visible(False)
-    ax.spines["left"].set_linewidth(0.60)
-    ax.spines["bottom"].set_linewidth(0.60)
-    ax.tick_params(width=0.60, length=2.8, labelsize=6)
-    ax.grid(False)
+_style_axis = pub.style_1d_axis
+_save_pdf = pub.save_pdf
+_place_global_axis_labels_edge_gap = pub.place_global_axis_labels_edge_gap
 
 
-def _apply_log_freq_axis(ax: plt.Axes, *, axis: str = "x") -> None:
-    if axis == "x":
-        ax.set_xscale("log")
-        ax.set_xlim(2.0, 75.0)
-        ax.set_xticks(FREQ_TICKS, labels=[str(t) for t in FREQ_TICKS])
-        ax.xaxis.set_minor_locator(NullLocator())
-    else:
-        ax.set_yscale("log")
-        ax.set_ylim(2.0, 75.0)
-        ax.set_yticks(FREQ_TICKS, labels=[str(t) for t in FREQ_TICKS])
-        ax.yaxis.set_minor_locator(NullLocator())
-
-
-def _save_pdf(fig: plt.Figure, path: Path) -> Path:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        fig.savefig(path, dpi=DPI, bbox_inches="tight")
-    finally:
-        plt.close(fig)
-    return path
+def _apply_log_freq_axis(
+    ax: plt.Axes, *, axis: str = "x", ticks: tuple[int, ...] = FREQ_TICKS
+) -> None:
+    pub.apply_log_freq_axis(
+        ax,
+        axis=axis,  # type: ignore[arg-type]
+        xlim=(2.0, 75.0),
+        ticks=ticks,
+        show_xticklabels=True,
+        show_band_shadows=False,
+    )
 
 
 def _top_legend_y(layout: dict[str, object], gap_mm: float = 2.0) -> float:
@@ -122,41 +112,85 @@ def _top_legend_y(layout: dict[str, object], gap_mm: float = 2.0) -> float:
     return 1.0 + gap_mm / fig_h_mm
 
 
+def _add_cell_legend(ax_leg: plt.Axes, handles: list[object]) -> None:
+    """Draw a PLOT_PARAMETERS-compliant legend centered inside an empty grid cell."""
+    ax_leg.axis("off")
+    leg = ax_leg.legend(
+        handles=handles,
+        loc="center",
+        ncol=1,
+        fontsize=7.0,
+        frameon=True,
+        framealpha=0.90,
+        handlelength=1.2,
+        handletextpad=0.4,
+        borderpad=0.35,
+        labelspacing=0.25,
+    )
+    pub.style_legend(leg)
+
+
 def _draw_vendor_box(
     ax: plt.Axes,
     df: pd.DataFrame,
     value_col: str,
     *,
-    ylabel: str,
+    ylabel: str | None = None,
     zero_floor: bool = True,
     y_limits: tuple[float, float] | None = None,
+    y_ticks: tuple[float, ...] | None = None,
 ) -> None:
     rng = np.random.default_rng(20261205)
     positions = np.arange(len(VENDOR_ORDER), dtype=float)
     all_vals = []
+    box_w = 0.54
+    cap_half = 0.13  # 0.26 data units total width
+    mean_half = 0.5 * 0.75 * box_w  # 75% of box width (0.405 total)
     for idx, vendor in enumerate(VENDOR_ORDER):
         vals = df.loc[df["vendor"] == vendor, value_col].dropna().to_numpy(dtype=float)
         color = VENDOR_COLORS[vendor]
         if vals.size == 0:
             continue
         all_vals.append(vals)
+        rgba_fill = (*to_rgb(color), 0.30)
         bp = ax.boxplot(
             [vals],
             positions=[idx],
-            widths=0.52,
+            widths=box_w,
             patch_artist=True,
             showfliers=False,
-            medianprops={"color": "#111111", "linewidth": 0.90},
-            whiskerprops={"color": "#333333", "linewidth": 0.60},
-            capprops={"color": "#333333", "linewidth": 0.60},
-            boxprops={"facecolor": color, "edgecolor": "#333333", "linewidth": 0.60, "alpha": 0.55},
+            whis=1.5,
+            medianprops={
+                "color": "#111111",
+                "linewidth": 0.70,
+                "solid_capstyle": "butt",
+                "zorder": 5,
+            },
+            whiskerprops={"color": "#333333", "linewidth": 0.60, "zorder": 3},
+            capprops={"color": "#333333", "linewidth": 0.60, "zorder": 3},
+            boxprops={
+                "facecolor": rgba_fill,
+                "edgecolor": "#333333",
+                "linewidth": 0.60,
+                "zorder": 2,
+            },
         )
-        _ = bp
-        jitter = rng.uniform(-0.14, 0.14, size=vals.size)
+        for cap in bp["caps"]:
+            cap.set_xdata([idx - cap_half, idx + cap_half])
+        mean_val = float(np.mean(vals))
+        ax.plot(
+            [idx - mean_half, idx + mean_half],
+            [mean_val, mean_val],
+            color="#111111",
+            lw=1.00,
+            solid_capstyle="butt",
+            zorder=6,
+        )
+        jitter = rng.uniform(-0.16, 0.16, size=vals.size)
         ax.scatter(
             np.full(vals.size, idx) + jitter,
             vals,
-            s=9,
+            s=4.0,
             color=color,
             edgecolors="#222222",
             linewidths=0.35,
@@ -164,9 +198,14 @@ def _draw_vendor_box(
             alpha=0.90,
         )
     ax.set_xticks(positions, labels=["MDT", "PINS", "SR"])
+    ax.xaxis.set_minor_locator(NullLocator())
     ax.set_xlim(-0.55, len(VENDOR_ORDER) - 0.45)
-    ax.set_ylabel(ylabel, fontsize=7)
-    ax.yaxis.set_major_locator(MaxNLocator(nbins=4))
+    if ylabel:
+        ax.set_ylabel(ylabel, fontsize=7, color="#000000")
+    if y_ticks is not None:
+        ax.set_yticks(y_ticks)
+    else:
+        ax.yaxis.set_major_locator(MaxNLocator(nbins=4))
     if y_limits is not None:
         ax.set_ylim(*y_limits)
     elif all_vals:
@@ -182,24 +221,36 @@ def _draw_vendor_box(
     _style_axis(ax)
 
 
-def _vendor_legend_handles() -> list[Patch]:
+def _vendor_box_legend_handles() -> list[Patch]:
+    labels = {
+        "Medtronic": "Medtronic (MDT)",
+        "PINS": "PINS",
+        "SceneRay": "SceneRay (SR)",
+    }
     return [
-        Patch(facecolor=VENDOR_COLORS[v], edgecolor="#333333", linewidth=0.60, alpha=0.75, label=v)
+        Patch(
+            facecolor=(*to_rgb(VENDOR_COLORS[v]), 0.30),
+            edgecolor="#333333",
+            linewidth=0.60,
+            label=labels[v],
+        )
         for v in VENDOR_ORDER
     ]
 
 
-def _render_overview_mae(df_units: pd.DataFrame, setting_id: str, out_path: Path) -> Path:
+def _render_overview_mae(
+    df_units: pd.DataFrame, setting_id: str, setting_label: str, out_path: Path
+) -> Path:
     sub_s = df_units[df_units["setting_id"] == setting_id]
     nrows, ncols = 3, 5
-    fig, axes, layout = vp._init_box_figure(
+    fig, axes, _ = vp._init_box_figure(
         nrows=nrows,
         ncols=ncols,
         boxsize_mm=(18.0, 25.0),
-        panel_gap_mm=(11.0, 12.0),
+        panel_gap_mm=(12.0, 13.0),
         strip_top_height_mm=4.5,
         strip_right_width_mm=0.0,
-        strip_pad_mm=1.6,
+        strip_pad_mm=2.0,
         x_label_text="",
         y_label_text="",
         axis_label_fontsize=7,
@@ -207,22 +258,26 @@ def _render_overview_mae(df_units: pd.DataFrame, setting_id: str, out_path: Path
         font_family=FONT,
         transparent=True,
     )
-    plt.rcParams["pdf.fonttype"] = 42
     for idx in range(nrows * ncols):
         r, c = divmod(idx, ncols)
         ax = axes[r, c]
         if idx >= len(OVERVIEW_MAE_PANELS):
-            ax.set_visible(False)
             continue
-        key, title, ylabel = OVERVIEW_MAE_PANELS[idx]
+        key, title = OVERVIEW_MAE_PANELS[idx]
         if key == "specparam_qc":
             sub_m = sub_s[sub_s["metric"] == "specparam_periodic"]
             _draw_vendor_box(
-                ax, sub_m, "specparam_qc_agree_pct", ylabel=ylabel, zero_floor=False, y_limits=(0.0, 105.0)
+                ax,
+                sub_m,
+                "specparam_qc_agree_pct",
+                ylabel=None,
+                zero_floor=False,
+                y_limits=(0.0, 105.0),
+                y_ticks=(0.0, 25.0, 50.0, 75.0, 100.0),
             )
         else:
             sub_m = sub_s[sub_s["metric"] == key]
-            _draw_vendor_box(ax, sub_m, "tfr_mae", ylabel=ylabel, zero_floor=True)
+            _draw_vendor_box(ax, sub_m, "tfr_mae", ylabel=None, zero_floor=True)
         vp._add_strips_mm(
             fig,
             np.array([[ax]]),
@@ -231,55 +286,48 @@ def _render_overview_mae(df_units: pd.DataFrame, setting_id: str, out_path: Path
             label_top_bg_color=TOP_STRIP_BG,
             label_fontweight="bold",
             strip_top_height_mm=4.5,
-            strip_pad_mm=1.6,
+            strip_pad_mm=2.0,
         )
 
-    leg = fig.legend(
-        handles=_vendor_legend_handles(),
-        loc="lower center",
-        bbox_to_anchor=(0.5, _top_legend_y(layout, 2.2)),
-        ncol=3,
-        fontsize=6,
-        framealpha=0.90,
-        handlelength=1.2,
-        handletextpad=0.4,
-        borderpad=0.35,
+    _add_cell_legend(axes[-1, -1], _vendor_box_legend_handles())
+    _place_global_axis_labels_edge_gap(
+        fig,
+        axes,
+        x_label=None,
+        y_label=f"Cross-tool MAE / QC agreement ({setting_label})",
+        gap_mm=1.50,
+        fontsize=7.0,
     )
-    leg.get_frame().set_facecolor("white")
-    leg.get_frame().set_edgecolor("#CCCCCC")
-    leg.get_frame().set_linewidth(0.60)
     return _save_pdf(fig, out_path)
 
 
-def _render_overview_beta_agreement(df_units: pd.DataFrame, setting_id: str, out_path: Path) -> Path:
+def _render_overview_beta_agreement(
+    df_units: pd.DataFrame, setting_id: str, setting_label: str, out_path: Path
+) -> Path:
     sub_s = df_units[df_units["setting_id"] == setting_id]
-    nrows, ncols = 3, 5
-    fig, axes, layout = vp._init_box_figure(
+    nrows, ncols = 3, 4
+    fig, axes, _ = vp._init_box_figure(
         nrows=nrows,
         ncols=ncols,
-        boxsize_mm=(25.0, 25.0),
-        panel_gap_mm=(10.5, 12.0),
+        boxsize_mm=(28.0, 23.0),
+        panel_gap_mm=(15.5, 10.5),
         strip_top_height_mm=4.5,
         strip_right_width_mm=0.0,
-        strip_pad_mm=1.6,
-        x_label_text="Comparator (FieldTrip / Brainstorm)",
-        y_label_text="LFP-TensorPipe",
-        x_label_offset_mm=6.0,
-        y_label_offset_mm=9.0,
+        strip_pad_mm=2.0,
+        x_label_text="",
+        y_label_text="",
         axis_label_fontsize=7,
         dpi=DPI,
         font_family=FONT,
         transparent=True,
     )
-    plt.rcParams["pdf.fonttype"] = 42
-    for idx in range(nrows * ncols):
+    for idx, (key, title) in enumerate(OVERVIEW_SCATTER_PANELS):
         r, c = divmod(idx, ncols)
         ax = axes[r, c]
-        if idx >= len(OVERVIEW_SCATTER_PANELS):
-            ax.set_visible(False)
-            continue
-        key, title = OVERVIEW_SCATTER_PANELS[idx]
-        sub_m = sub_s[sub_s["metric"] == key]
+        if key == "psi_beta":
+            sub_m = sub_s[sub_s["metric"].isin(("psi_beta_low", "psi_beta_high"))]
+        else:
+            sub_m = sub_s[sub_s["metric"] == key]
         xs = sub_m["beta_comp_mean"].to_numpy(dtype=float)
         ys = sub_m["beta_ltp_mean"].to_numpy(dtype=float)
         valid = np.isfinite(xs) & np.isfinite(ys)
@@ -289,13 +337,13 @@ def _render_overview_beta_agreement(df_units: pd.DataFrame, setting_id: str, out
             span = max(hi - lo, 1e-4)
             pad = 0.08 * span
             lim = (lo - pad, hi + pad)
-            ax.plot(lim, lim, color="#555555", lw=0.60, ls="--", zorder=1)
+            ax.plot(lim, lim, color="#404040", lw=0.60, ls="--", alpha=0.60, zorder=1)
             for vendor in VENDOR_ORDER:
                 sv = sub_m[sub_m["vendor"] == vendor]
                 ax.scatter(
                     sv["beta_comp_mean"],
                     sv["beta_ltp_mean"],
-                    s=12,
+                    s=7.0,
                     color=VENDOR_COLORS[vendor],
                     edgecolors="#222222",
                     linewidths=0.35,
@@ -315,8 +363,15 @@ def _render_overview_beta_agreement(df_units: pd.DataFrame, setting_id: str, out
                 transform=ax.transAxes,
                 va="top",
                 ha="left",
-                fontsize=5.5,
-                bbox={"facecolor": "white", "edgecolor": "#CCCCCC", "linewidth": 0.45, "alpha": 0.85, "pad": 1.4},
+                fontsize=6.0,
+                color="#000000",
+                bbox={
+                    "boxstyle": "round,pad=0.22",
+                    "facecolor": "#FFFFFF",
+                    "edgecolor": "#CCCCCC",
+                    "linewidth": 0.60,
+                    "alpha": 0.90,
+                },
             )
         ax.xaxis.set_major_locator(MaxNLocator(nbins=4))
         ax.yaxis.set_major_locator(MaxNLocator(nbins=4))
@@ -329,36 +384,58 @@ def _render_overview_beta_agreement(df_units: pd.DataFrame, setting_id: str, out
             label_top_bg_color=TOP_STRIP_BG,
             label_fontweight="bold",
             strip_top_height_mm=4.5,
-            strip_pad_mm=1.6,
+            strip_pad_mm=2.0,
         )
 
-    vp._draw_global_labels_and_title(
+    scatter_handles = [
+        Line2D(
+            [0],
+            [0],
+            linestyle="none",
+            marker="o",
+            markersize=3.0,
+            markerfacecolor=VENDOR_COLORS[v],
+            markeredgecolor="#222222",
+            markeredgewidth=0.35,
+            label=v,
+        )
+        for v in VENDOR_ORDER
+    ]
+    scatter_handles.append(
+        Line2D([0], [0], color="#404040", lw=0.60, ls="--", alpha=0.60, label="Identity (y = x)")
+    )
+    _place_global_axis_labels_edge_gap(
         fig,
-        layout,
-        x_label="Comparator (FieldTrip / Brainstorm)",
-        y_label="LFP-TensorPipe",
-        axis_label_fontsize=7,
-        title=None,
-        font_family=FONT,
+        axes,
+        x_label="Comparator (FieldTrip / Brainstorm*)",
+        y_label=f"LFP-TensorPipe ({setting_label})",
+        gap_mm=1.50,
+        fontsize=7.0,
     )
-    leg = fig.legend(
-        handles=_vendor_legend_handles(),
-        loc="lower center",
-        bbox_to_anchor=(0.5, _top_legend_y(layout, 2.2)),
-        ncol=3,
-        fontsize=6,
-        framealpha=0.90,
-        handlelength=1.2,
-        handletextpad=0.4,
-        borderpad=0.35,
+    pub.place_bottom_legend(
+        fig,
+        axes,
+        scatter_handles,
+        ncol=4,
+        fontsize=7.0,
+        anchor_text_substr="Comparator (FieldTrip / Brainstorm*)",
     )
-    leg.get_frame().set_facecolor("white")
-    leg.get_frame().set_edgecolor("#CCCCCC")
-    leg.get_frame().set_linewidth(0.60)
     return _save_pdf(fig, out_path)
 
 
-def _plot_vendor_freq_mae_axis(ax: plt.Axes, sub_f: pd.DataFrame, ylabel: str) -> None:
+def _plot_vendor_freq_mae_axis(
+    ax: plt.Axes,
+    sub_f: pd.DataFrame,
+    ylabel: str | None = None,
+    *,
+    ticks: tuple[int, ...] = FREQ_TICKS,
+    add_band_shadows: bool = True,
+) -> None:
+    if add_band_shadows:
+        for lo, hi, rgba in BAND_SHADOWS_2_75:
+            ax.axvspan(lo, hi, facecolor=vp._rgba_color(rgba), edgecolor="none", zorder=0)
+        for boundary in BAND_BOUNDARY_HZ:
+            ax.axvline(boundary, color="#404040", lw=0.60, ls=":", alpha=0.60, zorder=1)
     ymax = 0.0
     for vendor in VENDOR_ORDER:
         sv = sub_f[sub_f["vendor"] == vendor]
@@ -371,43 +448,51 @@ def _plot_vendor_freq_mae_axis(ax: plt.Axes, sub_f: pd.DataFrame, ylabel: str) -
         q75 = grp.quantile(0.75).to_numpy(dtype=float)
         color = VENDOR_COLORS[vendor]
         ax.plot(freqs, med, color=color, lw=1.00, label=vendor, zorder=3)
-        ax.fill_between(freqs, q25, q75, color=color, alpha=0.20, linewidth=0, zorder=2)
+        ax.fill_between(
+            freqs, q25, q75, color=color, alpha=0.30, linewidth=0, edgecolor="none", zorder=2
+        )
         ymax = max(ymax, float(np.nanmax(q75)))
-    _apply_log_freq_axis(ax, axis="x")
+    _apply_log_freq_axis(ax, axis="x", ticks=ticks)
     ax.set_ylim(0.0, ymax * 1.15 if ymax > 0 else 1.0)
     ax.yaxis.set_major_locator(MaxNLocator(nbins=4))
-    ax.set_ylabel(ylabel, fontsize=7)
+    if ylabel:
+        ax.set_ylabel(ylabel, fontsize=7, color="#000000")
     _style_axis(ax)
 
 
-def _render_overview_frequency_mae(df_freq: pd.DataFrame, setting_id: str, out_path: Path) -> Path:
+def _render_overview_frequency_mae(
+    df_freq: pd.DataFrame, setting_id: str, setting_label: str, out_path: Path
+) -> Path:
     sub_s = df_freq[df_freq["setting_id"] == setting_id]
     nrows, ncols = 2, 5
-    fig, axes, layout = vp._init_box_figure(
+    fig, axes, _ = vp._init_box_figure(
         nrows=nrows,
         ncols=ncols,
-        boxsize_mm=(30.0, 25.0),
-        panel_gap_mm=(10.5, 12.0),
+        boxsize_mm=(24.0, 25.0),
+        panel_gap_mm=(12.2, 13.0),
         strip_top_height_mm=4.5,
         strip_right_width_mm=0.0,
-        strip_pad_mm=1.6,
-        x_label_text="Frequency (Hz)",
+        strip_pad_mm=2.0,
+        x_label_text="",
         y_label_text="",
-        x_label_offset_mm=5.5,
         axis_label_fontsize=7,
         dpi=DPI,
         font_family=FONT,
         transparent=True,
     )
-    plt.rcParams["pdf.fonttype"] = 42
     for idx in range(nrows * ncols):
         r, c = divmod(idx, ncols)
         ax = axes[r, c]
         if idx >= len(FREQ_METRICS):
-            ax.set_visible(False)
             continue
-        key, title, ylabel = FREQ_METRICS[idx]
-        _plot_vendor_freq_mae_axis(ax, sub_s[sub_s["metric"] == key], ylabel)
+        key, title = FREQ_METRICS[idx]
+        _plot_vendor_freq_mae_axis(
+            ax,
+            sub_s[sub_s["metric"] == key],
+            ylabel=None,
+            ticks=OVERVIEW_FREQ_TICKS,
+            add_band_shadows=True,
+        )
         vp._add_strips_mm(
             fig,
             np.array([[ax]]),
@@ -416,33 +501,19 @@ def _render_overview_frequency_mae(df_freq: pd.DataFrame, setting_id: str, out_p
             label_top_bg_color=TOP_STRIP_BG,
             label_fontweight="bold",
             strip_top_height_mm=4.5,
-            strip_pad_mm=1.6,
+            strip_pad_mm=2.0,
         )
 
-    vp._draw_global_labels_and_title(
+    line_handles = [Line2D([0], [0], color=VENDOR_COLORS[v], lw=1.00, label=v) for v in VENDOR_ORDER]
+    _add_cell_legend(axes[-1, -1], line_handles)
+    _place_global_axis_labels_edge_gap(
         fig,
-        layout,
+        axes,
         x_label="Frequency (Hz)",
-        y_label=None,
-        axis_label_fontsize=7,
-        title=None,
-        font_family=FONT,
+        y_label=f"MAE ({setting_label})",
+        gap_mm=1.50,
+        fontsize=7.0,
     )
-    handles = [Line2D([0], [0], color=VENDOR_COLORS[v], lw=1.00, label=v) for v in VENDOR_ORDER]
-    leg = fig.legend(
-        handles=handles,
-        loc="lower center",
-        bbox_to_anchor=(0.5, _top_legend_y(layout, 2.2)),
-        ncol=3,
-        fontsize=6,
-        framealpha=0.90,
-        handlelength=1.4,
-        handletextpad=0.4,
-        borderpad=0.35,
-    )
-    leg.get_frame().set_facecolor("white")
-    leg.get_frame().set_edgecolor("#CCCCCC")
-    leg.get_frame().set_linewidth(0.60)
     return _save_pdf(fig, out_path)
 
 
@@ -646,7 +717,7 @@ def _render_mean_spectrum(
             fig,
             np.array([[ax]]),
             col_labels=[f"{spec.record_id} ({unit_name})"],
-            label_fontsize=6.5,
+            label_fontsize=7.0,
             label_top_bg_color=TOP_STRIP_BG,
             label_fontweight="bold",
             strip_top_height_mm=4.5,
@@ -671,7 +742,7 @@ def _render_mean_spectrum(
         loc="lower center",
         bbox_to_anchor=(0.5, _top_legend_y(layout, 2.2)),
         ncol=2,
-        fontsize=6,
+        fontsize=7.0,
         framealpha=0.90,
         handlelength=1.4,
         handletextpad=0.4,
@@ -725,7 +796,7 @@ def _render_single_freq_mae(
         title=None,
         font_family=FONT,
     )
-    leg = ax.legend(loc="upper right", fontsize=5.5, framealpha=0.88, handlelength=1.1, borderpad=0.25)
+    leg = ax.legend(loc="upper right", fontsize=7.0, framealpha=0.88, handlelength=1.1, borderpad=0.25)
     leg.get_frame().set_facecolor("white")
     leg.get_frame().set_edgecolor("#CCCCCC")
     leg.get_frame().set_linewidth(0.50)
@@ -906,7 +977,7 @@ def _render_psi_timeseries(archive: dict[str, np.ndarray], setting_id: str, out_
         loc="lower center",
         bbox_to_anchor=(0.5, _top_legend_y(layout, 2.2)),
         ncol=3,
-        fontsize=6,
+        fontsize=7.0,
         framealpha=0.90,
         handlelength=1.4,
         handletextpad=0.4,
@@ -974,46 +1045,89 @@ def _render_psi_pair_mae(df_units: pd.DataFrame, setting_id: str, out_path: Path
     return _save_pdf(fig, out_path)
 
 
-def render(archive_root: Path, figures_root: Path | None = None) -> list[Path]:
-    """Render all Tier 1 and Tier 2 clinical figures from archived NPZ/CSV outputs."""
+def render_overview_setting(
+    archive_root: Path,
+    setting_id: str,
+    figures_root: Path | None = None,
+) -> list[Path]:
+    """Render the three Tier 1 overview PDFs for one kernel setting."""
+    setting = next((s for s in SETTINGS if s.setting_id == setting_id), None)
+    if setting is None:
+        raise ValueError(f"Unknown clinical setting_id: {setting_id!r}")
+    table_dir = archive_root / "tables"
+    ov_dir = (figures_root or (archive_root / "figures")) / "overview"
+    df_units = pd.read_csv(table_dir / "clinical_channel_pair_scores.csv")
+    df_freq = pd.read_csv(table_dir / "clinical_frequency_mae.csv")
+    with plt.rc_context(pub.rc_style()):
+        return [
+            _render_overview_mae(
+                df_units, setting.setting_id, setting.label, ov_dir / f"clinical_overview_mae_{setting.setting_id}.pdf"
+            ),
+            _render_overview_beta_agreement(
+                df_units,
+                setting.setting_id,
+                setting.label,
+                ov_dir / f"clinical_overview_beta_agreement_{setting.setting_id}.pdf",
+            ),
+            _render_overview_frequency_mae(
+                df_freq,
+                setting.setting_id,
+                setting.label,
+                ov_dir / f"clinical_overview_frequency_mae_{setting.setting_id}.pdf",
+            ),
+        ]
+
+
+def render(
+    archive_root: Path, figures_root: Path | None = None, *, overview_only: bool = False
+) -> list[Path]:
+    """Render Tier 1 overview (and optionally Tier 2 per-metric) clinical figures."""
     data_dir = archive_root / "data"
     table_dir = archive_root / "tables"
     fig_root = figures_root or (archive_root / "figures")
-    with np.load(data_dir / "clinical_paired_surfaces.npz", allow_pickle=True) as source:
-        archive = {key: source[key] for key in source.files}
     df_units = pd.read_csv(table_dir / "clinical_channel_pair_scores.csv")
     df_freq = pd.read_csv(table_dir / "clinical_frequency_mae.csv")
 
-    freqs_main = archive["frequencies_main_hz"]
-    freqs_sp = archive["frequencies_specparam_hz"]
+    archive: dict[str, np.ndarray] = {}
+    freqs_main = np.array([])
+    freqs_sp = np.array([])
+    if not overview_only:
+        with np.load(data_dir / "clinical_paired_surfaces.npz", allow_pickle=True) as source:
+            archive = {key: source[key] for key in source.files}
+        freqs_main = archive["frequencies_main_hz"]
+        freqs_sp = archive["frequencies_specparam_hz"]
     paths: list[Path] = []
 
-    with plt.rc_context(
-        {
-            "pdf.fonttype": 42,
-            "font.family": FONT,
-            "savefig.facecolor": "none",
-            "savefig.edgecolor": "none",
-            "savefig.transparent": False,
-        }
-    ):
+    with plt.rc_context(pub.rc_style()):
         for setting in SETTINGS:
             sid = setting.setting_id
             bs_label = "Brainstorm" if setting.method == "morlet" else "FT DPSS + BS"
 
             # Tier 1: Overview
             ov_dir = fig_root / "overview"
-            paths.append(_render_overview_mae(df_units, sid, ov_dir / f"clinical_overview_mae_{sid}.pdf"))
+            paths.append(
+                _render_overview_mae(
+                    df_units, sid, setting.label, ov_dir / f"clinical_overview_mae_{sid}.pdf"
+                )
+            )
             paths.append(
                 _render_overview_beta_agreement(
-                    df_units, sid, ov_dir / f"clinical_overview_beta_agreement_{sid}.pdf"
+                    df_units,
+                    sid,
+                    setting.label,
+                    ov_dir / f"clinical_overview_beta_agreement_{sid}.pdf",
                 )
             )
             paths.append(
                 _render_overview_frequency_mae(
-                    df_freq, sid, ov_dir / f"clinical_overview_frequency_mae_{sid}.pdf"
+                    df_freq,
+                    sid,
+                    setting.label,
+                    ov_dir / f"clinical_overview_frequency_mae_{sid}.pdf",
                 )
             )
+            if overview_only:
+                continue
 
             # Tier 2: Raw Power
             rp_dir = fig_root / "raw_power"
@@ -1135,8 +1249,13 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--archive", type=Path, default=DEFAULT_OUTPUT)
     parser.add_argument("--output", type=Path, default=None)
+    parser.add_argument("--overview-only", action="store_true")
     args = parser.parse_args()
-    rendered = render(args.archive.resolve(), args.output.resolve() if args.output else None)
+    rendered = render(
+        args.archive.resolve(),
+        args.output.resolve() if args.output else None,
+        overview_only=args.overview_only,
+    )
     print(f"Rendered {len(rendered)} publication PDFs.", flush=True)
 
 

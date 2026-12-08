@@ -28,7 +28,7 @@ The parameter sweep uses seed 42 and evaluation replicates 40–59. Each replica
 
 | Method | Horizontal levels | Vertical levels |
 | --- | --- | --- |
-| Template | Minimum R-peak heights 2.5, 4, 5, 5.25, 5.5, 5.75, 6 and 6.5 SD | QRS ±150, QRS ±200, QRS −250/+400 and PQRST −250/+400 ms |
+| Template | Minimum R-peak heights 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5 and 6 SD (uniform 0.5 SD step) | QRS ±150, QRS ±200, QRS −250/+400 and PQRST −250/+400 ms |
 | SVD | The same minimum R-peak heights | Ranks 1, 2, 3 and 4, with a fixed initial QRS window of ±150 ms |
 | Perceive | Template crop thresholds 10, 20, 40, 60, 80, 100, 120 and 200 µV | RR pass fractions 0.85, 0.90, 0.95 and 1.00 |
 
@@ -36,7 +36,7 @@ Template and SVD force negative orientation with a 200 ms baseline and a 300 ms 
 
 R-peak F1 uses one-to-one matching within ±20 ms. Pool event counts over channels within each replicate and average the replicate F1 scores. For QRS attenuation, compute the variance ratio of injected ECG to the cleaned-minus-clean error in the union of the true R −100/+150 ms windows. Use the channel median within each replicate and then the replicate median. Apply the same two medians separately to the mean absolute PSD difference in dB for low beta [13, 20) Hz and high beta [20, 35] Hz. Use a full-record, 1 Hz bandwidth multitaper PSD. The cell table keeps the larger of the resulting two band summaries as the absolute beta error. The plotted beta row is the beta error reduction relative to no cleaning. For each channel, take the larger of the low- and high-beta errors for the uncorrected input and for the cleaned output, and subtract the cleaned value from the uncorrected value. Apply the same two medians. Positive values mean the output is closer to the clean LFP than the uncorrected input, 0 dB means no change and negative values mean added beta error. With clean input the uncorrected error is 0 dB, so any beta distortion appears as a negative value. Clean input has gray N/A panels for F1 and attenuation. Channel-level results include detected and corrected beat counts and the Full PQRST residual P and T RMS.
 
-Run scoring and rendering from the repository root. `reference` scores each uncorrected channel input once per replicate and waveform and writes the 1,120 rows of `ecg_heatmap_reference.csv`. `summarize` reads the replicate scores and this reference, then exports `ecg_heatmap_channels.csv.gz` and the 672 plotted cell records in `ecg_heatmap_values.csv`. Publish the three PDFs and these tables under `/Volumes/VAL/pd/summary/benchmarks/ecg_heatmaps/`.
+Run scoring and rendering from the repository root. `reference` scores each uncorrected channel input once per replicate and waveform and writes the 1,120 rows of `ecg_heatmap_reference.csv`. `summarize` reads the replicate scores and this reference, then exports `ecg_heatmap_channels.csv.gz` and the 728 plotted cell records in `ecg_heatmap_values.csv`. Publish the three PDFs and these tables under `/Volumes/VAL/pd/summary/benchmarks/ecg_heatmaps/`.
 
 ```sh
 conda run -n lfptp python -m paper.pd.validation.ecg_heatmap_stats score --output-root SWEEP --workers 8
@@ -45,7 +45,7 @@ conda run -n lfptp python -m paper.pd.validation.ecg_heatmap_stats summarize --o
 conda run -n lfptp python -m paper.pd.validation.ecg_heatmap_viz SWEEP/ecg_heatmap_values.csv --output-dir FIGURES
 ```
 
-Each method uses 2.5 mm square cells. Separate the two amplitude panels of the same waveform by 1.2 mm and different waveform groups by 2.0 mm. Align each upper waveform strip with the outer edges of its panels. Place both shared axis titles 1.2 mm from the outermost glyph edges of their visible tick labels. Center the vertical title across the three metric rows and keep the parameter ticks horizontal. Crop each PDF to its content with a 0.9 mm margin. The bold method heading sits at upper left.
+Each waveform-amplitude panel is 20.0 × 10.0 mm (9 uniform horizontal cells for Template and SVD; 8 cells of 2.5 mm square for Perceive) so all three method plates align vertically across all seven waveform columns. Separate the two amplitude panels of the same waveform by 1.2 mm and different waveform groups by 2.0 mm. Align each upper waveform strip with the outer edges of its panels. Place both shared axis titles 1.2 mm from the outermost glyph edges of their visible tick labels. Center the vertical title across the three metric rows and keep the parameter ticks horizontal. Crop each PDF to its content with a 0.9 mm margin. The bold method heading sits at upper left.
 
 Place each right-side strip 1.2 mm from the last panel and its colorbar 1.0 mm from the strip. Center two rotated 7 pt lines with a 0.38 mm glyph gap in each 5.2 × 10 mm strip. Use `R-peak` and `F1`, `QRS` and `atten.`, and `β error` and `reduct.` from top to bottom. The three colorbars match their row strips in height. Place the horizontal `dB` label above both the QRS attenuation and beta error reduction bars. The dimensionless F1 bar runs from 0 to 1 and uses `viridis`. Attenuation and beta error reduction use `cm.vik` centered at 0 dB. Numeric color limits are shared across methods. The attenuation scale is symmetric and rounds its outer limit up to include all plotted values. The beta error reduction scale rounds its negative and positive limits up separately, so the small negative values remain visible.
 
@@ -53,11 +53,11 @@ The PDFs contain the data, scale and axis labels. Figure styling reads the cell 
 
 ## ECG waveform and PSD examples
 
-Replay the single stationary 80 µV QRS case from seed 42, replicate 40, channel `ch01`, at 500 Hz for 60 s. The replay uses the paired clean LFP, its negative ECG injection and the cleaner used by the heatmap sweep. The selected cells are Template at 2.5 SD with PQRST −250/+400 ms, SVD at 2.5 SD with two components and a ±150 ms window, and Perceive at a 20 µV template crop threshold and 0.95 RR pass fraction. The contrast settings change only the Perceive pass fraction to 0.85 or the SVD minimum peak height to 5.75 SD. Check the detected and corrected event counts, QRS attenuation and both beta errors against the corresponding channel records before rendering.
+Replay the single stationary 80 µV QRS case from seed 42, replicate 40, channel `ch01`, at 500 Hz for 60 s. The replay uses the paired clean LFP, its negative ECG injection and the cleaner used by the heatmap sweep. The selected cells are Template at 2.5 SD with PQRST −250/+400 ms, SVD at 2.5 SD with two components and a ±150 ms window, and Perceive at a 20 µV template crop threshold and 0.95 RR pass fraction. The contrast settings change only the Perceive pass fraction to 0.85 or the SVD minimum peak height to 6 SD. Check the detected and corrected event counts, QRS attenuation and both beta errors against the corresponding channel records before rendering.
 
-`ecg_waveforms_psd.pdf` has one row per method. Center the time-domain view on the true R peak nearest 30 s and overlay the contaminated input, each selected output and the clean LFP. `ecg_detection_examples.pdf` has two rows. For the false correction row, center the time view on the unmatched actual 0.85 Perceive correction nearest 30 s that has no selected-setting correction within ±20 ms. For the missed R row, center it on the true R peak nearest 30 s that the 5.75 SD SVD setting misses and the selected setting corrects. Put the comparison output in orange. In both figures, use −250 to +400 ms for the time view. Draw dotted guides at the true R peaks. Use correction samples to select the event windows.
+`ecg_waveforms_psd.pdf` has one row per method (`Fig. 5D`). Center the time-domain view on the true R peak nearest 30 s and overlay the contaminated input, each selected output and the clean LFP. For the two detection-contrast examples (`Supp. Fig. S4D–E`), export two separate horizontal `1×2` PDFs (`ecg_false_correction_example.pdf` and `ecg_missed_r_example.pdf`) so they sit side by side across `190 mm`. For `ecg_false_correction_example.pdf` (`S4D`), center the time view on the unmatched actual 0.85 Perceive correction nearest 30 s that has no selected-setting correction within ±20 ms. For `ecg_missed_r_example.pdf` (`S4E`), center it on the true R peak nearest 30 s that the 6 SD SVD setting misses and the selected setting corrects. Put the comparison output in orange. In all three figures, use −250 to +400 ms for the time view, draw dotted guides at the true R peaks, and use correction samples to select the event windows.
 
-Use the benchmark multitaper scorer on each complete 60 s trace at 1 Hz bandwidth. Draw the native bins from 1 to 60 Hz on a log frequency axis and express the PSD in dB relative to 1 µV²/Hz. Apply the publication spectral preset's grey shade ramp to 1–4, 4–8, 8–13, 13–20, 20–35 and 35–60 Hz. Use 0.60 pt dotted `#404040` guides at 4, 8, 13, 20, 35 and 60 Hz with opacity 0.60. Set common time-domain and PSD ordinate limits across methods and contrasts. Use −30 dB or lower as the PSD lower limit to leave room for the legend. Use 30 × 25 mm plotting boxes, 3 mm between rows and 12 mm between columns. The publication preset uses Arial Unicode MS, 7 pt axis and facet labels, 6 pt ticks and legend, 1 pt curves and 0.60 pt axes and guides. Use grey-green top strips and warm grey right strips. Place a shared legend with compact labels in the lower-left corner of the first PSD box of each figure. Export transparent single-page vector PDFs.
+Use the benchmark multitaper scorer on each complete 60 s trace at 1 Hz bandwidth. Draw the native bins from 1 to 60 Hz on a log frequency axis and express the PSD in dB relative to 1 µV²/Hz. Apply the publication spectral preset's grey shade ramp to 1–4, 4–8, 8–13, 13–20, 20–35 and 35–60 Hz. Use 0.60 pt dotted `#404040` guides at 4, 8, 13, 20, 35 and 60 Hz with opacity 0.60. Set common time-domain and PSD ordinate limits across methods and contrasts. Use −30 dB or lower as the PSD lower limit to leave room for the legend. Use 30 × 22 mm plotting boxes for `ecg_waveforms_psd.pdf` (3 mm between rows, 12 mm between columns) and 28 × 22 mm plotting boxes (11.5 mm between columns, bottom horizontal 7 pt legend) for `ecg_false_correction_example.pdf` and `ecg_missed_r_example.pdf` so both sit at 1:1 native scale side by side on `Figure_S4.ai`. The publication preset uses Arial Unicode MS, 7 pt axis, facet-strip, and legend labels, 6 pt ticks, 1 pt curves and 0.60 pt axes and guides. Use grey-green top strips and warm grey right strips. Export transparent single-page vector PDFs.
 
 ```sh
 conda run -n lfptp python -m paper.pd.validation.ecg_examples \
@@ -65,7 +65,7 @@ conda run -n lfptp python -m paper.pd.validation.ecg_examples \
     --output-dir FIGURES
 ```
 
-Publish the two PDFs in the benchmark `figures/` directory. The command reads the archived channel scores, reconstructs this one input and applies the five specified settings.
+Publish the three PDFs in the benchmark `figures/` directory. The command reads the archived channel scores, reconstructs this one input and applies the five specified settings.
 
 ## Merge
 
@@ -73,10 +73,27 @@ Publish the two PDFs in the benchmark `figures/` directory. The command reads th
 
 - Responsibility: backend for collecting feature inventory from
   `derivatives/lfptensorpipe/sub-*/.../features/**/*.pkl`, normalizing merge
-  specs, simplifying table schemas, filtering region and phase combinations,
-  and exporting named paper tables under `{project}/summary/table/{name}/...`.
+  specs, simplifying table schemas, filtering region and phase combinations
+  (including unordered connectivity metric `imcoh_abs` with `fisherz`
+  preprocessing transform), combining multi-record `Stand` observations in
+  `motor` (`gait/stand` + `standing/stand`) via duration-weighted native
+  sufficient statistics equivalent to concatenating both records into one, and
+  exporting named paper tables under `{project}/summary/table/{name}/...`.
+- Multi-record `Stand` combination: when a subject contributes both
+  `gait/stand` and `standing/stand` to the `motor` `Stand` phase, overlapping
+  `(Subject, Channel[, Band], Phase, Lat)` entries are combined using each
+  source record's native tensor and accepted `concat_warper` alignment segments
+  (piecewise native time-frequency integration in the metric's reduction domain
+  for `mean-scalar` and `mean-spectral`, additive native `valid_duration` /
+  `burst_duration` / `event_count` / `log10`-amplitude integrals for Burst
+  `{mean,rate,duration,occupancy}-scalar`, and sequential elapsed-time
+  concatenation for `na-raw` and `mean-trace`). Channels present in only one
+  record (for example when marked bad in `standing`) retain that record's
+  value directly.
 - Inputs: project root, merge spec and region or phase rules from
-  `paper/pd/specs.py`, and source feature pickles.
+  `paper/pd/specs.py`, source feature pickles, and (when combining multiple
+  records for the same subject and phase) their native tensor, alignment, and
+  feature run logs.
 - Outputs: merged `.pkl` tables, sibling `.xlsx` files for scalar tables, and
   a `MergeReport` for interactive review.
 - Workflow position: first paper-level consolidation step before preprocessing.
@@ -92,6 +109,8 @@ Publish the two PDFs in the benchmark `figures/` directory. The command reads th
 - Workflow position: interactive launcher for the merge stage.
 
 ## Preprocessing
+
+Nested table summaries align observations within each subject, channel, band and phase group. Each group keeps its own time and frequency coordinates. A single input trace or matrix keeps all of its samples. Rebuild summaries and their transforms only for tables whose group grids changed.
 
 ### `paper/pd/preproc/aggregate.py`
 
@@ -128,6 +147,8 @@ Native Burst `occupancy-scalar` tables contain percentages. The PD preprocessing
 
 ### `paper/pd/preproc/cycle_trace_export.py`
 
+Shifted gait traces and their pointwise statistics share circular gap filling, LOWESS with a neighborhood of 5% of one 500-sample cycle, and five-sample block means at 0.5%, 1.5%, through 99.5%. Channel counts refer to distinct subject–channel pairs within each metric, band and region. Changes to the smoother require a new long table, pointwise fits, interval tables and shifted trace figures. A channel-count correction alone updates only the parameter table.
+
 - Responsibility: flattens shifted cycle trace tables, fills NaN gaps, applies
   circular LOWESS smoothing, downsamples traces to 100 cycle bins, and writes
   shared CSV inputs for interval-based analyses.
@@ -157,7 +178,11 @@ Native Burst `occupancy-scalar` tables contain percentages. The PD preprocessing
 
 - Responsibility: prepares the representative Sub-014 medication burst example
   by selecting one subject, applying a `log10` transform, cropping the
-  60 to 120 second window, ordering channels and phases, and optionally
+  60 to 120 second window, ordering channels and phases, mapping discrete band
+  labels via canonical Greek `BAND_DISPLAY_LABELS` (`δ, θ, α, low-β, high-β, γ`)
+  from `paper/pd/viz/defaults.py`, labeling panel top strips with the channel's
+  anatomical region and medication phase (`{Region}-{Phase}`, e.g., `STN-Off` /
+  `STN-On` and `SNr-Off` / `SNr-On`) when `Region` is present, and optionally
   rendering channel-wise PDFs.
 - Inputs: the merged med burst raw table
   `{project}/summary/table/med/burst/na-raw.pkl` or a previously exported
@@ -197,9 +222,13 @@ Native Burst `occupancy-scalar` tables contain percentages. The PD preprocessing
 
 ### `paper/pd/stats/run_scalar.R`
 
+Each band owns its input snapshot and model exports. Both the fit and the figure use the observations as stored in the band workbook. Compare the parsed model columns of the previous and candidate snapshots at the same Excel serialization precision. A removed band or one with at most three usable observations retires its previous fitted outputs and figures. Changes to the model columns retire the affected band's previous contrasts before the new snapshot is published.
+
 - Responsibility: fits `lmer` and `rlmer` models for scalar and spectral
-  summaries across the cycle, med, motor, and turn sections, then exports
-  diagnostics and EMM or Tukey outputs.
+  summaries across the `cycle`, `med`, `motor`, and `turn` sections (covering
+  all 12 metrics: 4 local + 8 connectivity including `imcoh_abs`), then exports
+  diagnostics and EMM or Tukey outputs. Accepts `--project-root PATH` (default
+  `/Users/mojackhu/Research/pd`) and `--jobs N`.
 - Inputs: preprocessed `*scalar_summary_trans.xlsx` workbooks under
   `{project}/summary/table/{section}/{metric}/...`.
 - Outputs: per-band analysis folders containing `input_band.xlsx`,
@@ -210,8 +239,10 @@ Native Burst `occupancy-scalar` tables contain percentages. The PD preprocessing
 ### `paper/pd/stats/run_cycle_interval_fit.R`
 
 - Responsibility: reads the shared cycle trace CSV input, fits timepoint-wise
-  `lmer` and `rlmer` models for local and connectivity metrics, and exports
-  deviation estimates with significance metadata.
+  `lmer` and `rlmer` models for local (`aperiodic`, `periodic`, `raw_power`)
+  and connectivity (`coherence`, `imcoh_abs`, `wpli`, `ciplv`, `pli`, `plv`,
+  `psi`, `trgc`) metrics, and exports deviation estimates with significance
+  metadata.
 - Inputs:
   `{project}/summary/table/cycle/preprocessed/cycle_trace_long.csv`.
 - Outputs:
@@ -220,8 +251,11 @@ Native Burst `occupancy-scalar` tables contain percentages. The PD preprocessing
 
 ### `paper/pd/stats/run_cycle_interval_postprocess.R`
 
+A reported window requires at least five consecutive one-percent bins with the same direction. Missing bin centers break a window. A circular window joins only across the 99.5% and 0.5% centers.
+
 - Responsibility: converts timepoint-wise interval statistics into contiguous
-  candidate windows and final interval summaries for `lmer`, `rlmer`, and
+  candidate windows (`periodic`, `coherence`, `imcoh_abs`, `ciplv`, `wpli`,
+  `trgc`, `psi`) and final interval summaries for `lmer`, `rlmer`, and
   joint-significance criteria.
 - Inputs: `cycle_timepoint_deviation.csv`.
 - Outputs:
@@ -237,43 +271,93 @@ Native Burst `occupancy-scalar` tables contain percentages. The PD preprocessing
 
 ## Visualization
 
+Faceted scalar plots accept the scalar renderer's options. All region-coded trace curves, strip keys and significance bars share one ordering. Burst amplitude is the log10 of the threshold multiple. Named-band heatmaps use a linear categorical axis with one labeled row per band. Numerical spectra use the frequency axis in Hz.
+
 ### `paper/pd/viz/visualpaper.py`
 
 - Responsibility: publication plotting backbone migrated from
   `lfptensorpipe.viz.visualdf` and extended for manuscript figures. Preserves
-  the deterministic millimeter `boxsize` layout engine, `top`/`right` facet
-  strips, single/double/triple interaction scalar, series, heatmap, fit,
-  Prism boxplot, and well-heatmap APIs, while adding row/column axis-sharing
-  controls and `plot_faceted_matrix_grid` for faceted compliance and summary
-  matrices.
+  the deterministic millimeter `boxsize` layout engine, `top`/`right` opaque
+  facet strips (using explicit opaque `Rectangle` patches so transparent PDF
+  export retains strip fills), single/double/triple interaction scalar, series,
+  heatmap (with 600 dpi rasterized `pcolormesh`, colorbar gradient solids,
+  `#EFEFEF` masked/NaN cells, and calibrated `1.50 mm` edge-to-edge X/Y/Z axis
+  titles), fit, Prism boxplot, and well-heatmap APIs, while supporting
+  `PLOT_PARAMETERS.md` §1–2 styling (`0.60 pt` spines/ticks, `2.5 pt` outward
+  ticks, hidden minor ticks on log/categorical axes, `#333333` Boxplot outlines
+  with `#222222`-outlined points, §1.7 white `#CCCCCC` legend frames, and §2.3
+  top-of-panel significance interval bars).
 - Inputs: tidy or nested `DataFrame` tables, physical `boxsize` `(w_mm, h_mm)`,
   `panel_var` (top strip), `facet_var` (right strip), and styling parameters.
 - Outputs: matplotlib `Figure` instances sized deterministically from panel
   geometry and strip/label margins.
 - Workflow position: shared visualization backbone consumed by
-  `paper/pd/viz/defaults.py` and `paper/pd/validation/import_viz.py`.
+  `paper/pd/viz/defaults.py`, active streamlined benchmark visualizers, and
+  `paper/pd/validation/import_viz.py`.
 
 ### `paper/pd/viz/defaults.py`
 
-- Responsibility: central plot styling and wrapper layer for scalar, spectral,
-  trace, and raw figures built on `paper.pd.viz.visualpaper`.
+- Responsibility: single source of truth for [PLOT_PARAMETERS.md](PLOT_PARAMETERS.md)
+  publication style constants (`FONT`, `DPI`, `TOP_STRIP_BG`, `RIGHT_STRIP_BG`,
+  ordered 10-color `NPG_PALETTE`, canonical Greek `BAND_DISPLAY_LABELS`,
+  `BAND_BOUNDARIES_HZ`, `BAND_SHADOWS_2_75`, `BAND_SHADOWS_2_95`,
+  `SPARSE_FREQ_TICKS_75`, `SPARSE_FREQ_TICKS_95`) and shared Matplotlib layout
+  primitives (`rc_style`, `style_1d_axis`, `apply_log_freq_axis`,
+  `add_opaque_top_strip`, `add_opaque_right_strip`,
+  `visible_inbounds_tick_bboxes`, `place_global_axis_labels_edge_gap`,
+  `place_colorbar_label_edge_gap`, `place_per_axis_ylabel_edge_gap`,
+  `place_per_axis_xlabel_edge_gap`, `style_legend`, `place_bottom_legend`,
+  `save_pdf`), together with the PD cohort wrapper layer
+  (`plot_scalar_wrapper`, `plot_series_wrapper`, `plot_raw_wrapper`) aligned to
+  [PLOT_PARAMETERS.md](PLOT_PARAMETERS.md) (ordered NPG palette, `#D7E3E0` top
+  / `#E3DCCF` right strips, canonical `low-β` / `high-β` band text,
+  `imcoh_abs-mean` Fisher-z label, `Arial Unicode MS`, inside-box `6 pt`
+  legends, `0.60`/`0.70`/`1.00 pt` stroke hierarchy, `#333333` Boxplot outlines
+  with EMM line + 95% CI + Tukey brackets and no redundant raw-mean dashed line,
+  `med` `2–75 Hz` / `cycle`–`motor`–`turn` `4–75 Hz` sparse log-frequency axes
+  with band boundary guides, colormap-locked heatmap guide colors, and optional
+  §2.3 significance interval bars).
 - Inputs: prepared analysis tables, plot role variables, parameter labels, and
   section-specific config.
-- Outputs: matplotlib figures saved to disk, typically as PDF files.
-- Workflow position: reusable plotting backend used by scripted figures and
-  example rendering.
+- Outputs: matplotlib figures saved to disk as transparent 600 dpi TrueType PDFs.
+- Workflow position: shared style/primitive module imported by both PD cohort
+  plotting (`paper/pd/viz/run_viz.py`, `paper/pd/examples/med/workflow.py`) and
+  active streamlined benchmark renderers
+  (`synthetic_build_tensor_overview_viz.py`, `reref_viz.py`,
+  `clinical_build_tensor_viz.py`).
 
 ### `paper/pd/viz/run_viz.py`
 
-- Responsibility: defines visualization specs for cycle, med, motor, and turn
-  analyses, discovers matching workbooks, and runs plotting tasks sequentially
-  or in parallel.
+- Responsibility: declarative Python Spec CLI (`VIZ_SPECS`, `--all`,
+  `--section`, `--spec`, `--jobs`, `--project-root`) for PD cohort `cycle`,
+  `med`, `motor`, `turn`, and `turn_stack` analyses across all 12 metrics
+  (4 local + 8 connectivity including `imcoh_abs`), automatically overlaying
+  significant `cycle_timepoint_rlmer_intervals.csv` windows on shifted `cycle`
+  trace plots per [PLOT_PARAMETERS.md](PLOT_PARAMETERS.md) §2.3 when present.
 - Inputs: preprocessed `.xlsx` and `.pkl` tables plus selected spec names or
   section names.
 - Outputs: exported scalar, spectral, trace, and raw figure sets generated by
   the plotting wrappers in `paper/pd/viz/defaults.py`.
-- Workflow position: main batch figure-generation entrypoint after
-  preprocessing and statistical export.
+- Workflow position: main batch figure-generation entrypoint for the PD cohort
+  after preprocessing and statistical export.
+
+### `paper/pd/viz/run_benchmark_viz.py`
+
+- Responsibility: unified declarative Python Spec CLI (`BENCHMARK_VIZ_SPECS`,
+  `--all`, `--section`, `--spec`, `--list`, `--benchmarks-root`) mirroring
+  `paper/pd/viz/run_viz.py` for the 29 active streamlined benchmark PDFs across
+  three sections (`synthetic_overview`, `reref`, `clinical_overview`). Enables
+  selective single-spec regeneration without triggering unrelated benchmark
+  figures, while keeping the archived historical benchmark scripts and the
+  three legacy visualization YAMLs (`configs/viz/{sync,filter,ecg}_validation.yaml`)
+  untouched for replay compatibility.
+- Inputs: archived benchmark tables and arrays under
+  `/Volumes/VAL/pd/summary/benchmarks/`.
+- Outputs: selected streamlined benchmark PDFs exported by
+  `synthetic_build_tensor_overview_viz.py`, `reref_viz.py`, and
+  `clinical_build_tensor_viz.py`.
+- Workflow position: single CLI entrypoint for selectively or fully redrawing
+  the active streamlined benchmark figures.
 
 ## Validation
 
@@ -504,7 +588,7 @@ PYTHONPATH=src python -m paper.pd.validation.burst_benchmark --output-root "$bur
 PYTHONPATH=src python -m paper.pd.validation.burst_viz "$burst_output"
 ```
 
-Use `--replicate 1` with the compute command for a one-seed check. The benchmark archives truth, scores, and threshold replay checks under `data/`. The renderer writes `burst_waveform_truth.pdf` and `burst_detection_snr_transition.pdf` under `figures/`. The full run is archived under `/Volumes/VAL/pd/summary/benchmarks/build_tensor/burst/`.
+Use `--replicate 1` with the compute command for a one-seed check. The benchmark archives truth, scores, and threshold replay checks under `data/`. The renderer writes `burst_waveform_truth.pdf` and `burst_detection_snr_transition.pdf` under `figures/` following [PLOT_PARAMETERS.md](PLOT_PARAMETERS.md) via shared primitives in `paper/pd/viz/defaults.py`: canonical Section 2.1 Tukey boxplots (`width = 0.54`, `cap = 0.26`, NPG 30% fill, `#333333` `0.60 pt` borders/whiskers, `#111111` `0.70 pt` 100% median and `1.00 pt` 75% mean lines, `s = 4.0` `#222222`-outlined dots), 6-slot paired `(Threshold only, Threshold + 2-cycle gate)` boxplots with `#777777` `0.45 pt` `alpha = 0.70` paired lines and `o`/`s` markers in `Short transients (/5)`, `4.5 mm` opaque top/right facet strips, dynamic tick-aware horizontal panel gaps, one framed bottom legend (`Patch` swatches for `A/B/C` and outlined `o`/`s` gate markers), and calibrated `1.50 mm` axis-title edge gaps on `burst_waveform_truth.pdf`. Editing `burst_viz.py` invalidates only the two exported PDFs (not upstream `data/` tables). The full run is archived under `/Volumes/VAL/pd/summary/benchmarks/build_tensor/burst/`.
 
 #### Burst masking across 20 clean records and 20 contamination phases
 
@@ -750,13 +834,26 @@ strict `BAD`/`EDGE` support-radius masks with estimator finite boundaries.
     `paper/pd/validation/run_fieldtrip_clinical.m` archive matched inputs, paired
     estimates, and summary tables under
     `/Volumes/VAL/pd/summary/benchmarks/build_tensor/clinical/{data,tables}/`.
-  - `paper/pd/validation/clinical_build_tensor_viz.py` (`render`) reads only archived
+  - `paper/pd/validation/clinical_build_tensor_viz.py` (`render`, supporting
+    `--overview-only` for the six Tier 1 overview figures) reads only archived
     `.npz` and `.csv` outputs to generate publication PDFs under
     `/Volumes/VAL/pd/summary/benchmarks/build_tensor/clinical/figures/{overview,raw_power,specparam,connectivity}/`
-    following [publication plot parameters](PLOT_PARAMETERS.md) (log frequency ticks
-    `2, 5, 10, 20, 50, 75 Hz`, ordered NPG vendor palette `#E64B35` Medtronic /
-    `#4DBBD5` PINS / `#00A087` SceneRay, `#BDBDBD` masked regions). Editing figure
-    styling invalidates only `render`.
+    following [publication plot parameters](PLOT_PARAMETERS.md): Arial Unicode MS
+    (`pdf.fonttype = 42`, `7 pt` axis / bold `#D7E3E0` top-strip / legend labels
+    with `2.0 mm` pad, `6 pt` ticks and callouts, strict `>= 6 pt` floor), `1.50 mm` edge-to-edge
+    global axis-label gaps, ordered NPG vendor palette (`#E64B35` Medtronic /
+    `#4DBBD5` PINS / `#00A087` SceneRay), and transparent 600 dpi vector PDF
+    export. The six Tier 1 overview PDFs keep total exported width `<= 190 mm`,
+    encode the kernel setting (`Morlet 0.3 s` or `Multitaper 5 s, P = 6`) in the
+    shared y-axis label, and use `(18, 25) mm` (`3×5` MAE boxplots with `0.30`
+    fill, median `0.70 pt`, mean `1.00 pt`, `s = 4` points, legend in the
+    bottom-right empty cell), `(28, 23) mm` (`3×4` beta agreement scatter with
+    pooled `low-β` + `high-β` `PSI (β)`, `15.5 mm` horizontal gap, and centered
+    horizontal bottom legend, matching the exact `28 × 23 mm` box size and
+    4-column pitch of `Fig. 6B–C`), and `(24, 25) mm` (`2×5`
+    frequency MAE lineplots with `band_shadows`, log ticks
+    `2, 4, 8, 13, 35, 75 Hz`, and legend in the bottom-right empty cell).
+    Editing figure styling invalidates only `render`.
 
 ```sh
 clinical_out="/Volumes/VAL/pd/summary/benchmarks/build_tensor/clinical"
@@ -766,4 +863,124 @@ conda run -n lfptp env PYTHONPATH=src python -m paper.pd.validation.clinical_bui
 conda run -n lfptp env PYTHONPATH=src python -m paper.pd.validation.clinical_build_tensor_benchmark compute-brainstorm --output "$clinical_out" --fieldtrip-root ~/Github/fieldtrip --brainstorm-root ~/Github/brainstorm3
 conda run -n lfptp env PYTHONPATH=src python -m paper.pd.validation.clinical_build_tensor_benchmark score --output "$clinical_out"
 conda run -n lfptp env PYTHONPATH=src python -m paper.pd.validation.clinical_build_tensor_viz --archive "$clinical_out"
+```
+
+## Streamlined synthetic Build Tensor, Masking, Filter F3, and re-referencing publication figures
+
+To condense the archived synthetic Build Tensor (`raw_power`, `specparam`, `burst`,
+8 connectivity metrics), shared annotation masking (48 conditions), Filter F3
+(`BAD`-boundary isolation), and clinical multi-reference re-referencing outputs
+into `<= 190 mm` publication-ready vector PDFs strictly compliant with
+[publication plot parameters](PLOT_PARAMETERS.md) (homogeneous canvases per
+Section 1.1, Arial Unicode MS `7 pt` axis / bold `#D7E3E0` top and `#E3DCCF`
+right opaque facet strips with `2.0 mm` padding, `6 pt` ticks / inside-box
+legends / callouts, outward `0.60 pt × 2.5 pt` ticks with `1.0 pt` pad,
+`1.50 mm` calibrated edge-to-edge axis-label spacing, ordered NPG palette,
+lowercase Greek band names `δ, θ, α, low-β, high-β, γ`, 6-band `band_shadows`,
+and 600 dpi transparent vector PDF export):
+
+- **`paper/pd/validation/synthetic_build_tensor_overview_viz.py`** reads
+  already-archived CSV, NPZ, JSON, PKL, and MAT outputs under
+  `/Volumes/VAL/pd/summary/benchmarks/` (recomputing only the bandpass-only
+  `1–200 Hz` FIR traces for `fig5_filter_f3_compact.pdf` and pure FIR-notch
+  `50/100/150 Hz` traces for `filter_f3_boundary_isolation.pdf` from archived
+  `filter_validation/inputs/f3_global_{step,spike}.mat` alongside their
+  archived FieldTrip `firws` references) and exports streamlined overview and
+  main-figure (`Fig. 5`) PDFs under
+  `/Volumes/VAL/pd/summary/benchmarks/build_tensor/synthetic_overview/figures/`
+  plus the single-page Filter F3 boundary-isolation PDF under
+  `/Volumes/VAL/pd/summary/benchmarks/filter_validation/diagnostics/f3_boundary/`:
+  - `synthetic_overview_mae_morlet_0p3s.pdf`,
+    `synthetic_overview_mae_multitaper_5s_p6.pdf`, and
+    `synthetic_overview_mae_all6_settings.pdf` (`Supp. Fig. S5`, 10 spectral
+    and connectivity metrics across canonical kernels with two-line centered
+    x-tick labels and all 6 kernel settings with 90° vertically centered
+    x-tick labels);
+  - `synthetic_overview_steady_morlet_0p3s.pdf` and
+    `synthetic_overview_frequency_mae_canonical.pdf` (`Supp. Fig. S6`, 10-metric
+    Before/After steady-state recovery and frequency-resolved MAE);
+  - `synthetic_overview_specparam_modes_periodic.pdf`,
+    `synthetic_overview_specparam_modes_aperiodic.pdf`, and
+    `synthetic_overview_specparam_smoothing.pdf` (`Supp. Fig. S7`, SpecParam
+    `fixed`/`knee`/`fixed_floor` recovery and smoothing trade-offs);
+  - `synthetic_overview_masking_summary.pdf` (current Illustrator revision,
+    benchmark Figure S10G, available through the existing S9 renderer spec).
+    It shows 48 tensor-output comparisons and four SpecParam pre-fit diagnostics.
+    Each pre-fit point uses the maximum absolute contaminated-to-clean input
+    power difference in dB over the 20 contamination phases for that setting.
+  - `filter_f3_boundary_isolation.pdf` (`Supp. Fig. S3E`, compact `1×3`
+    pure FIR-notch `50/100/150 Hz` global `BAD step leakage`, `BAD spike
+    leakage` with matched FieldTrip `firws` `bsfilter` references from
+    `filter_validation/external/f3_global_{step,spike}_notch.mat`, and
+    `Clean seg. (EDGE)` on unified `0–3.5 s` showing the light-gray
+    `3.30 s` `EDGE_filter` guard zone; all three panels plot `20 ms`
+    [10-sample, one `50 Hz` cycle] upper peak envelopes over translucent
+    `20 ms` min–max carrier-oscillation bands);
+  - Main-figure `Fig. 5` native `1:1` panels (`Morlet 0.3 s` canonical kernel):
+    `fig5_filter_f3_compact.pdf` (bandpass-only `1–200 Hz` FIR `BAD step
+    leakage` with matched FieldTrip `firws` bandpass reference from
+    `filter_validation/external/f3_global_step_bandpass.mat` and `Clean seg.
+    (EDGE)` on `0–2 s` showing the light-gray `1.65 s` `EDGE_filter` guard
+    zone),
+    `fig5_representative_curves.pdf`
+    (`Raw Power`, `Periodic power`, undirected `Coherence`, directed `TRGC`),
+    `fig5_burst_compact.pdf` (`Event F1` and `Occupancy bias`), and
+    `fig5_all10_mae_strip.pdf`.
+- **`paper/pd/validation/reref_artifact_viz.py`** renders the three standalone
+  within-vendor SceneRay IPG-case artifact panels for `Supp. Fig. S16`
+  (`fig0a_case_ecg_examples.pdf`, `fig0b_case_emg_waveforms.pdf`, and
+  `fig0c_case_emg_spectrograms.pdf`) directly from preprocessed
+  `preproc/{filter,finish}/raw.fif` waveforms under
+  `/Volumes/VAL/pd/derivatives/lfptensorpipe/` to
+  `/Volumes/VAL/pd/summary/benchmarks/rereference/figures/` following
+  [PLOT_PARAMETERS.md](PLOT_PARAMETERS.md). Editing these renderers invalidates
+  only the three `fig0*` PDFs and leaves all summary tables and downstream
+  re-referencing plots untouched.
+- **`paper/pd/validation/reref_viz.py`** renders the supplementary
+  re-referencing figures (`fig2_spectral_profiles_and_specparam.pdf` with
+  `PINS4` in the last column, `fig3_spectral_floor_and_agreement.pdf` as 1×4
+  `Supp. Fig. S17B–E`, `fig5_connectivity_spectra.pdf` as pooled 4-subject 2×2
+  `Supp. Fig. S18A`, `fig4_connectivity_reference_and_zerolag.pdf` ordered
+  `PLV | PLI | ciPLV | wPLI` as `Supp. Fig. S18B`, and
+  `fig6_burst_stability.pdf` in `Hz` with `low-β`/`high-β` strips as
+  `Supp. Fig. S19`, plus archived `fig1`, `fig3`, `fig5_psi_directed`, and
+  `fig5_trgc_directed` helpers) and the two side-by-side 2×2 main-figure
+  `Fig. 6B–F` panels (`fig6_reref_spectral_summary.pdf` as 2×2 `Fig. 6B–E`
+  with `SVD x/8` and `Top-1` badges, and `fig6_reref_connectivity_summary.pdf`
+  as 2×2 `Fig. 6F` with `β connectivity` y-axis labeling; rotated x-ticks use
+  `30°` `rotation_mode = "anchor"` throughout)
+  from `/Volumes/VAL/pd/summary/benchmarks/rereference/tables/` following
+  [PLOT_PARAMETERS.md](PLOT_PARAMETERS.md).
+- **`paper/pd/validation/sync_viz.py`** (`configs/viz/sync_validation.yaml`)
+  renders `drift_heatmap_main` (`Supp. Fig. S1A`, `500 Hz` `Drift × Duration`
+  heatmap, `>= 6 pt` contour annotations and ticks, `7 pt` axis/strip labels),
+  plus `render_dual_beta_sync_panels(...)` which evaluates the shared
+  `Base-LFP` dual-β (`16 / 25 Hz`, `1/f^1.5` Timmer–König `irfft`) time-domain
+  model through production `build_synced_raw` across all 168 archived S1 sync
+  cases, archives `sync_s1_dual_beta_peak_errors.csv`, and exports two
+  independent `PLOT_PARAMETERS.md` panels (`7 pt` legend / axis / strip text,
+  `6 pt` ticks / annotations):
+  `validation-sync-validation_figure-dual_beta_psd.pdf` (`Supp. Fig. S1B`,
+  `2–75 Hz` dual-β PSD spectrum) and
+  `validation-sync-validation_figure-dual_beta_peak_shift.pdf` (`Supp. Fig.
+  S1C`, `16 / 25 Hz` peak frequency error vs `0–5000 ppm` clock drift).
+- All three active streamlined benchmark visualizers
+  (`synthetic_build_tensor_overview_viz.py`, `reref_viz.py`, and
+  `clinical_build_tensor_viz.py`) import shared constants and layout primitives
+  from `paper/pd/viz/defaults.py` (built on `paper/pd/viz/visualpaper.py`) and
+  can be invoked either individually or selectively via the unified Python Spec
+  CLI `paper/pd/viz/run_benchmark_viz.py`. Editing a shared primitive in
+  `paper/pd/viz/defaults.py` invalidates only figure rendering (not upstream
+  statistics or archived data); editing one benchmark spec invalidates only its
+  exported PDFs.
+
+```sh
+# Unified Python Spec CLI (29 active streamlined benchmark PDFs)
+conda run -n lfptp env PYTHONPATH=src python -m paper.pd.viz.run_benchmark_viz --list
+conda run -n lfptp env PYTHONPATH=src python -m paper.pd.viz.run_benchmark_viz --all --benchmarks-root /Volumes/VAL/pd/summary/benchmarks
+conda run -n lfptp env PYTHONPATH=src python -m paper.pd.viz.run_benchmark_viz --spec fig5_filter_f3_compact --benchmarks-root /Volumes/VAL/pd/summary/benchmarks
+# Direct per-suite CLIs remain supported for backwards compatibility:
+conda run -n lfptp env PYTHONPATH=src python -m paper.pd.validation.synthetic_build_tensor_overview_viz --benchmarks-root /Volumes/VAL/pd/summary/benchmarks
+conda run -n lfptp env PYTHONPATH=src python -m paper.pd.validation.reref_viz --summary-dir /Volumes/VAL/pd/summary/benchmarks/rereference
+conda run -n lfptp env PYTHONPATH=src python -m paper.pd.validation.clinical_build_tensor_viz --archive /Volumes/VAL/pd/summary/benchmarks/build_tensor/clinical --overview-only
 ```

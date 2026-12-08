@@ -12,6 +12,7 @@ from typing import Any
 
 import matplotlib as mpl
 from matplotlib.colors import BoundaryNorm, ListedColormap
+from matplotlib.lines import Line2D
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
@@ -23,6 +24,7 @@ from paper.pd.validation.sync_config import (
     load_sync_viz_config,
 )
 from paper.pd.validation.sync_stats import CONTRACT_CHECK_ORDER
+from paper.pd.viz import defaults as pub
 from paper.pd.viz import visualpaper as vp
 
 _MODE_LABELS: dict[str, str] = {
@@ -253,7 +255,7 @@ def _add_contour_labels(
                 by + 0.004 * dy_span,
                 f"{lv:g} ms",
                 color=color,
-                fontsize=max(4.0, fontsize - 0.4),
+                fontsize=max(6.0, fontsize),
                 ha="left",
                 va="bottom",
                 rotation=0.0,
@@ -265,7 +267,7 @@ def _add_contour_labels(
                 by,
                 f"{lv:g} ms",
                 color=color,
-                fontsize=max(4.0, fontsize - 0.4),
+                fontsize=max(6.0, fontsize),
                 ha="left",
                 va="bottom",
                 rotation=90.0,
@@ -388,7 +390,7 @@ def _render_smooth_heatmap_grid(
     n_data_axes = nrows * ncols
     x_lim = (float(x_vals[0]), float(x_vals[-1]))
     y_lim = (float(y_vals[0]), float(y_vals[-1]))
-    contour_label_pt = max(4.5, float(font["annot_pt"]) - 0.8)
+    contour_label_pt = max(6.0, float(font["annot_pt"]))
     for i, f_lv in enumerate(facet_levels):
         for j, p_lv in enumerate(panel_levels):
             ax = fig.axes[i * ncols + j]
@@ -513,11 +515,18 @@ def render_e2e_traces(
         raise ValueError("S1 representative traces table is empty.")
 
     df = traces_df.copy()
+    requested_views = fig_spec.get("signal_views")
+    if requested_views is not None:
+        view_levels = [str(v) for v in requested_views]
+        df = df[df["SignalView"].astype(str).isin(view_levels)].copy()
+        if df.empty:
+            raise ValueError(f"No S1 trace rows match signal_views={view_levels!r}.")
+    else:
+        view_levels = list(pd.unique(df["SignalView"].astype(str)))
     df["Series"] = df["Series"].astype(str).map(
         lambda s: _SERIES_LABEL_ALIASES.get(s, s)
     )
     lag_levels = list(pd.unique(df["LagCase"].astype(str)))
-    view_levels = list(pd.unique(df["SignalView"].astype(str)))
     preferred_series = ("Ground truth", "Unsynced", "Offset only", "Offset + Drift")
     present_series = set(df["Series"].astype(str))
     series_levels = [s for s in preferred_series if s in present_series]
@@ -549,11 +558,16 @@ def render_e2e_traces(
                 s0 = sub["Value"].iloc[0]
                 v_lines[view] = [float(s0.index[int(np.argmax(s0.to_numpy()))])]
 
+    x_label = str(fig_spec.get("x_label", "Time (s) / Frequency (Hz)"))
+    y_label = str(fig_spec.get("y_label", "LFP (µV) / PSD (dB)"))
+    requested_legend_loc = fig_spec.get("legend_loc")
+    use_pub_bottom_legend = requested_legend_loc == "outside_bottom"
+
     kwargs = _common_series_kwargs(config, boxsize_override=fig_spec.get("boxsize"))
     kwargs.update(
         {
-            "x_label": "Time (s) / Frequency (Hz)",
-            "y_label": "LFP (µV) / PSD (dB)",
+            "x_label": x_label,
+            "y_label": y_label,
             "line_palette": line_palette,
             "show_ribbon": False,
             "vertical_shadows": v_shadows or None,
@@ -567,6 +581,12 @@ def render_e2e_traces(
             ),
         }
     )
+    if use_pub_bottom_legend:
+        kwargs["legend_loc"] = "none"
+    elif requested_legend_loc is not None:
+        kwargs["legend_loc"] = str(requested_legend_loc)
+    if "legend_ncol" in fig_spec and not use_pub_bottom_legend:
+        kwargs["legend_ncol"] = int(fig_spec["legend_ncol"])
 
     fig = vp.plot_triple_interaction_series(
         df=df,
@@ -585,6 +605,28 @@ def render_e2e_traces(
         spine_width=config.style["line_width_pt"]["default"],
         legend_frame=config.style["legend"]["frame"],
     )
+    if use_pub_bottom_legend and config.style["legend"]["show"]:
+        data_axes = np.asarray(fig.axes[:n_panels], dtype=object).reshape(
+            len(view_levels), len(lag_levels)
+        )
+        handles = [
+            Line2D(
+                [],
+                [],
+                color=line_palette[s],
+                linewidth=config.style["line_width_pt"]["mean"],
+                label=s,
+            )
+            for s in series_levels
+        ]
+        pub.place_bottom_legend(
+            fig,
+            data_axes,
+            handles,
+            ncol=int(fig_spec.get("legend_ncol", 2)),
+            fontsize=config.style["font"]["legend_pt"],
+            anchor_text_substr=x_label,
+        )
     return fig, n_panels, len(df)
 
 
@@ -843,6 +885,366 @@ def run_sync_viz(
     atomic_write_csv(pd.DataFrame(coverage_rows), config.coverage_manifest_path)
     summary["writes"] = written_files + 2
     return summary
+
+
+def _fit_dual_beta_peaks_hz(
+    sig_2d: np.ndarray, sfreq_hz: float, nperseg: int
+) -> tuple[float, float, np.ndarray, np.ndarray]:
+    """Fit 1/f + dual-beta (16/25 Hz) Gaussian peak centers from a fixed-window Welch PSD."""
+    from scipy.optimize import curve_fit
+    from scipy.signal import welch
+
+    nfft = 1 << int(math.ceil(math.log2(max(nperseg * 8, 16384))))
+    freqs, pxx = welch(sig_2d, fs=float(sfreq_hz), nperseg=nperseg, nfft=nfft, axis=-1)
+    psd_mean = np.mean(pxx, axis=0)
+    mask = (freqs >= 4.0) & (freqs <= 45.0)
+    fm = freqs[mask]
+    pm = np.log10(np.maximum(psd_mean[mask], 1e-30))
+
+    def _model(
+        fr: np.ndarray,
+        a: float,
+        b: float,
+        c1: float,
+        w1: float,
+        h1: float,
+        c2: float,
+        w2: float,
+        h2: float,
+    ) -> np.ndarray:
+        return (
+            a
+            - b * np.log10(fr)
+            + h1 * np.exp(-0.5 * ((fr - c1) / w1) ** 2)
+            + h2 * np.exp(-0.5 * ((fr - c2) / w2) ** 2)
+        )
+
+    p0 = [float(np.median(pm)) + 1.5, 1.5, 16.0, 2.0, 0.8, 25.0, 2.5, 0.6]
+    popt, _ = curve_fit(_model, fm, pm, p0=p0, maxfev=10000)
+    return float(popt[2]), float(popt[5]), freqs, psd_mean
+
+
+def render_dual_beta_sync_panels(sync_root: Path) -> dict[str, Any]:
+    """Evaluate Base-LFP dual-beta (16/25 Hz) peak recovery across all 168 S1 sync runs.
+
+    Exports ``sync_s1_dual_beta_peak_errors.csv`` and two independent PLOT_PARAMETERS.md
+    panels (``Supp. Fig. S1B`` dual-beta PSD and ``Supp. Fig. S1C`` peak frequency error).
+    """
+    from matplotlib.ticker import MaxNLocator
+    import mne
+    from scipy.signal import welch
+
+    from lfptensorpipe.ground_truth.base_lfp import BaseLfpSpec, generate_base_lfp
+    from lfptensorpipe.ground_truth.common import derive_rng
+    from lfptensorpipe.io.sync.core import build_synced_raw
+    from lfptensorpipe.io.sync.models import SyncEstimate
+
+    e2e_df = pd.read_csv(sync_root / "sync_e2e_recovery.csv")
+    fig_dir = sync_root / "figures"
+    fig_dir.mkdir(parents=True, exist_ok=True)
+    peaks_spec = ((16.0, 2.0, 0.8), (25.0, 2.5, 0.6))
+
+    # 1) Evaluate all 168 archived S1 sync runs on deterministic Base-LFP time-domain inputs
+    waveform_cache: dict[tuple[float, float, str], np.ndarray] = {}
+    records: list[dict[str, Any]] = []
+    for _, row in e2e_df.iterrows():
+        sf_nom = float(row["NominalSfreqHz"])
+        sf_true = float(row["TrueSfreqHz"])
+        sf_est = float(row["EstimatedSfreqHz"])
+        lag_est = float(row["EstimatedLagS"])
+        mode = str(row["Mode"])
+        drift = float(row["DriftPpm"])
+        lag_sign = str(row["LagSign"])
+        key = (sf_nom, drift, lag_sign)
+        if key not in waveform_cache:
+            spec = BaseLfpSpec(
+                sfreq=sf_true,
+                channels=8,
+                rms_uv=8.0,
+                exponent=1.5,
+                peaks=peaks_spec,
+            )
+            rng = derive_rng(20261129, "s1_dual_beta", sf_nom, drift, lag_sign)
+            waveform_cache[key] = generate_base_lfp(spec, 180.0, rng)
+        data = waveform_cache[key]
+        info = mne.create_info([f"ch{i}" for i in range(8)], sfreq=sf_nom, ch_types="dbs")
+        raw = mne.io.RawArray(data, info, verbose=False)
+        est = SyncEstimate(
+            lag_s=lag_est,
+            sfreq_before_hz=sf_nom,
+            sfreq_after_hz=sf_est if mode == "lag_and_sfreq" else sf_nom,
+            pair_count=int(row["PairCount"]),
+            correct_sfreq=(mode == "lag_and_sfreq"),
+            rmse_ms=float(row["FitRmseMs"]),
+            r2=float(row["FitR2"]),
+            intercept_samples=float(row["ShiftSamples"]),
+            deltas_before_sync_s=(),
+        )
+        synced = build_synced_raw(raw, est)
+        sig = synced.get_data()
+        if lag_est < 0.0:
+            pad = int(round(abs(lag_est) * float(synced.info["sfreq"]))) + 10
+            sig = sig[:, pad:]
+        nperseg = int(round(4.0 * sf_nom))
+        c1_t, c2_t, _, _ = _fit_dual_beta_peaks_hz(sig, sf_true, nperseg)
+        c1_s, c2_s, _, _ = _fit_dual_beta_peaks_hz(sig, float(synced.info["sfreq"]), nperseg)
+        records.append(
+            {
+                "NominalSfreqHz": sf_nom,
+                "DriftPpm": drift,
+                "AbsDriftPpm": abs(drift),
+                "Mode": mode,
+                "Pathway": str(row["Pathway"]),
+                "LagSign": lag_sign,
+                "TrueLowBetaHz": c1_t,
+                "SyncedLowBetaHz": c1_s,
+                "ErrLowBetaHz": abs(c1_s - c1_t),
+                "TrueHighBetaHz": c2_t,
+                "SyncedHighBetaHz": c2_s,
+                "ErrHighBetaHz": abs(c2_s - c2_t),
+            }
+        )
+    err_df = pd.DataFrame(records)
+    csv_out = sync_root / "sync_s1_dual_beta_peak_errors.csv"
+    atomic_write_csv(err_df, csv_out)
+
+    # 2) Panel B: Smooth 20-seed Base-LFP dual-beta PSD at 500 Hz, +5000 ppm
+    rep_rows = e2e_df[
+        (e2e_df["NominalSfreqHz"] == 500.0)
+        & (e2e_df["DriftPpm"] == 5000.0)
+        & (e2e_df["LagSign"] == "Positive")
+        & (e2e_df["Pathway"] == "waveform_audio")
+    ]
+    sf_nom_rep = 500.0
+    sf_true_rep = float(rep_rows["TrueSfreqHz"].iloc[0])
+    est_by_mode: dict[str, SyncEstimate] = {}
+    for _, r in rep_rows.iterrows():
+        m = str(r["Mode"])
+        est_by_mode[m] = SyncEstimate(
+            lag_s=float(r["EstimatedLagS"]),
+            sfreq_before_hz=sf_nom_rep,
+            sfreq_after_hz=float(r["EstimatedSfreqHz"]) if m == "lag_and_sfreq" else sf_nom_rep,
+            pair_count=int(r["PairCount"]),
+            correct_sfreq=(m == "lag_and_sfreq"),
+            rmse_ms=float(r["FitRmseMs"]),
+            r2=float(r["FitR2"]),
+            intercept_samples=float(r["ShiftSamples"]),
+            deltas_before_sync_s=(),
+        )
+
+    n_seeds = 20
+    nperseg_rep = 2000
+    nfft_rep = 8192
+    psd_curves: dict[str, list[np.ndarray]] = {"lag_only": [], "lag_and_sfreq": []}
+    freq_axes: dict[str, np.ndarray] = {}
+    spec_rep = BaseLfpSpec(
+        sfreq=sf_true_rep, channels=8, rms_uv=8.0, exponent=1.5, peaks=peaks_spec
+    )
+    info_rep = mne.create_info([f"ch{i}" for i in range(8)], sfreq=sf_nom_rep, ch_types="dbs")
+    for seed_i in range(n_seeds):
+        rng = derive_rng(20261129, "s1_dual_beta_psd", seed_i)
+        data = generate_base_lfp(spec_rep, 180.0, rng)
+        raw = mne.io.RawArray(data, info_rep, verbose=False)
+        for m in ("lag_only", "lag_and_sfreq"):
+            synced = build_synced_raw(raw, est_by_mode[m])
+            f_m, pxx_m = welch(
+                synced.get_data(),
+                fs=float(synced.info["sfreq"]),
+                nperseg=nperseg_rep,
+                nfft=nfft_rep,
+                axis=-1,
+            )
+            freq_axes[m] = f_m
+            psd_curves[m].append(10.0 * np.log10(np.maximum(pxx_m.mean(axis=0) * 1e12, 1e-30)))
+
+    spec_truth = BaseLfpSpec(
+        sfreq=500.0, channels=1, rms_uv=8.0, exponent=1.5, peaks=peaks_spec
+    )
+    f_truth = np.geomspace(2.0, 75.0, 600)
+    psd_truth_db = 10.0 * np.log10(np.maximum(spec_truth.psd(f_truth) * 1e12, 1e-30))
+
+    psd_out = fig_dir / "validation-sync-validation_figure-dual_beta_psd.pdf"
+    with plt.rc_context(pub.rc_style()):
+        fig_b, axes_b, _ = vp._init_box_figure(
+            nrows=1,
+            ncols=1,
+            boxsize_mm=(62.0, 28.0),
+            panel_gap_mm=(4.0, 4.0),
+            single_x_label=False,
+            single_y_label=False,
+            axis_label_fontsize=7.0,
+            font_family=pub.FONT,
+            dpi=pub.DPI,
+            include_global_label_margins=False,
+        )
+        fig_b.patch.set_alpha(0.0)
+        ax_b = axes_b[0, 0]
+        pub.style_1d_axis(ax_b)
+        pub.apply_log_freq_axis(
+            ax_b,
+            axis="x",
+            xlim=(2.0, 75.0),
+            ticks=pub.SPARSE_FREQ_TICKS_75,
+            show_xticklabels=True,
+            show_band_shadows=True,
+        )
+        for mode, col, lbl, z in (
+            ("lag_only", pub.NPG_PALETTE[0], "Offset only (5000 ppm)", 3),
+            ("lag_and_sfreq", pub.NPG_PALETTE[1], "Offset + Drift (5000 ppm)", 4),
+        ):
+            arr = np.vstack(psd_curves[mode])
+            f_m = freq_axes[mode]
+            sel = (f_m >= 2.0) & (f_m <= 75.0)
+            mu = arr[:, sel].mean(axis=0)
+            sem = arr[:, sel].std(axis=0, ddof=1) / math.sqrt(n_seeds)
+            ax_b.fill_between(
+                f_m[sel], mu - sem, mu + sem, facecolor=col, alpha=0.20, edgecolor="none", zorder=z - 1
+            )
+            ax_b.plot(f_m[sel], mu, color=col, lw=1.00, label=lbl, zorder=z)
+        ax_b.plot(
+            f_truth,
+            psd_truth_db,
+            color="#222222",
+            ls="--",
+            lw=0.80,
+            label="Analytic Base-LFP truth",
+            zorder=5,
+        )
+        for pk_hz, pk_lbl in ((16.0, "16 Hz"), (25.0, "25 Hz")):
+            pk_db = float(10.0 * np.log10(spec_truth.psd(pk_hz) * 1e12))
+            ax_b.plot(
+                [pk_hz, pk_hz],
+                [-24.0, pk_db],
+                color="#555555",
+                ls=":",
+                lw=0.55,
+                alpha=0.55,
+                zorder=1,
+            )
+            ax_b.text(
+                pk_hz,
+                pk_db + 1.8,
+                pk_lbl,
+                ha="center",
+                va="bottom",
+                fontsize=6.0,
+                color="#222222",
+                fontfamily=pub.FONT,
+            )
+        ax_b.set_ylim(-24.0, 14.0)
+        ax_b.yaxis.set_major_locator(MaxNLocator(nbins=4, min_n_ticks=3))
+        leg_b = ax_b.legend(
+            loc="lower left",
+            fontsize=7.0,
+            frameon=True,
+            handlelength=1.2,
+            handletextpad=0.35,
+            borderpad=0.26,
+            labelspacing=0.20,
+        )
+        pub.style_legend(leg_b)
+        pub.add_opaque_top_strip(fig_b, ax_b, "Dual-β Base-LFP spectrum")
+        pub.place_global_axis_labels_edge_gap(
+            fig_b, axes_b, x_label="Frequency (Hz)", y_label="PSD (dB re 1 µV²/Hz)"
+        )
+        pub.save_pdf(fig_b, psd_out)
+
+    # 3) Panel C: 16 / 25 Hz peak frequency error vs clock drift (0-5000 ppm, all 168 runs)
+    shift_out = fig_dir / "validation-sync-validation_figure-dual_beta_peak_shift.pdf"
+    drift_levels = sorted(err_df["AbsDriftPpm"].unique().tolist())
+    with plt.rc_context(pub.rc_style()):
+        fig_c, axes_c, _ = vp._init_box_figure(
+            nrows=1,
+            ncols=1,
+            boxsize_mm=(62.0, 28.0),
+            panel_gap_mm=(4.0, 4.0),
+            single_x_label=False,
+            single_y_label=False,
+            axis_label_fontsize=7.0,
+            font_family=pub.FONT,
+            dpi=pub.DPI,
+            include_global_label_margins=False,
+        )
+        fig_c.patch.set_alpha(0.0)
+        ax_c = axes_c[0, 0]
+        pub.style_1d_axis(ax_c)
+
+        series_specs = (
+            ("lag_only", "ErrHighBetaHz", pub.NPG_PALETTE[0], "-", "o", "Offset only (25 Hz)", 3),
+            ("lag_only", "ErrLowBetaHz", pub.NPG_PALETTE[0], "--", "s", "Offset only (16 Hz)", 3),
+            ("lag_and_sfreq", "ErrHighBetaHz", pub.NPG_PALETTE[1], "-", "o", "Offset + Drift (25 Hz)", 4),
+            ("lag_and_sfreq", "ErrLowBetaHz", pub.NPG_PALETTE[3], "--", "s", "Offset + Drift (16 Hz)", 5),
+        )
+        for mode, col_name, color, ls, marker, label, z in series_specs:
+            sub_m = err_df[err_df["Mode"] == mode]
+            meds, lo_err, hi_err = [], [], []
+            for d_val in drift_levels:
+                vals = sub_m.loc[sub_m["AbsDriftPpm"] == d_val, col_name].to_numpy(dtype=float)
+                med = float(np.median(vals))
+                meds.append(med)
+                lo_err.append(med - float(np.min(vals)))
+                hi_err.append(float(np.max(vals)) - med)
+            ax_c.errorbar(
+                drift_levels,
+                meds,
+                yerr=[lo_err, hi_err],
+                color=color,
+                linestyle=ls,
+                marker=marker,
+                markersize=3.0,
+                markeredgecolor="#222222",
+                markeredgewidth=0.35,
+                linewidth=1.00,
+                capsize=1.8,
+                elinewidth=0.60,
+                label=label,
+                zorder=z,
+            )
+
+        max_sync_16 = float(err_df.loc[err_df["Mode"] == "lag_and_sfreq", "ErrLowBetaHz"].max())
+        max_sync_25 = float(err_df.loc[err_df["Mode"] == "lag_and_sfreq", "ErrHighBetaHz"].max())
+        max_off_16 = float(err_df.loc[err_df["Mode"] == "lag_only", "ErrLowBetaHz"].max())
+        max_off_25 = float(err_df.loc[err_df["Mode"] == "lag_only", "ErrHighBetaHz"].max())
+
+        ax_c.text(
+            4950.0,
+            0.009,
+            f"Offset + Drift max ≤ {max(max_sync_16, max_sync_25):.4f} Hz",
+            ha="right",
+            va="bottom",
+            fontsize=6.0,
+            color=pub.NPG_PALETTE[3],
+            fontfamily=pub.FONT,
+        )
+        ax_c.set_xlim(-180.0, 5200.0)
+        ax_c.set_xticks((0, 1000, 2000, 3000, 4000, 5000))
+        ax_c.set_ylim(-0.005, 0.155)
+        ax_c.set_yticks((0.0, 0.04, 0.08, 0.12))
+        leg_c = ax_c.legend(
+            loc="upper left",
+            fontsize=7.0,
+            frameon=True,
+            handlelength=1.25,
+            handletextpad=0.35,
+            borderpad=0.25,
+            labelspacing=0.18,
+        )
+        pub.style_legend(leg_c)
+        pub.add_opaque_top_strip(fig_c, ax_c, "Beta peak frequency error")
+        pub.place_global_axis_labels_edge_gap(
+            fig_c, axes_c, x_label="Clock drift (ppm)", y_label="Peak freq. error |Δf| (Hz)"
+        )
+        pub.save_pdf(fig_c, shift_out)
+
+    return {
+        "csv": str(csv_out),
+        "psd_pdf": str(psd_out),
+        "shift_pdf": str(shift_out),
+        "offset_drift_max_16hz": max_sync_16,
+        "offset_drift_max_25hz": max_sync_25,
+        "offset_only_max_16hz": max_off_16,
+        "offset_only_max_25hz": max_off_25,
+    }
 
 
 def build_parser() -> argparse.ArgumentParser:

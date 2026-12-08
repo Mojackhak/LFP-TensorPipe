@@ -96,7 +96,7 @@ def _heatmaps(path, times, arrays, rows, columns, bound, transition, *, differen
 def _framed_legend(ax, *, handles=None, loc="upper right"):
     if handles is None:
         handles, _ = ax.get_legend_handles_labels()
-    legend = ax.legend(handles=handles, loc=loc, fontsize=6, framealpha=0.90,
+    legend = ax.legend(handles=handles, loc=loc, fontsize=7, framealpha=0.90,
                        facecolor="white", edgecolor="#CCCCCC", handlelength=1.2,
                        handletextpad=0.35, borderpad=0.30, labelspacing=0.35)
     legend.get_frame().set_linewidth(0.60)

@@ -1,192 +1,345 @@
-"""Render separate waveform and statistical PDFs for Burst B4."""
+"""Render PLOT_PARAMETERS.md-compliant waveform and statistical PDFs for Burst B4."""
 
 from __future__ import annotations
 
 import argparse
 from pathlib import Path
 
+import matplotlib
+
+matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.colors import to_rgba
 from matplotlib.lines import Line2D
-from matplotlib.ticker import MaxNLocator
+from matplotlib.patches import Patch, Rectangle
+from matplotlib.ticker import MaxNLocator, NullLocator
 import mne
 import numpy as np
 import pandas as pd
 import yaml
 
-from ..viz import visualpaper as vp
+from ..viz import defaults as pub
 from .burst_benchmark import METHOD_LABELS
-from .spectral_stats import NPG_COLORS
 
 FIGURE_ID = "burst_detection_snr_transition"
 WAVEFORM_ID = "burst_waveform_truth"
 GROUPS = ("A", "B", "C")
 TITLES = (
     "Event F1",
-    "Duration bias\n(ms)",
+    "Dur. bias (ms)",
     "Short transients (count/5)",
-    "Occupancy bias\n(pp)",
+    "Occ. bias (pp)",
 )
 METRICS = ("f1", "duration_bias_ms", "short_threshold_only_n", "occupancy_bias_pp")
+COL_WIDTHS_MM = (18.0, 18.0, 36.0, 18.0)
+ROW_HEIGHT_MM = 25.0
+ROW_GAP_MM = 3.0
+TOP_STRIP_H_MM = 4.5
+RIGHT_STRIP_W_MM = 4.5
+STRIP_PAD_MM = 2.0
+BOX_W = 0.54
+CAP_W = 0.26
+MEAN_W = 0.75 * BOX_W
 
 
-def _box(ax, values, position, color, jitter, *, hollow=False, width=0.52):
-    keep = np.isfinite(values)
-    ax.boxplot(
-        values[keep],
-        positions=[position],
-        widths=width,
-        manage_ticks=False,
-        patch_artist=True,
-        whis=1.5,
-        showfliers=False,
-        boxprops={
-            "facecolor": "none" if hollow else to_rgba(color, 0.25),
-            "edgecolor": color,
-            "linewidth": 0.60,
-        },
-        medianprops={"color": color, "linewidth": 0.60},
-        whiskerprops={"color": color, "linewidth": 0.60},
-        capprops={"color": color, "linewidth": 0.60},
+def _mm_to_in(mm: float) -> float:
+    return mm / 25.4
+
+
+def _draw_box(
+    ax: plt.Axes,
+    values: np.ndarray,
+    position: float,
+    color: str,
+    offsets: np.ndarray,
+    *,
+    marker: str = "o",
+) -> int:
+    """Draw a canonical PLOT_PARAMETERS.md Section 2.1 Tukey boxplot with points."""
+    arr = np.asarray(values, dtype=float)
+    keep = np.isfinite(arr)
+    vals = arr[keep]
+    if vals.size == 0:
+        return 0
+
+    q1, med, q3 = np.percentile(vals, [25.0, 50.0, 75.0])
+    iqr = q3 - q1
+    lo_c = vals[vals >= q1 - 1.5 * iqr]
+    hi_c = vals[vals <= q3 + 1.5 * iqr]
+    whis_lo = float(np.min(lo_c)) if lo_c.size else float(q1)
+    whis_hi = float(np.max(hi_c)) if hi_c.size else float(q3)
+    mean_val = float(np.mean(vals))
+
+    # Box fill (zorder=1) separate from outline (zorder=3) so paired lines sit at zorder=2.
+    ax.add_patch(
+        Rectangle(
+            (position - BOX_W / 2.0, q1),
+            BOX_W,
+            max(q3 - q1, 0.0),
+            facecolor=to_rgba(color, 0.30),
+            edgecolor="none",
+            zorder=1,
+        )
     )
-    ax.scatter(
-        position + jitter[keep],
-        values[keep],
-        s=4,
-        linewidths=0.36,
-        facecolors="none" if hollow else color,
-        edgecolors=color,
-        alpha=0.78,
+    ax.add_patch(
+        Rectangle(
+            (position - BOX_W / 2.0, q1),
+            BOX_W,
+            max(q3 - q1, 0.0),
+            facecolor="none",
+            edgecolor="#333333",
+            linewidth=0.60,
+            zorder=3,
+        )
+    )
+    ax.plot([position, position], [whis_lo, q1], color="#333333", lw=0.60, zorder=3)
+    ax.plot([position, position], [q3, whis_hi], color="#333333", lw=0.60, zorder=3)
+    ax.plot(
+        [position - CAP_W / 2.0, position + CAP_W / 2.0],
+        [whis_lo, whis_lo],
+        color="#333333",
+        lw=0.60,
         zorder=3,
     )
-    return int(keep.sum())
-
-
-def _setup_axes(ax):
-    ax.spines[["top", "right"]].set_visible(False)
-    ax.spines[["left", "bottom"]].set_linewidth(0.60)
-    ax.tick_params(length=2, width=0.60, pad=1.2)
-    return ax
-
-
-def _figure_axes(page_height_mm):
-    page_width_mm = 140.0
-    fig = plt.figure(
-        figsize=(vp._mm_to_in(page_width_mm), vp._mm_to_in(page_height_mm))
+    ax.plot(
+        [position - CAP_W / 2.0, position + CAP_W / 2.0],
+        [whis_hi, whis_hi],
+        color="#333333",
+        lw=0.60,
+        zorder=3,
     )
-    fig.patch.set_alpha(0.0)
+    ax.scatter(
+        position + offsets[keep],
+        vals,
+        s=4.0,
+        marker=marker,
+        facecolor=color,
+        edgecolor="#222222",
+        linewidth=0.35,
+        alpha=0.90,
+        zorder=4,
+        clip_on=False,
+    )
+    ax.plot(
+        [position - BOX_W / 2.0, position + BOX_W / 2.0],
+        [med, med],
+        color="#111111",
+        lw=0.70,
+        solid_capstyle="butt",
+        zorder=5,
+    )
+    ax.plot(
+        [position - MEAN_W / 2.0, position + MEAN_W / 2.0],
+        [mean_val, mean_val],
+        color="#111111",
+        lw=1.00,
+        solid_capstyle="butt",
+        zorder=6,
+    )
+    return int(vals.size)
 
-    def axis(x, y, width, height):
-        return fig.add_axes(
-            [
-                x / page_width_mm,
-                y / page_height_mm,
-                width / page_width_mm,
-                height / page_height_mm,
-            ],
-            facecolor="none",
+
+def _measure_col_ytick_widths_mm(
+    limits: tuple[tuple[float, float], ...],
+    ticks_by_col: tuple[tuple[float, ...], ...],
+) -> list[float]:
+    """Measure rendered y-tick label widths (mm) per column for §1.5 dynamic gaps."""
+    probe = plt.figure(figsize=(2.0, 2.0), dpi=pub.DPI)
+    ax = probe.add_axes([0.3, 0.1, 0.5, 0.8])
+    pub.style_1d_axis(ax)
+    widths_mm: list[float] = []
+    try:
+        for lim, ticks in zip(limits, ticks_by_col, strict=True):
+            ax.set_ylim(*lim)
+            ax.set_yticks(ticks)
+            probe.canvas.draw()
+            renderer = probe.canvas.get_renderer()
+            bboxes = pub.visible_inbounds_tick_bboxes(ax, "y", renderer)
+            max_px = max((bb.width for bb in bboxes), default=0.0)
+            widths_mm.append(max_px / float(probe.dpi) * 25.4)
+    finally:
+        plt.close(probe)
+    return widths_mm
+
+
+def _configure_metric_panel(
+    ax: plt.Axes,
+    frames: list[pd.DataFrame],
+    paired: pd.DataFrame,
+    column: int,
+    last_row: bool,
+    limits: tuple[float, float],
+    yticks: tuple[float, ...],
+    unpaired_offsets: np.ndarray,
+    paired_offsets: np.ndarray,
+) -> None:
+    pub.style_1d_axis(ax)
+    ax.set_ylim(*limits)
+    ax.set_yticks(yticks)
+    ax.xaxis.set_minor_locator(NullLocator())
+    ax.yaxis.set_minor_locator(NullLocator())
+
+    if column in (1, 3):
+        ax.axhline(0.0, color="#404040", linewidth=0.60, linestyle=":", alpha=0.60, zorder=0)
+
+    if column == 2:
+        ax.set_xlim(-0.55, 5.55)
+        ax.set_xticks(range(6))
+        ax.set_xticklabels(["T", "G", "T", "G", "T", "G"] if last_row else [])
+        for sep in (1.5, 3.5):
+            ax.axvline(
+                sep,
+                color="#404040",
+                linewidth=0.45,
+                linestyle=":",
+                alpha=0.35,
+                zorder=0,
+            )
+        for grp_idx, (frame, color) in enumerate(
+            zip(frames, pub.NPG_PALETTE[:3], strict=False)
+        ):
+            pos_thr = 2.0 * grp_idx
+            pos_gate = pos_thr + 1.0
+            y_thr = frame["short_threshold_only_n"].to_numpy(dtype=float)
+            y_gate = frame["short_gated_n"].to_numpy(dtype=float)
+            both = np.isfinite(y_thr) & np.isfinite(y_gate)
+            for idx_i in np.flatnonzero(both):
+                dx = float(paired_offsets[idx_i])
+                ax.plot(
+                    [pos_thr + dx, pos_gate + dx],
+                    [y_thr[idx_i], y_gate[idx_i]],
+                    color="#777777",
+                    linewidth=0.45,
+                    alpha=0.70,
+                    zorder=2,
+                )
+            _draw_box(ax, y_thr, pos_thr, color, paired_offsets, marker="o")
+            _draw_box(ax, y_gate, pos_gate, color, paired_offsets, marker="s")
+        return
+
+    ax.set_xlim(-0.55, 2.55)
+    ax.set_xticks((0, 1, 2))
+    ax.set_xticklabels(GROUPS if last_row else [])
+    for pos, (frame, color) in enumerate(
+        zip(frames, pub.NPG_PALETTE[:3], strict=False)
+    ):
+        values = frame[METRICS[column]].to_numpy(dtype=float)
+        count = _draw_box(ax, values, float(pos), color, unpaired_offsets, marker="o")
+        if count != len(unpaired_offsets):
+            ax.text(
+                pos,
+                0.98,
+                f"n={count}",
+                transform=ax.get_xaxis_transform(),
+                ha="center",
+                va="top",
+                fontsize=6.0,
+                color="#000000",
+                fontfamily=pub.FONT,
+            )
+
+    if column == 3:
+        changes = paired[["fixed_p75_change_pp", "recalculated_p75_change_pp"]].median()
+        ax.text(
+            0.05,
+            0.96,
+            f"B\u2212A {changes.iloc[0]:+.1f}\nC\u2212A {changes.iloc[1]:+.1f}",
+            transform=ax.transAxes,
+            ha="left",
+            va="top",
+            fontsize=6.0,
+            color="#000000",
+            fontfamily=pub.FONT,
         )
 
-    return fig, axis
 
-
-def _waveform(axis, data, seed):
+def _render_waveform(data: Path, seed: int, panel_width_mm: float) -> plt.Figure:
+    """Render example 120 s waveform and 16 Hz ground-truth intervals."""
     folder = data / f"seed-{seed:02d}"
     raw = mne.io.read_raw_fif(
         folder / "ground_truth.fif", preload=True, verbose="ERROR"
     )
     events = pd.read_csv(folder / "events.csv")
-    ax = _setup_axes(axis(12.5, 17.5, 117, 19))
+
+    left_margin_mm = 16.0
+    right_margin_mm = 4.0
+    bottom_margin_mm = 9.0
+    truth_h_mm = 4.0
+    trace_gap_mm = 2.5
+    trace_h_mm = 19.0
+    top_margin_mm = 6.5
+
+    fig_w_mm = left_margin_mm + panel_width_mm + right_margin_mm
+    fig_h_mm = (
+        bottom_margin_mm + truth_h_mm + trace_gap_mm + trace_h_mm + top_margin_mm
+    )
+    fig = plt.figure(figsize=(_mm_to_in(fig_w_mm), _mm_to_in(fig_h_mm)), dpi=pub.DPI)
+    fig.patch.set_alpha(0.0)
+
+    def _add_mm(x: float, y: float, w: float, h: float) -> plt.Axes:
+        return fig.add_axes(
+            [x / fig_w_mm, y / fig_h_mm, w / fig_w_mm, h / fig_h_mm],
+            facecolor="none",
+        )
+
+    trace_y = bottom_margin_mm + truth_h_mm + trace_gap_mm
+    ax = _add_mm(left_margin_mm, trace_y, panel_width_mm, trace_h_mm)
+    pub.style_1d_axis(ax)
     ax.plot(raw.times, raw.get_data()[0] * 1e6, color="#242424", linewidth=0.38)
-    ax.set_xlim(0, 120)
-    ax.set_ylabel("LFP (µV)", labelpad=3)
+    ax.set_xlim(0.0, 120.0)
     ax.set_xticks([])
     ax.yaxis.set_major_locator(MaxNLocator(nbins=4))
-    ax.axvline(60, color="#464646", linewidth=0.60, linestyle="--")
+    ax.yaxis.set_minor_locator(NullLocator())
+    ax.axvline(60.0, color="#404040", linewidth=0.60, linestyle="--", alpha=0.60)
     for offset, label in ((0.25, "+6 dB"), (0.75, "+14 dB")):
-        ax.text(offset, 1.12, label, transform=ax.transAxes, ha="center", va="bottom")
+        ax.text(
+            offset,
+            1.08,
+            label,
+            transform=ax.transAxes,
+            ha="center",
+            va="bottom",
+            fontsize=7.0,
+            fontweight="bold",
+            color="#000000",
+            fontfamily=pub.FONT,
+        )
 
-    truth_ax = _setup_axes(axis(12.5, 10.5, 117, 4))
+    truth_ax = _add_mm(left_margin_mm, bottom_margin_mm, panel_width_mm, truth_h_mm)
+    pub.style_1d_axis(truth_ax)
+    truth_ax.spines["left"].set_visible(False)
+    truth_ax.tick_params(axis="y", left=False, labelleft=False)
     truth = events.loc[events.event_class == "burst"]
     truth_ax.broken_barh(
         list(zip(truth.onset_s, truth.duration_s, strict=True)),
-        (0, 1),
+        (0.0, 1.0),
         color="#414141",
-        linewidth=0,
+        linewidth=0.0,
     )
-    truth_ax.axvline(60, color="#464646", linewidth=0.60, linestyle="--")
-    truth_ax.set(xlim=(0, 120), ylim=(0, 1), yticks=[], xticks=(0, 30, 60, 90, 120))
-    truth_ax.set_ylabel("16 Hz truth", rotation=0, ha="right", va="center", labelpad=0)
-    truth_ax.set_xlabel("Time (s)", labelpad=1)
-    truth_ax.spines["left"].set_visible(False)
+    truth_ax.axvline(60.0, color="#404040", linewidth=0.60, linestyle="--", alpha=0.60)
+    truth_ax.set_xlim(0.0, 120.0)
+    truth_ax.set_ylim(0.0, 1.0)
+    truth_ax.set_xticks((0, 30, 60, 90, 120))
+    truth_ax.xaxis.set_minor_locator(NullLocator())
+    truth_ax.text(
+        -1.5 / panel_width_mm,
+        0.5,
+        "16 Hz truth",
+        transform=truth_ax.transAxes,
+        ha="right",
+        va="center",
+        fontsize=7.0,
+        color="#000000",
+        fontfamily=pub.FONT,
+    )
 
-
-def _signed_limits(values, *, top_pad):
-    finite = values[np.isfinite(values)]
-    extent = max(1.0, float(np.max(np.abs(finite), initial=0.0)))
-    return -1.08 * extent, top_pad * extent
-
-
-def _metric_panel(ax, groups, paired, column, last_row, limits, jitter):
-    _setup_axes(ax)
-    ax.set(xlim=(0.5, 3.5), ylim=limits, xticks=(1, 2, 3))
-    ax.tick_params(axis="x", labelbottom=last_row)
-    ax.set_xticklabels(GROUPS)
-    if column in (1, 3):
-        ax.axhline(0, color="#6B6B6B", linewidth=0.55, linestyle=":", zorder=0)
-        ax.yaxis.set_major_locator(MaxNLocator(nbins=4))
-    elif column == 0:
-        ax.set_yticks((0, 0.5, 1))
-    else:
-        ax.set_yticks(range(6))
-    for position, (frame, color) in enumerate(
-        zip(groups, NPG_COLORS, strict=True), start=1
-    ):
-        values = frame[METRICS[column]].to_numpy()
-        if column == 2:
-            _box(
-                ax,
-                values,
-                position - 0.21,
-                color,
-                0.48 * jitter,
-                hollow=True,
-                width=0.33,
-            )
-            _box(
-                ax,
-                frame["short_gated_n"].to_numpy(),
-                position + 0.21,
-                color,
-                0.48 * jitter,
-                width=0.33,
-            )
-        else:
-            count = _box(ax, values, position, color, jitter)
-            if count != len(jitter):
-                ax.text(
-                    position,
-                    0.98,
-                    f"n={count}",
-                    transform=ax.get_xaxis_transform(),
-                    ha="center",
-                    va="top",
-                    fontsize=5.5,
-                )
-    if column == 3:
-        changes = paired[["fixed_p75_change_pp", "recalculated_p75_change_pp"]].median()
-        ax.text(
-            0.065,
-            0.96,
-            f"B-A {changes.iloc[0]:+z.1f}\nC-A {changes.iloc[1]:+z.1f}",
-            transform=ax.transAxes,
-            va="top",
-            fontsize=6,
-        )
+    pub.place_per_axis_ylabel_edge_gap(fig, ax, "LFP (\u00b5V)", gap_mm=1.50, fontsize=7.0)
+    pub.place_per_axis_xlabel_edge_gap(fig, truth_ax, "Time (s)", gap_mm=1.50, fontsize=7.0)
+    return fig
 
 
 def render(root: Path) -> tuple[Path, Path]:
-    """Render the example truth trace and the four-by-four grid separately."""
+    """Render the example truth trace and the 4x4 statistical grid separately."""
     data = root / "data"
     scores = pd.read_csv(data / "seed_scores.csv")
     paired = pd.read_csv(data / "paired_occupancy.csv")
@@ -198,124 +351,195 @@ def render(root: Path) -> tuple[Path, Path]:
     ):
         raise ValueError("Each plot group requires one score per declared paired seed.")
 
-    widths = (18.0, 18.0, 36.0, 18.0)
-    left = np.r_[12.5, 12.5 + np.cumsum(np.asarray(widths[:-1]) + 9.0)]
-    stats_height_mm = 143.0
     limits = (
-        (-0.04, 1.04),
-        _signed_limits(scores["duration_bias_ms"].to_numpy(), top_pad=1.08),
+        (-0.04, 1.05),
+        (-190.0, 345.0),
         (-0.35, 5.35),
-        _signed_limits(scores["occupancy_bias_pp"].to_numpy(), top_pad=1.54),
+        (-6.0, 39.0),
     )
-    jitter = np.random.default_rng(42).permutation(np.linspace(-0.17, 0.17, len(seeds)))
-    with plt.rc_context(
-        {
-            "font.family": "Arial Unicode MS",
-            "font.size": 7,
-            "xtick.labelsize": 6,
-            "ytick.labelsize": 6,
-            "pdf.fonttype": 42,
-            "axes.unicode_minus": False,
-        }
-    ):
-        fig, axis = _figure_axes(stats_height_mm)
+    ticks_by_col = (
+        (0.0, 0.5, 1.0),
+        (-150.0, 0.0, 150.0, 300.0),
+        (0.0, 1.0, 2.0, 3.0, 4.0, 5.0),
+        (0.0, 10.0, 20.0, 30.0),
+    )
+
+    n_seeds = len(seeds)
+    rng = np.random.default_rng(42)
+    unpaired_offsets = rng.permutation(np.linspace(-0.16, 0.16, n_seeds))
+    paired_offsets = rng.permutation(np.linspace(-0.14, 0.14, n_seeds))
+
+    with plt.rc_context(pub.rc_style()):
+        ytick_w_mm = _measure_col_ytick_widths_mm(limits, ticks_by_col)
+        tick_overhead_mm = (2.5 + 1.0) * 25.4 / 72.0  # tick length + pad
+        col_gaps_mm = [ytick_w_mm[j] + tick_overhead_mm + 3.0 for j in range(1, 4)]
+
+        left_margin_mm = ytick_w_mm[0] + tick_overhead_mm + 3.0
+        col_lefts_mm = [left_margin_mm]
+        for j in range(3):
+            col_lefts_mm.append(col_lefts_mm[-1] + COL_WIDTHS_MM[j] + col_gaps_mm[j])
+
+        grid_right_mm = (
+            col_lefts_mm[-1] + COL_WIDTHS_MM[-1] + STRIP_PAD_MM + RIGHT_STRIP_W_MM
+        )
+        grid_span_mm = grid_right_mm - left_margin_mm
+        right_margin_mm = 3.0
+        bottom_margin_mm = 21.0
+        top_margin_mm = STRIP_PAD_MM + TOP_STRIP_H_MM + 2.5
+
+        grid_h_mm = 4 * ROW_HEIGHT_MM + 3 * ROW_GAP_MM
+        fig_w_mm = grid_right_mm + right_margin_mm
+        fig_h_mm = bottom_margin_mm + grid_h_mm + top_margin_mm
+
+        fig = plt.figure(figsize=(_mm_to_in(fig_w_mm), _mm_to_in(fig_h_mm)), dpi=pub.DPI)
+        fig.patch.set_alpha(0.0)
         axes = np.empty((4, 4), dtype=object)
+
         for row, method in enumerate(METHOD_LABELS):
             frames = [groups.get_group((method, group)) for group in GROUPS]
             contrasts = paired.loc[paired.method == method]
-            for column, width in enumerate(widths):
-                ax = axis(left[column], 20 + (3 - row) * 28, width, 25.0)
-                axes[row, column] = ax
-                _metric_panel(
-                    ax, frames, contrasts, column, row == 3, limits[column], jitter
+            y_mm = bottom_margin_mm + (3 - row) * (ROW_HEIGHT_MM + ROW_GAP_MM)
+            for col, width_mm in enumerate(COL_WIDTHS_MM):
+                ax = fig.add_axes(
+                    [
+                        col_lefts_mm[col] / fig_w_mm,
+                        y_mm / fig_h_mm,
+                        width_mm / fig_w_mm,
+                        ROW_HEIGHT_MM / fig_h_mm,
+                    ],
+                    facecolor="none",
                 )
-        vp._add_strips_mm(
-            fig,
-            axes,
-            col_labels=list(TITLES),
-            row_labels=list(METHOD_LABELS.values()),
-            strip_top_height_mm=6.8,
-            strip_right_width_mm=4.5,
-            strip_pad_mm=2,
-            label_fontsize=7,
-            label_top_bg_color="#D7E3E0",
-            label_right_bg_color="#E3DCCF",
+                axes[row, col] = ax
+                _configure_metric_panel(
+                    ax,
+                    frames,
+                    contrasts,
+                    col,
+                    row == 3,
+                    limits[col],
+                    ticks_by_col[col],
+                    unpaired_offsets,
+                    paired_offsets,
+                )
+
+        for col, title in enumerate(TITLES):
+            pub.add_opaque_top_strip(
+                fig,
+                axes[0, col],
+                title,
+                height_mm=TOP_STRIP_H_MM,
+                pad_mm=STRIP_PAD_MM,
+            )
+        for row, label in enumerate(METHOD_LABELS.values()):
+            pub.add_opaque_right_strip(
+                fig,
+                axes[row, 3],
+                label,
+                width_mm=RIGHT_STRIP_W_MM,
+                pad_mm=STRIP_PAD_MM,
+            )
+
+        # Place second-tier A / B / C group labels beneath T / G ticks on Column 2.
+        fig.canvas.draw()
+        renderer = fig.canvas.get_renderer()
+        px_per_mm = float(fig.dpi) / 25.4
+        fig_h_px = float(fig.bbox.height)
+        fig_w_px = float(fig.bbox.width)
+
+        ax_short = axes[3, 2]
+        short_tick_bbs = pub.visible_inbounds_tick_bboxes(ax_short, "x", renderer)
+        tier2_y_px = min(bb.y0 for bb in short_tick_bbs) - 1.1 * px_per_mm
+        tier2_texts = []
+        for grp_idx, grp_label in enumerate(GROUPS):
+            x_data = 2.0 * grp_idx + 0.5
+            x_disp, _ = ax_short.transData.transform((x_data, 0.0))
+            t_grp = fig.text(
+                x_disp / fig_w_px,
+                tier2_y_px / fig_h_px,
+                grp_label,
+                ha="center",
+                va="top",
+                fontsize=6.0,
+                color="#000000",
+                fontfamily=pub.FONT,
+            )
+            tier2_texts.append(t_grp)
+
+        # Unified single framed bottom legend (column-major fill for ncol=3 -> 2 rows).
+        fig.canvas.draw()
+        bottom_candidates = [
+            bb.y0
+            for ax in axes[3, :]
+            for bb in pub.visible_inbounds_tick_bboxes(ax, "x", renderer)
+        ]
+        bottom_candidates.extend(
+            t.get_window_extent(renderer).y0 for t in tier2_texts
         )
-        conditions = [
-            Line2D(
-                [],
-                [],
-                color=NPG_COLORS[0],
-                linewidth=1,
-                label="A  +6 dB, first-half P75",
-            ),
-            Line2D(
-                [],
-                [],
-                color=NPG_COLORS[1],
-                linewidth=1,
-                label="B  +14 dB, first-half P75",
-            ),
-            Line2D(
-                [],
-                [],
-                color=NPG_COLORS[2],
-                linewidth=1,
-                label="C  +14 dB, second-half P75",
-            ),
-        ]
-        gate_pair = [
-            Line2D(
-                [],
-                [],
-                marker="o",
-                color="#444444",
-                markerfacecolor="none",
-                markersize=3,
-                linestyle="none",
-                label="Threshold only",
-            ),
-            Line2D(
-                [],
-                [],
-                marker="o",
-                color="#444444",
-                markersize=3,
-                linestyle="none",
-                label="Threshold + 2-cycle gate",
-            ),
-        ]
-        fig.legend(
-            handles=conditions,
-            loc="lower center",
-            bbox_to_anchor=(0.51, 7.6 / stats_height_mm),
+        leg_top_y = (min(bottom_candidates) - 2.4 * px_per_mm) / fig_h_px
+        grid_cx = (left_margin_mm + 0.5 * grid_span_mm) / fig_w_mm
+
+        patch_a = Patch(
+            facecolor=to_rgba(pub.NPG_PALETTE[0], 0.30),
+            edgecolor="#333333",
+            linewidth=0.60,
+            label="A: +6 dB, first-half P75",
+        )
+        patch_b = Patch(
+            facecolor=to_rgba(pub.NPG_PALETTE[1], 0.30),
+            edgecolor="#333333",
+            linewidth=0.60,
+            label="B: +14 dB, first-half P75",
+        )
+        patch_c = Patch(
+            facecolor=to_rgba(pub.NPG_PALETTE[2], 0.30),
+            edgecolor="#333333",
+            linewidth=0.60,
+            label="C: +14 dB, second-half P75",
+        )
+        marker_thr = Line2D(
+            [],
+            [],
+            marker="o",
+            linestyle="none",
+            markersize=3.2,
+            markerfacecolor="#888888",
+            markeredgecolor="#222222",
+            markeredgewidth=0.35,
+            label="T: Threshold only",
+        )
+        marker_gate = Line2D(
+            [],
+            [],
+            marker="s",
+            linestyle="none",
+            markersize=3.2,
+            markerfacecolor="#888888",
+            markeredgecolor="#222222",
+            markeredgewidth=0.35,
+            label="G: Threshold + 2-cycle gate",
+        )
+        spacer = Line2D([], [], linestyle="none", marker="none", label="")
+
+        leg = fig.legend(
+            handles=[patch_a, marker_thr, patch_b, marker_gate, patch_c, spacer],
+            loc="upper center",
+            bbox_to_anchor=(grid_cx, leg_top_y),
             ncol=3,
-            frameon=False,
-            fontsize=6,
-            columnspacing=1.2,
+            fontsize=7.0,
+            frameon=True,
+            handlelength=1.2,
+            handletextpad=0.4,
+            borderpad=0.35,
+            labelspacing=0.30,
+            columnspacing=1.0,
         )
-        fig.legend(
-            handles=gate_pair,
-            loc="lower center",
-            bbox_to_anchor=(0.51, 2.7 / stats_height_mm),
-            ncol=2,
-            frameon=False,
-            fontsize=6,
-            columnspacing=1.6,
-        )
-        waveform, waveform_axis = _figure_axes(43.0)
-        _waveform(waveform_axis, data, seeds[0])
+        pub.style_legend(leg)
+
+        waveform = _render_waveform(data, seeds[0], grid_span_mm)
         output_dir = root / "figures"
         output_dir.mkdir(exist_ok=True)
-        waveform_path = output_dir / f"{WAVEFORM_ID}.pdf"
-        statistics_path = output_dir / f"{FIGURE_ID}.pdf"
-        try:
-            for figure, path in ((waveform, waveform_path), (fig, statistics_path)):
-                with path.open("xb") as output:
-                    figure.savefig(output, format="pdf", dpi=600, facecolor="none")
-        finally:
-            plt.close(waveform)
-            plt.close(fig)
+        waveform_path = pub.save_pdf(waveform, output_dir / f"{WAVEFORM_ID}.pdf")
+        statistics_path = pub.save_pdf(fig, output_dir / f"{FIGURE_ID}.pdf")
     return waveform_path, statistics_path
 
 

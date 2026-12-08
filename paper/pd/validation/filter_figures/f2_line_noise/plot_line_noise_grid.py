@@ -183,18 +183,20 @@ def combined_figure(example: Path, *, methods_only=False, removepli_waveforms=No
 
     legend_axis = axes[list(facets).index("sinusoidal_regression"), 1]
     line_handles = {line.get_label(): line for line in legend_axis.lines}
-    legend = legend_axis.legend(
-        handles=[line_handles[label] for label in ("Input", "OFF", "Clean", "ON")],
-        loc="upper right",
-        ncols=2,
-        prop={"family": FONT_FAMILY, "size": 6},
+    _, height_mm = fig.get_size_inches() * 25.4
+    grid_cx = 0.5 * (axes[-1, 0].get_position().x0 + axes[-1, 1].get_position().x1)
+    legend_y = axes[-1, 0].get_position().y0 - 10.2 / height_mm
+    legend = fig.legend(
+        handles=[line_handles[label] for label in ("Input", "Clean", "OFF", "ON")],
+        loc="upper center",
+        bbox_to_anchor=(grid_cx, legend_y),
+        ncols=4,
+        prop={"family": FONT_FAMILY, "size": 7},
         framealpha=0.90,
         handlelength=1.2,
-        handletextpad=0.40,
-        columnspacing=0.45,
-        borderpad=0.19,
-        labelspacing=0.14,
-        borderaxespad=0.55,
+        handletextpad=0.35,
+        columnspacing=0.80,
+        borderpad=0.25,
     )
     for handle, text in zip(legend.get_lines(), legend.get_texts()):
         handle.set(**HARMONIC_MARKERS.get(text.get_text(), {}))

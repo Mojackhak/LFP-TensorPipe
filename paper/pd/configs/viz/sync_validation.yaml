@@ -15,11 +15,30 @@ figures:
     panel_var: Scenario
     facet_var: Mode
 
-  - id: e2e_traces
+  - id: e2e_traces_time
     kind: e2e_traces
     scope: paper
     panel_var: LagCase
     facet_var: SignalView
+    signal_views:
+      - "Head boundary (0–5 s)"
+      - "Late transient (165 s)"
+    x_label: "Time (s)"
+    y_label: "LFP (µV)"
+    legend_loc: outside_bottom
+    legend_ncol: 2
+
+  - id: e2e_traces_psd
+    kind: e2e_traces
+    scope: paper
+    panel_var: LagCase
+    facet_var: SignalView
+    signal_views:
+      - "Beta PSD (19.6–20.4 Hz)"
+    x_label: "Frequency (Hz)"
+    y_label: "PSD (dB)"
+    legend_loc: outside_bottom
+    legend_ncol: 2
 
   - id: contract_matrix
     kind: contract_matrix
@@ -57,8 +76,8 @@ style:
     axis_pt: 7
     strip_pt: 7
     tick_pt: 6
-    legend_pt: 6
-    annot_pt: 5.5
+    legend_pt: 7
+    annot_pt: 6.0
   line_width_pt:
     default: 0.60
     mean: 1.00
