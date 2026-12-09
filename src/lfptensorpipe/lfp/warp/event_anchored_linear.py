@@ -18,6 +18,7 @@ from lfptensorpipe.io.timeline import raw_relative_onsets
 
 from ..mask.annotations import MatchMode
 from .utils import (
+    annotation_stop_s,
     interp_along_last_axis,
     intervals_overlap_half_open,
 )
@@ -54,7 +55,8 @@ def has_drop_annotations_between(
         d = str(desc).strip().lower()
         if not any((d == s) if drop_mode == "exact" else (s in d) for s in drop):
             continue
-        a0, a1 = float(onset), float(onset) + float(dur)
+        a0 = float(onset)
+        a1 = annotation_stop_s(a0, float(dur), raw.info["sfreq"])
         if intervals_overlap_half_open(t0, t1, a0, a1):
             return True
     return False

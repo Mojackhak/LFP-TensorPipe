@@ -20,6 +20,7 @@ from lfptensorpipe.io.timeline import raw_relative_onsets
 
 from ..mask.annotations import MatchMode
 from .utils import (
+    annotation_stop_s,
     intervals_overlap_half_open,
     raw_sample_time_bounds,
     resample_piecewise_segments,
@@ -155,7 +156,7 @@ def pad_warper(
                 for pat in drop_lower
             ):
                 start0 = float(onset0)
-                end0 = float(onset0 + dur0)
+                end0 = annotation_stop_s(onset0, dur0, raw.info["sfreq"])
                 drop_intervals.append((start0, end0))
 
     epochs_by_label: Dict[str, List[PadEpoch]] = {lbl: [] for lbl in label_cfg.keys()}
@@ -164,7 +165,7 @@ def pad_warper(
     for onset, dur, desc in zip(onsets, anns.duration, anns.description):
         desc_l = str(desc).strip().lower()
         anno_start = float(onset)
-        anno_end = float(onset + dur)
+        anno_end = annotation_stop_s(onset, dur, raw.info["sfreq"])
         anno_dur = float(dur)
 
         if min_dur is not None and anno_dur < min_dur:
