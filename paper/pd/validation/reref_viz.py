@@ -5,8 +5,8 @@ eight transparent vector PDF figures strictly compliant with
 ``paper/pd/PLOT_PARAMETERS.md`` (fixed millimeter ``visualpaper`` layout,
 Arial Unicode MS 6-7 pt, ordered NPG palette, opaque facet strips, full 6-band
 shading, calibrated 1.50 mm axis-label spacing, <= 190 mm width, 600 DPI):
-- ``fig1_preproc_burden_and_floor.pdf`` through ``fig6_burst_stability.pdf`` (Supp. Figs. S15–S17)
-- ``fig6_reref_spectral_summary.pdf`` and ``fig6_reref_connectivity_summary.pdf`` (Main Fig. 6B-C)
+- ``fig1_preproc_burden_and_floor.pdf`` through ``fig6_burst_stability.pdf`` (Figures S24–S26 and supporting diagnostics)
+- ``fig6_reref_spectral_summary.pdf`` and ``fig6_reref_connectivity_summary.pdf`` (Figure 6B–F)
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ import pandas as pd
 
 from ..viz import defaults as pub
 from ..viz import visualpaper as vp
-from .reref_stats import DEFAULT_OUTPUT_DIR, MONTAGE_ORDER, NATIVE_SIX_BANDS, SUBJECTS
+from .reref_stats import DEFAULT_OUTPUT_DIR, MONTAGE_ORDER, NATIVE_SIX_BANDS
 
 FONT = pub.FONT
 DPI = pub.DPI
@@ -252,7 +252,7 @@ def _draw_grouped_box_scatter(
 
 
 # ---------------------------------------------------------------------------
-# Supplementary Figs. S15–S17 full 7-figure re-referencing suite
+# Supplementary re-referencing panels and archive diagnostics
 # ---------------------------------------------------------------------------
 
 def render_fig1_preproc_burden_and_floor(
@@ -312,7 +312,8 @@ def render_fig1_preproc_burden_and_floor(
 def render_fig2_spectral_profiles(
     df_spec: pd.DataFrame, df_curves: pd.DataFrame, out_path: Path
 ) -> Path:
-    plot_subjects = tuple(s for s in SUBJECTS if s != "sub-PINS4") + ("sub-PINS4",)
+    vendors = df_spec.groupby("subject")["vendor"].first()
+    plot_subjects = sorted(vendors.index, key=lambda subject: (vendors[subject] == "PINS", subject))
     peak_channels: dict[str, str] = {}
     for sub in plot_subjects:
         sub_direct = (
@@ -467,7 +468,7 @@ def render_fig3_spectral_agreement(
 def render_fig3_spectral_floor_and_agreement(
     df_qc: pd.DataFrame, df_bip_spec: pd.DataFrame, out_path: Path
 ) -> Path:
-    """1×4 deduplicated quantitative spectral row for Supp. Fig. S16B (omits Fig. 6B panels)."""
+    """Four quantitative spectral panels for Figure S24B–E."""
     with plt.rc_context(_rc_style()):
         fig, axes, _ = vp._init_box_figure(
             nrows=1,
@@ -537,7 +538,7 @@ def render_fig3_spectral_floor_and_agreement(
 def render_fig4_connectivity_reference_and_zerolag(
     df_conn_pair: pd.DataFrame, out_path: Path
 ) -> Path:
-    """2×4 deduplicated undirected beta connectivity for Supp. Fig. S17A (omits Fig. 6C Coh/|ImCoh|)."""
+    """Undirected beta connectivity panels for Figure S25B."""
     beta_df = df_conn_pair[df_conn_pair["band"] == "beta"]
     rec_scope = (
         beta_df.groupby(["subject", "vendor", "record", "montage_group", "pair_scope"])[
@@ -602,7 +603,7 @@ def render_fig5_conn_spectra(
     df_conn_spec: pd.DataFrame,
     out_path: Path,
 ) -> Path:
-    """2×2 pooled all-4-subject connectivity spectra (2–75 Hz) for Supp. Fig. S18A."""
+    """Pooled four-subject connectivity spectra (2–75 Hz) for Figure S25A."""
     with plt.rc_context(_rc_style()):
         fig, axes, _ = vp._init_box_figure(
             nrows=2,
@@ -680,7 +681,7 @@ def render_fig5_psi_directed(
     df_bip_conn: pd.DataFrame,
     out_path: Path,
 ) -> Path:
-    """1×4 directed PSI band stability and sign agreement for Supp. Fig. S16C."""
+    """Archived directed PSI band stability and sign agreement."""
     with plt.rc_context(_rc_style()):
         fig, axes, _ = vp._init_box_figure(
             nrows=1,
@@ -892,7 +893,7 @@ def render_fig6_burst_stability(df_burst: pd.DataFrame, out_path: Path) -> Path:
 
 
 # ---------------------------------------------------------------------------
-# Main Fig. 6B-C Compact 1:1 Homogeneous Panels (<= 186 mm wide)
+# Main Fig. 6B–F Compact 1:1 Homogeneous Panels (<= 186 mm wide)
 # ---------------------------------------------------------------------------
 
 def render_fig6_main_spectral_summary(

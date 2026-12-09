@@ -45,6 +45,24 @@ Measure a 1.50 mm gap between the y-axis title and the tick labels in the
 exported PDF. Place a single shared legend inside one plotting box.
 [Publication plot parameters](../PLOT_PARAMETERS.md#alignment-panel-label-spacing)
 
+Run the [alignment replay](alignment_replay.py) from the repository root:
+
+```sh
+python -m paper.pd.validation.alignment_replay --archive "$BENCH/alignment"
+```
+
+Set `BENCH` to the study benchmark directory. For each of the five methods,
+the replay reads `data/fixture_manifest.json`, `data/annotations.csv`,
+`data/input_tensor.npz`, `data/validation.json` and `data/alignment_outputs.npz`
+from the archive. It compares the production output with the saved analytic
+reference arrays and prints the outcome. Source-sample boundaries are half-open. A BAD
+annotation whose last boundary is the first sample of the next epoch has
+zero overlap, including when its end is reconstructed from onset and duration.
+Each of the 39 configurations is also replayed with the Raw starting at
+sample 500,003. Sample-aligned annotations must give the same epoch
+decisions and numerical outputs at both origins. Onsets between samples
+retain their stored timing.
+
 ## Extract Features
 
 The checks use seeds 42–61. Compare the saved feature labels with the
@@ -117,13 +135,15 @@ points for occupancy, 0 events/s for rate, 8.88e-16 s for mean duration,
 and 4.44e-14 threshold multiples for amplitude.
 [Summary](/Volumes/VAL/pd/summary/benchmarks/alignment/extract_features/tables/native_burst_scalar_summary.md) · [Seed observations](/Volumes/VAL/pd/summary/benchmarks/alignment/extract_features/data/native_burst_scalar_validation.json)
 
-### Reproduce the native-timeline checks
+### Reproduce Table S10
 
 From the repository root, run the [benchmark runner](extract_features_benchmark.py)
-with a directory for its tables and JSON observations. It stages synthetic
+with a fresh output directory for the ordinary band/phase CSV, native tables and
+JSON observations. The ordinary means use the feature extraction operator on
+aligned tensors. The two native checks stage synthetic
 Tensor inputs in temporary records and runs Align Epochs, Finish, and
 Extract Features through the application services.
 
 ```sh
-conda run -n lfptp python paper/pd/validation/extract_features_benchmark.py /path/to/results
+conda run -n lfptp python -m paper.pd.validation.extract_features_benchmark /path/to/results
 ```

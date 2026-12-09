@@ -14,6 +14,15 @@ def raw_sample_time_bounds(raw: Any) -> tuple[float, float]:
     return start, stop
 
 
+def annotation_stop_s(onset: float, duration: float, sfreq: float) -> float:
+    """Add whole-sample annotation times on the raw clock, preserving off-grid times."""
+    onset_sample = np.rint(onset * sfreq)
+    duration_samples = np.rint(duration * sfreq)
+    if onset == onset_sample / sfreq and duration == duration_samples / sfreq:
+        return float((onset_sample + duration_samples) / sfreq)
+    return float(onset + duration)
+
+
 def intervals_overlap_half_open(
     left_start: float,
     left_end: float,

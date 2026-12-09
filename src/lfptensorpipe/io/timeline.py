@@ -27,8 +27,21 @@ def raw_relative_onsets(raw: Any) -> np.ndarray:
     if annotations is None or len(annotations) == 0:
         return np.zeros(0, dtype=float)
     sfreq = float(raw.info["sfreq"])
-    first_time = float(raw.first_samp) / sfreq if sfreq > 0 else 0.0
-    return np.asarray(annotations.onset, dtype=float) - first_time
+    first_sample = int(raw.first_samp)
+    first_time = first_sample / sfreq if sfreq > 0 else 0.0
+    stored = np.asarray(annotations.onset, dtype=float)
+    relative = stored - first_time
+    if first_time == 0.0:
+        return relative
+
+    # MNE can store either a relative onset plus first_time or an absolute
+    # sample time. Undo the offset on the sample clock only for an exact match.
+    samples = np.rint(relative * sfreq)
+    grid_times = samples / sfreq
+    on_grid = (grid_times + first_time == stored) | (
+        (samples + first_sample) / sfreq == stored
+    )
+    return np.where(on_grid, grid_times, relative)
 
 
 def normalize_raw_timeline(raw: Any) -> tuple[Any, dict[str, Any]]:

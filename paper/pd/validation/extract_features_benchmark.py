@@ -1,4 +1,4 @@
-"""Verify saved native-timeline features against seeded analytic tensors."""
+"""Verify the saved band, phase and native-timeline features in Table S10."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 
 import mne
 import numpy as np
+import pandas as pd
 
 from lfptensorpipe.app.alignment.service import (
     create_alignment_paradigm,
@@ -18,6 +19,8 @@ from lfptensorpipe.app.alignment.service import (
     update_alignment_paradigm,
 )
 from lfptensorpipe.app.config_store import AppConfigStore
+from lfptensorpipe.app.features.derive_defaults import _load_collapse_base_cfg
+from lfptensorpipe.app.features.extract_runner import _extract_metric_outputs
 from lfptensorpipe.app.features.service import (
     features_derivatives_root,
     run_extract_features,
@@ -36,6 +39,7 @@ from lfptensorpipe.app.tensor.paths import (
 from lfptensorpipe.io.pkl_io import load_pkl, save_pkl
 from lfptensorpipe.lfp.burst.semantics import burst_value_semantics
 from lfptensorpipe.utils.transforms import (
+    attach_transform_policy,
     get_transform_policy,
     transform_policy_metadata,
 )
@@ -278,6 +282,71 @@ def _comparison(observed, reference) -> dict:
     }
 
 
+def _ordinary_means(seed: int, directory: Path) -> list[dict]:
+    """Replay the percent-phase section of Table S10 from an aligned tensor."""
+    phase = np.linspace(0.0, 100.0, SOURCE_SAMPLES)
+    low = 0.5 + phase / 50.0
+    high = 4.5 - phase / 50.0
+    frequency = FREQUENCIES[:, None]
+    profile = np.where(
+        frequency <= 20,
+        2.5 + (2 * low - 5) * (20 - frequency) / 7,
+        2.5 + (2 * high - 5) * (frequency - 20) / 15,
+    )
+    rng = np.random.default_rng(seed)
+    for left, right in ((0, 7), (7, 22)):
+        for offset in range(1, (right - left + 1) // 2):
+            noise = rng.uniform(-0.25, 0.25, size=phase.size)
+            profile[left + offset] += noise
+            profile[right - offset] -= noise
+
+    phase_rows = [
+        {"name": "A", "start": 0.0, "end": 50.0},
+        {"name": "B", "start": 50.0, "end": 100.0},
+    ]
+    bands = [LOW_BETA_ROW, {"name": "High beta", "start": 20.0, "end": 35.0}]
+    observations = []
+    for metric, mode, values, reference in (
+        ("raw_power", "dB", np.exp2(profile), ((2.0, 4.0), (16.0, 8.0))),
+        ("coherence", "fisherz", (profile + 2.0) / 10.0, ((0.3, 0.4), (0.6, 0.5))),
+    ):
+        channel = "ch01" if metric == "raw_power" else ("ch01", "ch02")
+        grid = pd.DataFrame(values, index=FREQUENCIES, columns=phase)
+        payload = pd.DataFrame({"Channel": [channel], "Value": [grid]})
+        payload.attrs = attach_transform_policy({}, get_transform_policy(mode))
+        source = directory / f"{metric}.pkl"
+        save_pkl(payload, source)
+        result = _extract_metric_outputs(
+            metric_key=metric,
+            src_path=source,
+            deriv_root=directory,
+            derive_param_cfg={},
+            reducer_cfg={},
+            reducer_rule_by_method={},
+            collapse_base_cfg=_load_collapse_base_cfg(None),
+            alignment_method="linear_warper",
+            axis_node={"time_unit": "percent", "times": phase_rows, "bands": bands},
+            override_outputs={"raw": False, "spectral": False, "trace": False, "scalar": True},
+            reducer_override="mean",
+            export_xlsx=False,
+        )
+        if result.errors:
+            raise RuntimeError(f"{metric} ordinary mean failed: {result.errors}")
+        output = load_pkl(directory / metric / "mean-scalar.pkl").set_index(["Band", "Phase"])
+        for band, expected in zip(bands, reference, strict=True):
+            for window, target in zip(phase_rows, expected, strict=True):
+                value = float(output.at[(band["name"], window["name"]), "Value"])
+                observations.append({
+                    "seed": seed,
+                    "metric": metric,
+                    "band": band["name"],
+                    "phase": window["name"],
+                    "reference": target,
+                    **_comparison(value, target),
+                })
+    return observations
+
+
 def _observe_seed(
     path: Path, config: AppConfigStore, seed: int
 ) -> tuple[list[dict], dict]:
@@ -499,7 +568,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output_dir", type=Path)
     output = parser.parse_args().output_dir
-    piecewise, burst = [], []
+    ordinary, piecewise, burst = [], [], []
     with TemporaryDirectory(prefix="lfptp-extract-features-") as temporary:
         work = Path(temporary)
         config = AppConfigStore(work / "config")
@@ -507,21 +576,17 @@ def main() -> int:
             piecewise_seed, burst_seed = _observe_seed(work / str(seed), config, seed)
             piecewise.extend(piecewise_seed)
             burst.append(burst_seed)
+            ordinary.extend(_ordinary_means(seed, work / str(seed)))
             print(f"Scored seed {seed}", flush=True)
     _write_results(output, piecewise, burst)
-    checks = [
-        item[output]["passed"]
-        for item in piecewise
-        for output in ("mean-scalar", "mean-spectral")
-    ]
-    checks.extend(
-        score["passed"]
-        for item in burst
-        for phase in item["phases"].values()
-        for score in phase.values()
-    )
-    print(f"{sum(checks)}/{len(checks)} feature checks passed. Results at {output}")
-    return int(not all(checks))
+    pd.DataFrame(ordinary).to_csv(output / "data" / "beta_phase_means.csv", index=False, mode="x")
+    scores = ordinary + [item[kind] for item in piecewise for kind in ("mean-scalar", "mean-spectral")]
+    scores.extend(score for item in burst for phase in item["phases"].values() for score in phase.values())
+    # A spectrum contributes one comparison per frequency bin in the published table.
+    scalar_count = sum(np.size(s["observed"]) for s in scores)
+    passed = all(s["passed"] for s in scores)
+    print(f"Scored {scalar_count} individual values. All within tolerance: {passed}. Results at {output}")
+    return int(not passed)
 
 
 if __name__ == "__main__":

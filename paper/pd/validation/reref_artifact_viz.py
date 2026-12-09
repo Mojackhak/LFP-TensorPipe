@@ -1,11 +1,11 @@
-"""Render standalone within-vendor SceneRay IPG-case ECG/EMG panels for Supp. Fig. S16.
+"""Render standalone within-vendor SceneRay IPG-case ECG/EMG panels for Supp. Fig. S23.
 
 Reads preprocessed ``preproc/{filter,finish}/raw.fif`` waveforms directly from the
 clinical re-referencing derivatives and exports three independent transparent vector
 PDFs strictly compliant with ``paper/pd/PLOT_PARAMETERS.md``:
-- ``fig0a_case_ecg_examples.pdf`` (Supp. Fig. S16A: 2x2 ECG cancellation vs residual)
-- ``fig0b_case_emg_waveforms.pdf`` (Supp. Fig. S16B: 2x2 EMG burst waveforms)
-- ``fig0c_case_emg_spectrograms.pdf`` (Supp. Fig. S16C: 2x2 1-200 Hz spectrograms)
+- ``fig0a_case_ecg_examples.pdf`` (Supp. Fig. S23A: 2x2 ECG cancellation vs residual)
+- ``fig0b_case_emg_waveforms.pdf`` (Supp. Fig. S23B: 2x2 EMG burst waveforms)
+- ``fig0c_case_emg_spectrograms.pdf`` (Supp. Fig. S23C: 2x2 1-200 Hz spectrograms)
 """
 
 from __future__ import annotations
@@ -160,7 +160,7 @@ def _add_scale_bar_outside_right(
 def render_fig0a_case_ecg_examples(
     derivatives_root: Path, out_path: Path
 ) -> Path:
-    """Render Supp. Fig. S16A: 2x2 within-vendor SceneRay ECG cancellation vs residual."""
+    """Render Supp. Fig. S23A: 2x2 within-vendor SceneRay ECG cancellation vs residual."""
     t_lim = (20.0, 30.0)
     x_ticks = (20, 22, 24, 26, 28, 30)
     specs = (
@@ -231,7 +231,7 @@ def render_fig0a_case_ecg_examples(
 def render_fig0b_case_emg_waveforms(
     derivatives_root: Path, out_path: Path
 ) -> Path:
-    """Render Supp. Fig. S16B: 2x2 within-vendor SceneRay EMG burst waveforms."""
+    """Render Supp. Fig. S23B: 2x2 within-vendor SceneRay EMG burst waveforms."""
     col_specs = (
         ("Isolated EMG burst", "sub-Sceneray1", "r4_case", (7.0, 15.0), (9.0, 13.0), (7, 9, 11, 13, 15)),
         ("Multi-burst EMG", "sub-Sceneray3", "r4_case", (29.0, 40.0), (31.0, 38.0), (29, 31, 33, 35, 37, 39)),
@@ -329,7 +329,7 @@ def _compute_mean_spectrogram_db(
 def render_fig0c_case_emg_spectrograms(
     derivatives_root: Path, out_path: Path
 ) -> Path:
-    """Render Supp. Fig. S16C: 2x2 1-200 Hz channel-mean spectrograms beneath S16B."""
+    """Render Supp. Fig. S23C: 2x2 1-200 Hz channel-mean spectrograms beneath S16B."""
     col_specs = (
         ("sub-Sceneray1", "r4_case", (7.0, 15.0), (9.0, 13.0), (7, 9, 11, 13, 15)),
         ("sub-Sceneray3", "r4_case", (29.0, 40.0), (31.0, 38.0), (29, 31, 33, 35, 37, 39)),
@@ -450,7 +450,7 @@ def render_all(
     derivatives_root: Path = DEFAULT_DERIVATIVES_ROOT,
     figures_dir: Path = DEFAULT_FIGURES_DIR,
 ) -> list[Path]:
-    """Render all three standalone PDFs for Supp. Fig. S16."""
+    """Render all three standalone PDFs for Supp. Fig. S23."""
     figures_dir.mkdir(parents=True, exist_ok=True)
     return [
         render_fig0a_case_ecg_examples(
@@ -467,7 +467,7 @@ def render_all(
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Render within-vendor SceneRay IPG-case ECG/EMG panels for Supp. Fig. S16."
+        description="Render within-vendor SceneRay IPG-case ECG/EMG panels for Supp. Fig. S23."
     )
     parser.add_argument(
         "--derivatives-root",

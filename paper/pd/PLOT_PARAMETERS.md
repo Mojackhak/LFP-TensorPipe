@@ -1,5 +1,7 @@
 # Publication plot parameters
 
+The [manuscript index](README.md#manuscript-figure-index) maps output basenames and historical spec names to the submitted figure numbers.
+
 All PD manuscript and technical validation figures use `visualpaper.py` for deterministic millimeter plotting-box geometry and transparent vector PDF export. [Plotting backbone](viz/visualpaper.py)
 
 This specification defines:

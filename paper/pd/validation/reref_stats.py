@@ -1,6 +1,6 @@
 """Statistical aggregation for the multi-reference DBS LFP re-referencing study.
 
-Loads completed Build Tensor outputs (10 metrics) and Preprocess logs for the
+Loads completed Build Tensor outputs (including TRGC when recorded) and Preprocess logs for the
 balanced 4-subject x 5-montage x 2-replicate x 60 s primary cohort (40 records:
 sub-PINS4 opening/closing 60 s crops + sub-Sceneray1..3) as well as the 5 full
 300 s sub-PINS4 duration-sensitivity reference records, and exports tidy CSV
@@ -325,11 +325,49 @@ def _build_bipolar_comparison_pairs(
     return pairs
 
 
+def _trgc_pair_spectra(
+    path: Path,
+    pairs: list[tuple[str, str]],
+    freqs: np.ndarray,
+    hop_s: float,
+) -> tuple[np.ndarray, np.ndarray, dict[str, float]]:
+    """Summarize signed TRGC on the same ordered channel pairs as the other metrics."""
+    tensor, metadata = _load_tensor_pkl(path)
+    axes = metadata["axes"]
+    np.testing.assert_allclose(axes["freq"], freqs, rtol=0, atol=1e-9)
+    pair_index = {
+        (str(a), str(b)): index for index, (a, b) in enumerate(axes["channel"])
+    }
+    indices, signs = [], []
+    for a, b in pairs:
+        if (a, b) in pair_index:
+            indices.append(pair_index[a, b])
+            signs.append(1.0)
+        elif (b, a) in pair_index:
+            indices.append(pair_index[b, a])
+            signs.append(-1.0)
+        else:
+            raise ValueError(f"TRGC is missing the reference pair {(a, b)} in {path}.")
+
+    values = tensor[0]
+    signed = _safe_nanmean(values, axis=-1)[indices] * np.asarray(signs)[:, None]
+    magnitude = _safe_nanmean(np.abs(values), axis=-1)[indices]
+    valid_times = np.any(np.isfinite(values), axis=(0, 1))
+    times = np.asarray(axes["time"], dtype=float)
+    if times.size > 1:
+        hop_s = float(np.median(np.diff(times)))
+    coverage = {
+        "trgc_valid_s": float(valid_times.sum()) * hop_s,
+        "trgc_valid_pct": 100.0 * float(valid_times.mean()),
+    }
+    return signed, magnitude, coverage
+
+
 def _extract_cohort_bundle(
     project_root: Path,
     records: list[tuple[str, str]],
 ) -> dict[str, Any]:
-    """Load and summarize all 10 tensor metrics and pairwise comparisons for ``records``."""
+    """Summarize the completed tensors and montage comparisons for ``records``."""
     qc_rows: list[dict[str, Any]] = []
     spectral_rows: list[dict[str, Any]] = []
     psd_curve_rows: list[dict[str, Any]] = []
@@ -506,7 +544,7 @@ def _extract_cohort_bundle(
                 "exponent": row["aperiodic_exponent_mean"],
             }
 
-        # 3. Connectivity (6 undirected + PSI)
+        # 3. Undirected connectivity, PSI and recorded TRGC.
         undir_arrays: dict[str, np.ndarray] = {}
         pair_labels_raw: list[tuple[str, str]] | None = None
         conn_valid_pct = float("nan")
@@ -534,6 +572,13 @@ def _extract_cohort_bundle(
             psi_map[pair] = (psi_mean_all[p_i], psi_inst_abs_all[p_i])
 
         assert pair_labels_raw is not None
+        trgc_path = tensor_dir / "trgc" / "tensor.pkl"
+        trgc = (
+            _trgc_pair_spectra(trgc_path, pair_labels_raw, freqs, hop_s_eff)
+            if trgc_path.is_file()
+            else None
+        )
+
         rec_pair_rows: list[dict[str, Any]] = []
         pair_scopes_list: list[str] = []
 
@@ -588,6 +633,12 @@ def _extract_cohort_bundle(
                     prow["psi"] = float("nan")
                     prow["psi_abs"] = float("nan")
                     prow["psi_inst_abs"] = float("nan")
+                if trgc is not None:
+                    signed, magnitude, _ = trgc
+                    signed_band = _safe_nanmean(signed[p_i, bmask])
+                    prow["trgc"] = signed_band
+                    prow["trgc_abs"] = abs(signed_band)
+                    prow["trgc_inst_abs"] = _safe_nanmean(magnitude[p_i, bmask])
                 rec_pair_rows.append(prow)
                 conn_pair_rows.append(prow)
 
@@ -611,6 +662,10 @@ def _extract_cohort_bundle(
                 }
                 for mkey in UNDIRECTED_METRICS:
                     srow[mkey] = _safe_nanmean(undir_arrays[mkey][smask, f_i])
+                if trgc is not None:
+                    signed = trgc[0][smask, f_i]
+                    srow["trgc"] = _safe_nanmean(signed)
+                    srow["trgc_abs"] = _safe_nanmean(np.abs(signed))
                 conn_spec_rows.append(srow)
 
         # 4. Burst (native sampling grid)
@@ -667,6 +722,7 @@ def _extract_cohort_bundle(
                 "specparam_median_r2": sp_median_r2,
                 "conn_valid_s": conn_valid_s,
                 "conn_valid_pct": conn_valid_pct,
+                **(trgc[2] if trgc is not None else {}),
                 "burst_valid_pct": burst_valid_pct,
                 "hf_floor_55_75_db_mean": float(np.mean(ch_hf_floors)),
             }
@@ -818,10 +874,13 @@ def _extract_cohort_bundle(
             ],
             suffixes=("_a", "_b"),
         )
+        agreement_metrics = (*UNDIRECTED_METRICS, "psi")
+        if "trgc_a" in merged_conn and "trgc_b" in merged_conn:
+            agreement_metrics += ("trgc",)
         for (scope, band), grp in merged_conn.groupby(
             ["pair_scope", "band"], sort=False
         ):
-            for mkey in (*UNDIRECTED_METRICS, "psi"):
+            for mkey in agreement_metrics:
                 va = grp[f"{mkey}_a"].to_numpy(dtype=float)
                 vb = grp[f"{mkey}_b"].to_numpy(dtype=float)
                 if not np.any(np.isfinite(va) & np.isfinite(vb)):
@@ -830,7 +889,7 @@ def _extract_cohort_bundle(
                 va_v, vb_v = va[valid_m], vb[valid_m]
                 sign_agree = (
                     100.0 * float(np.mean(np.sign(va_v) == np.sign(vb_v)))
-                    if mkey == "psi"
+                    if mkey in {"psi", "trgc"}
                     else float("nan")
                 )
                 bip_conn_rows.append(
@@ -909,7 +968,7 @@ def _summarize_pins4_duration_table(
     primary_bundle: dict[str, pd.DataFrame],
     pins300_bundle: dict[str, pd.DataFrame],
 ) -> pd.DataFrame:
-    """Compare all 10 metrics in sub-PINS4 between full 300 s and cropped 60 s records."""
+    """Compare the PINS metrics between full 300 s and cropped 60 s records."""
     rows: list[dict[str, Any]] = []
     sources = (
         ("300s", "far_bip_vs_direct", pins300_bundle),
@@ -987,6 +1046,19 @@ def _summarize_pins4_duration_table(
         row["psi_within_lowb_r"] = float(psi_lowb["pearson_r"].mean())
         row["psi_within_lowb_mae"] = float(psi_lowb["mae"].mean())
         row["psi_within_lowb_sign_pct"] = float(psi_lowb["sign_agreement_pct"].mean())
+
+        trgc = bconn[(bconn["pair_scope"] == "within_hemi") & (bconn["metric"] == "trgc")]
+        if not trgc.empty:
+            for group, bands in (
+                ("6band", NATIVE_SIX_BANDS),
+                ("beta", ("beta",)),
+                ("lowb", ("beta_low",)),
+            ):
+                subset = trgc[trgc["band"].isin(bands)]
+                prefix = f"trgc_within_{group}"
+                row[f"{prefix}_r"] = float(subset["pearson_r"].mean())
+                row[f"{prefix}_mae"] = float(subset["mae"].mean())
+                row[f"{prefix}_sign_pct"] = float(subset["sign_agreement_pct"].mean())
 
         for bmetric, col_key in (
             ("burst_rate_per_min", "burst_beta_rate_mae"),

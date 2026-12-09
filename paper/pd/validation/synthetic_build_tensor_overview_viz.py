@@ -1907,12 +1907,15 @@ def _collect_masking_summary(bt_root: Path) -> pd.DataFrame:
     # Raw Power (dB)
     for c in conds:
         s = json.loads((mroot / "raw_power" / "data" / c / "summary.json").read_text())
+        margin_peaks = [float(s["off_left_margin_peak_l_db"]), float(s["off_right_margin_peak_l_db"])]
+        if not np.isfinite(margin_peaks).all():
+            raise ValueError(f"Missing finite raw-power OFF margin peak for {c}")
         rows.append(
             {
                 "group": "db",
                 "metric": "Raw Power",
                 "condition": c,
-                "off_peak": max(float(s["off_left_margin_peak_l_db"]), float(s["off_right_margin_peak_l_db"])),
+                "off_peak": max(margin_peaks),
                 "on_peak": float(s["on_retained_peak_l_db"]),
                 "mismatch": int(s["contaminated_mask_mismatches_vs_expected"]),
             }
@@ -1957,17 +1960,16 @@ def _collect_masking_summary(bt_root: Path) -> pd.DataFrame:
     for mkey, mlabel in conn_labels:
         for c in conds:
             s = json.loads((mroot / "connectivity" / "data" / mkey / c / "summary.json").read_text())
-            off_val = float(s.get("off_margin_peak", s.get("off_outside_bad_peak", 0.0)))
-            on_val = float(s.get("on_retained_peak", 0.0))
-            mm = int(s.get("annotation_mask_mismatch_cells", s.get("mask_mismatches_vs_expected", 0)))
+            off_key = "off_margin_peak" if "off_margin_peak" in s else "off_outside_bad_peak"
+            mismatch = s.get("annotation_mask_mismatch_cells", s.get("mask_mismatches_vs_expected"))
             rows.append(
                 {
                     "group": "native",
                     "metric": mlabel,
                     "condition": c,
-                    "off_peak": off_val,
-                    "on_peak": on_val,
-                    "mismatch": mm,
+                    "off_peak": float(s[off_key]),
+                    "on_peak": float(s["on_retained_peak"]),
+                    "mismatch": int(mismatch) if mismatch is not None else None,
                 }
             )
 
@@ -1986,11 +1988,16 @@ def _collect_masking_summary(bt_root: Path) -> pd.DataFrame:
                 "condition": bkey,
                 "off_peak": float(s["modes"]["off"]["max_bad_outside_bad_p75"]),
                 "on_peak": float(s["modes"]["isolated"]["max_bad_outside_bad_p75"]),
-                "mismatch": 0,
+                "mismatch": None,
             }
         )
 
-    return pd.DataFrame(rows)
+    summary = pd.DataFrame(rows)
+    invalid = ~np.isfinite(summary[["off_peak", "on_peak"]]).all(axis=1)
+    if invalid.any():
+        missing = summary.loc[invalid, ["metric", "condition"]].to_dict("records")
+        raise ValueError(f"Missing finite OFF/ON mask measurements for {missing}")
+    return summary
 
 
 def render_supp_s9_masking_summary(bt_root: Path, out_path: Path) -> Path:
@@ -2978,6 +2985,14 @@ def render_fig5_panels(bt_root: Path, df_mae: pd.DataFrame, out_dir: Path) -> li
     return paths
 
 
+def render_masking_examples(bt_root: Path, out_dir: Path) -> list[Path]:
+    """Render the heatmaps and Hilbert traces placed in Figure S18A–B."""
+    return [
+        render_supp_s10_masking_heatmaps(bt_root, out_dir / "synthetic_overview_masking_heatmaps.pdf"),
+        render_supp_s10_masking_burst_iir(bt_root, out_dir / "synthetic_overview_masking_burst_iir.pdf"),
+    ]
+
+
 def render_all(
     benchmarks_root: Path = DEFAULT_BENCHMARKS_ROOT,
     overview_out: Path | None = None,
@@ -3024,12 +3039,7 @@ def render_all(
     # Supp. Fig. S8 (SpecParam pre-fit smoothing)
     produced.extend(render_supp_s8_specparam_smoothing(bt_root, out_dir))
     # Supp. Fig. S9 / S10 (Shared BAD/EDGE Masking overview)
-    produced.append(
-        render_supp_s10_masking_heatmaps(bt_root, out_dir / "synthetic_overview_masking_heatmaps.pdf")
-    )
-    produced.append(
-        render_supp_s10_masking_burst_iir(bt_root, out_dir / "synthetic_overview_masking_burst_iir.pdf")
-    )
+    produced.extend(render_masking_examples(bt_root, out_dir))
     produced.append(
         render_supp_s9_masking_summary(bt_root, out_dir / "synthetic_overview_masking_summary.pdf")
     )

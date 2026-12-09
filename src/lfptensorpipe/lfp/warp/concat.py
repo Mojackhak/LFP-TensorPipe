@@ -22,6 +22,7 @@ from lfptensorpipe.io.timeline import raw_relative_onsets
 
 from ..mask.annotations import MatchMode
 from .utils import (
+    annotation_stop_s,
     intervals_overlap_half_open,
     raw_sample_time_bounds,
     resample_piecewise_segments,
@@ -133,7 +134,7 @@ def concat_warper(
         for onset0, dur0, desc0 in zip(onsets, anns0.duration, anns0.description):
             if _desc_matches(str(desc0), drop_lower, mode=drop_mode):
                 start0 = float(onset0)
-                end0 = float(onset0 + dur0)
+                end0 = annotation_stop_s(onset0, dur0, raw.info["sfreq"])
                 drop_intervals.append((start0, end0))
 
     t_min, t_stop = raw_sample_time_bounds(raw)
@@ -146,7 +147,7 @@ def concat_warper(
         if not _desc_matches(str(desc), keep, mode=mode):
             continue
         start = float(onset) - pad
-        end = float(onset + dur) + pad
+        end = annotation_stop_s(onset, dur, raw.info["sfreq"]) + pad
         if clip_to_raw:
             start = max(start, t_min)
             end = min(end, t_stop)

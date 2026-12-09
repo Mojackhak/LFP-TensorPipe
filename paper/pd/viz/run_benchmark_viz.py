@@ -224,18 +224,17 @@ def _run_clinical_overview(setting_id: str) -> Callable[[Path], list[Path]]:
 
 
 BENCHMARK_VIZ_SPECS: dict[str, BenchmarkVizSpec] = {
-    # synthetic_overview (14 PDFs)
     "supp_s5_mae_morlet": BenchmarkVizSpec(
         name="supp_s5_mae_morlet",
         section="synthetic_overview",
-        description="Supp. Fig. S5A: 10-metric synthetic MAE (Morlet 0.3 s)",
+        description="Additional synthetic MAE plate (Morlet 0.3 s)",
         outputs=("build_tensor/synthetic_overview/figures/synthetic_overview_mae_morlet_0p3s.pdf",),
         runner=_run_supp_s5_mae("morlet_0.3s", "Morlet 0.3 s", "synthetic_overview_mae_morlet_0p3s.pdf"),
     ),
     "supp_s5_mae_multitaper": BenchmarkVizSpec(
         name="supp_s5_mae_multitaper",
         section="synthetic_overview",
-        description="Supp. Fig. S5B: 10-metric synthetic MAE (Multitaper 5 s, P=6)",
+        description="Additional synthetic MAE plate (multitaper 5 s, P=6)",
         outputs=("build_tensor/synthetic_overview/figures/synthetic_overview_mae_multitaper_5s_p6.pdf",),
         runner=_run_supp_s5_mae(
             "multitaper_5s_p6", "Multitaper 5 s, P=6", "synthetic_overview_mae_multitaper_5s_p6.pdf"
@@ -244,35 +243,35 @@ BENCHMARK_VIZ_SPECS: dict[str, BenchmarkVizSpec] = {
     "supp_s5_mae_all6": BenchmarkVizSpec(
         name="supp_s5_mae_all6",
         section="synthetic_overview",
-        description="Supp. Fig. S5C: 10-metric synthetic MAE across all 6 kernel settings",
+        description="Figure 5E: 10-metric synthetic MAE across six kernel settings",
         outputs=("build_tensor/synthetic_overview/figures/synthetic_overview_mae_all6_settings.pdf",),
         runner=_run_supp_s5_all6,
     ),
     "supp_s5_steady_mt5s_remaining6": BenchmarkVizSpec(
         name="supp_s5_steady_mt5s_remaining6",
         section="synthetic_overview",
-        description="Supp. Fig. S5A: Remaining 6-metric Before/After steady curves (Multitaper 5 s, P=6)",
+        description="Figure S13A: Six steady-state metrics (multitaper 5 s, P=6)",
         outputs=("build_tensor/synthetic_overview/figures/synthetic_overview_steady_mt5s_p6_remaining6.pdf",),
         runner=_run_supp_s5_steady_mt5s_remaining6,
     ),
     "supp_s6_steady": BenchmarkVizSpec(
         name="supp_s6_steady",
         section="synthetic_overview",
-        description="Supp. Fig. S5B: 10-metric Before/After steady curves (Morlet 0.3 s)",
+        description="Figure S13B: Ten steady-state metrics (Morlet 0.3 s)",
         outputs=("build_tensor/synthetic_overview/figures/synthetic_overview_steady_morlet_0p3s.pdf",),
         runner=_run_supp_s6_steady,
     ),
     "supp_s6_freq_mae": BenchmarkVizSpec(
         name="supp_s6_freq_mae",
         section="synthetic_overview",
-        description="Supp. Fig. S6: 10-metric frequency-resolved MAE across canonical kernels",
+        description="Figure S14: Frequency-resolved MAE and PSI band MAE",
         outputs=("build_tensor/synthetic_overview/figures/synthetic_overview_frequency_mae_canonical.pdf",),
         runner=_run_supp_s6_freq_mae,
     ),
     "supp_s7_specparam": BenchmarkVizSpec(
         name="supp_s7_specparam",
         section="synthetic_overview",
-        description="Supp. Fig. S7: SpecParam knee/fixed_floor periodic curves and aperiodic parameter MAE",
+        description="Figure S15: SpecParam periodic curves and aperiodic parameter MAE, plus an ancillary smoothing plate",
         outputs=(
             "build_tensor/synthetic_overview/figures/synthetic_overview_specparam_modes_periodic.pdf",
             "build_tensor/synthetic_overview/figures/synthetic_overview_specparam_modes_aperiodic.pdf",
@@ -283,7 +282,7 @@ BENCHMARK_VIZ_SPECS: dict[str, BenchmarkVizSpec] = {
     "supp_s8_specparam_smoothing": BenchmarkVizSpec(
         name="supp_s8_specparam_smoothing",
         section="synthetic_overview",
-        description="Supp. Fig. S8: SpecParam pre-fit smoothing PSD curves, recovery metrics, and trade-offs",
+        description="Figure S16: SpecParam pre-fit smoothing, recovery and timing",
         outputs=(
             "build_tensor/synthetic_overview/figures/synthetic_overview_specparam_smoothing_psd.pdf",
             "build_tensor/synthetic_overview/figures/synthetic_overview_specparam_smoothing_recovery.pdf",
@@ -294,14 +293,24 @@ BENCHMARK_VIZ_SPECS: dict[str, BenchmarkVizSpec] = {
     "supp_s9_masking": BenchmarkVizSpec(
         name="supp_s9_masking",
         section="synthetic_overview",
-        description="Supp. Fig. S9: Paired Mask OFF vs Mask ON peak leakage across 48 conditions",
+        description="Figure S18C: Mask OFF/ON distortion for 48 tensor conditions and four pre-fit diagnostics",
         outputs=("build_tensor/synthetic_overview/figures/synthetic_overview_masking_summary.pdf",),
         runner=_run_supp_s9_masking,
+    ),
+    "supp_s18_masking_examples": BenchmarkVizSpec(
+        name="supp_s18_masking_examples",
+        section="synthetic_overview",
+        description="Figure S18A–B: Masking heatmaps and Hilbert IIR boundary traces",
+        outputs=(
+            "build_tensor/synthetic_overview/figures/synthetic_overview_masking_heatmaps.pdf",
+            "build_tensor/synthetic_overview/figures/synthetic_overview_masking_burst_iir.pdf",
+        ),
+        runner=lambda root: synth_viz.render_masking_examples(root / "build_tensor", _synth_out(root)),
     ),
     "supp_s3_filter_f3": BenchmarkVizSpec(
         name="supp_s3_filter_f3",
         section="synthetic_overview",
-        description="Supp. Fig. S3E: Pure FIR-notch 50/100/150 Hz boundary isolation (3.30 s EDGE, 1x3)",
+        description="Figure S11E: FIR-notch boundary isolation at 50/100/150 Hz",
         outputs=("filter_validation/diagnostics/f3_boundary/filter_f3_boundary_isolation.pdf",),
         runner=_run_supp_s3_filter_f3,
     ),
@@ -322,7 +331,7 @@ BENCHMARK_VIZ_SPECS: dict[str, BenchmarkVizSpec] = {
     "fig5_panels": BenchmarkVizSpec(
         name="fig5_panels",
         section="synthetic_overview",
-        description="Fig. 5E/G/H: Representative curves, burst compact, and 10-metric MAE strip",
+        description="Figure 5D: Representative curves, plus two ancillary compact plates",
         outputs=(
             "build_tensor/synthetic_overview/figures/fig5_representative_curves.pdf",
             "build_tensor/synthetic_overview/figures/fig5_burst_compact.pdf",
@@ -330,11 +339,10 @@ BENCHMARK_VIZ_SPECS: dict[str, BenchmarkVizSpec] = {
         ),
         runner=_run_fig5_panels,
     ),
-    # reref (9 PDFs)
     "reref_supp_s14": BenchmarkVizSpec(
         name="reref_supp_s14",
         section="reref",
-        description="Supp. Figs. S15-S17: Seven clinical multi-reference re-referencing figures",
+        description="Figures S24–S26: Re-referencing panels and supporting comparisons",
         outputs=(
             "rereference/figures/fig1_preproc_burden_and_floor.pdf",
             "rereference/figures/fig2_spectral_profiles_and_specparam.pdf",
@@ -350,18 +358,17 @@ BENCHMARK_VIZ_SPECS: dict[str, BenchmarkVizSpec] = {
     "reref_fig6_main": BenchmarkVizSpec(
         name="reref_fig6_main",
         section="reref",
-        description="Fig. 6B-C: Main-figure re-referencing spectral and connectivity summaries",
+        description="Figure 6B–F: Re-referencing spectral and connectivity summaries",
         outputs=(
             "rereference/figures/fig6_reref_spectral_summary.pdf",
             "rereference/figures/fig6_reref_connectivity_summary.pdf",
         ),
         runner=_run_reref_fig6_main,
     ),
-    # clinical_overview (6 PDFs)
     "clinical_overview_morlet": BenchmarkVizSpec(
         name="clinical_overview_morlet",
         section="clinical_overview",
-        description="Fig. 6A / Supp. Figs. S12-S14: Clinical cross-vendor Tier 1 overview (Morlet 0.3 s)",
+        description="Figures S20–S22: Clinical cross-vendor comparisons with Morlet 0.3 s",
         outputs=(
             "build_tensor/clinical/figures/overview/clinical_overview_mae_morlet_0p3s.pdf",
             "build_tensor/clinical/figures/overview/clinical_overview_beta_agreement_morlet_0p3s.pdf",
@@ -372,7 +379,7 @@ BENCHMARK_VIZ_SPECS: dict[str, BenchmarkVizSpec] = {
     "clinical_overview_multitaper": BenchmarkVizSpec(
         name="clinical_overview_multitaper",
         section="clinical_overview",
-        description="Supp. Figs. S12-S14: Clinical cross-vendor Tier 1 overview (Multitaper 5 s, P=6)",
+        description="Figures 6A, S20 and S21: Clinical cross-vendor comparisons with multitaper 5 s, P=6",
         outputs=(
             "build_tensor/clinical/figures/overview/clinical_overview_mae_multitaper_5s_p6.pdf",
             "build_tensor/clinical/figures/overview/clinical_overview_beta_agreement_multitaper_5s_p6.pdf",
