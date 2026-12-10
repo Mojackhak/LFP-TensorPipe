@@ -116,37 +116,22 @@ jobs:
             const body = fs.readFileSync(notesPath, "utf8");
             const { owner, repo } = context.repo;
 
-            try {
-              const existing = await github.rest.repos.getReleaseByTag({
-                owner,
-                repo,
-                tag,
-              });
-              await github.rest.repos.updateRelease({
-                owner,
-                repo,
-                release_id: existing.data.id,
-                tag_name: tag,
-                name: tag,
-                body,
-                draft: existing.data.draft,
-                prerelease: existing.data.prerelease,
-              });
-            } catch (error) {
-              if (error.status !== 404) {
-                throw error;
+            const release = { owner, repo, tag_name: tag, name: tag, body };
+            for await (const page of github.paginate.iterator(
+              github.rest.repos.listReleases, { owner, repo, per_page: 100 }
+            )) {
+              const existing = page.data.find(item => item.tag_name === tag);
+              if (existing) {
+                await github.rest.repos.updateRelease({ ...release, release_id: existing.id });
+                return;
               }
-              await github.rest.repos.createRelease({
-                owner,
-                repo,
-                tag_name: tag,
-                name: tag,
-                body,
-                draft: true,
-                prerelease: false,
-                generate_release_notes: false,
-              });
             }
+            await github.rest.repos.createRelease({
+              ...release,
+              draft: true,
+              prerelease: false,
+              generate_release_notes: false,
+            });
 
       - name: Upload Python artifacts to GitHub release
         env:
