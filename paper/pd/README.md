@@ -134,7 +134,12 @@ interpolation. Preprocessing notch frequencies are recorded separately.
   finite peaks before taking their maximum.
 - To recompute the tables behind Figure 6B–F and Figures S24–S26, pass
   the study root and a separate output directory to the re-referencing
-  scorer. Read the signed TRGC in the orientation of each reference pair.
+  scorer. Spectral, undirected-connectivity and TRGC band means use
+  half-open bands [lo, hi) on the 0.5 Hz grid, so each bin belongs to one
+  of δ, θ, α, low-β, high-β and γ. Bands that end at the 75 Hz grid edge
+  (γ and the 55–75 Hz floor) include 75 Hz, and β is [13, 35). PSI and
+  Burst band values come from the Build Tensor outputs and keep their own
+  band edges. Read the signed TRGC in the orientation of each reference pair.
   Reversing the pair reverses its sign. The absolute band mean and the mean
   instantaneous magnitude are separate quantities. A TRGC time column is
   valid if any pair/frequency cell is finite. Valid duration uses that
@@ -220,7 +225,7 @@ python -m paper.pd.validation.reviewer_agreement --reference "$PD_ROOT" --candid
 | --- | --- |
 | Figure S19 and Tables S05–S09 | All 39 parameter runs reproduced the expected decisions, axes and missing-value masks to 1e-12 absolute tolerance for finite values. On a 500 Hz clock, adding a 12-sample BAD duration to sample 36,468 gives an end at sample 36,480 (72.960 s). Direct floating-point addition put it one step beyond that boundary and excluded the same cycle in five runs. The default setting now retains nine cycles. All 92 clinical epoch lists agreed with their original order and bounds across 268 epochs. |
 | Table S10 | The 20-seed replay passed all 2,320 scalar and frequency-bin comparisons, including the 160 ordinary band/phase means. |
-| Clinical agreement and re-referencing | Re-scoring the saved LFP-TensorPipe, FieldTrip and Brainstorm estimates reproduced 570 channel/pair rows, 32,069 frequency rows and 104 summaries to 1e-12 absolute and relative tolerance. The 12 re-referencing CSVs matched after matching the four recording labels, including the 960 directed TRGC comparisons. |
+| Clinical agreement and re-referencing | Re-scoring the saved LFP-TensorPipe, FieldTrip and Brainstorm estimates reproduced 570 channel/pair rows, 32,069 frequency rows and 104 summaries to 1e-12 absolute and relative tolerance. The original inclusive-band replay reproduced all 12 re-referencing CSVs after aligning the four recording labels, including the 960 directed TRGC comparisons. With the half-open band definitions above, seven of those tables differ from the submitted versions. Channel beta-band power changed by at most 0.28 dB, the headline Δβ medians by at most 0.07 dB and coherence and TRGC beta means by at most 0.017. The delta, theta and alpha bands changed more: up to 1.27 dB for delta power and 0.45 for delta TRGC. Across-pair Pearson r in these bands changed by up to 0.76. PSI, Burst, QC and per-frequency tables are unchanged. |
 | Tables S11 and S12 | All six native imports reproduced the archived channels, float32 samples, gap masks and event labels. All five PINS manual markers met the 2 µs onset tolerance. For one marker the two timestamps straddled a half-sample boundary, giving nearest indices one sample apart. The six SceneRay tags had zero sample offset. All 72 displayed platform-comparison cells matched the recorded metrics at the printed precision. |
 | Figure S30 | The paired projects agreed on 206 of 209 epoch decisions. The pooled all-span Dice was 0.9765. After excluding inherited spans the pooled Dice was 0.952 and the median record Dice was 0.976 at the printed precision. |
 | Final artwork | The 40 Illustrator manifests contain 181 placed-file references across the figures. Five Figure 1 screenshots and two Figure 2 heatmap images now reside in `bak/Figure_1/Links/` and `bak/Figure_2/Links/` under the revision artwork directory. The manual crops and layout remain in the Illustrator files. |
@@ -353,7 +358,8 @@ Nested table summaries align observations within each subject, channel, band and
 
 - Responsibility: nested-aware aggregation helper used to summarize scalar,
   `Series`-valued, and `DataFrame`-valued `Value` cells without flattening the
-  original nested structure.
+  original nested structure. The `std` and `var` modes use the sample
+  estimator (`ddof=1`) for scalar and nested values alike.
 - Inputs: grouped paper-level tables, aggregation mode, grouping columns, and
   alignment rules.
 - Outputs: aggregated DataFrames consumed by the preprocessing backend.
@@ -386,7 +392,7 @@ Native Burst `occupancy-scalar` tables contain percentages. The PD preprocessing
 
 Shifted gait traces and their pointwise statistics share circular gap filling, LOWESS with a neighborhood of 5% of one 500-sample cycle, and five-sample block means at 0.5%, 1.5%, through 99.5%. Channel counts refer to distinct subject–channel pairs within each metric, band and region. Changes to the smoother require a new long table, pointwise fits, interval tables and shifted trace figures. A channel-count correction alone updates only the parameter table.
 
-- Responsibility: flattens shifted cycle trace tables, fills NaN gaps, applies
+- Responsibility: flattens shifted cycle trace tables, fills non-finite gaps, applies
   circular LOWESS smoothing, downsamples traces to 100 cycle bins, and writes
   shared CSV inputs for interval-based analyses.
 - Inputs: shifted cycle trace pickles named

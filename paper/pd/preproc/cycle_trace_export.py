@@ -210,14 +210,14 @@ def fill_cycle_trace_nan_gaps(
 ) -> np.ndarray:
     """Fill missing cycle samples with circular linear interpolation."""
     values = np.asarray(values, dtype=float)
-    if not np.isnan(values).any():
+    finite_mask = np.isfinite(values)
+    if finite_mask.all():
         return values
 
-    finite_mask = np.isfinite(values)
     n_valid = int(finite_mask.sum())
     source_label = f" in {source_path}" if source_path is not None else ""
     if n_valid == 0:
-        raise ValueError(f"Cycle trace contains only NaN values{source_label}")
+        raise ValueError(f"Cycle trace contains no finite values{source_label}")
     if n_valid == 1:
         fill_value = float(values[finite_mask][0])
         return np.full_like(values, fill_value, dtype=float)

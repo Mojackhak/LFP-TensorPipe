@@ -71,7 +71,7 @@ def summarize_df(
         out = df.groupby(group_cols, observed=True, dropna=False).agg(agg_map).reset_index()
         return out.dropna(subset=value_cols, how="all").reset_index(drop=True)
 
-    def _agg_stack(stack: np.ndarray, *, ddof: int) -> np.ndarray:
+    def _agg_stack(stack: np.ndarray) -> np.ndarray:
         if mode == "mean":
             return np.nanmean(stack, axis=0)
         if mode == "sum":
@@ -83,9 +83,9 @@ def summarize_df(
         if mode == "median":
             return np.nanmedian(stack, axis=0)
         if mode == "std":
-            return np.nanstd(stack, axis=0, ddof=ddof)
+            return np.nanstd(stack, axis=0, ddof=1)
         if mode == "var":
-            return np.nanvar(stack, axis=0, ddof=ddof)
+            return np.nanvar(stack, axis=0, ddof=1)
         raise RuntimeError("Unexpected aggregation mode branch")
 
     records: list[dict[str, Any]] = []
@@ -118,8 +118,7 @@ def summarize_df(
                     for cell in cells
                 ]
                 stack = np.stack(values, axis=0)
-                ddof = 1 if template.kind == "scalar" else 0
-                aggregated = _agg_stack(stack, ddof=ddof)
+                aggregated = _agg_stack(stack)
                 value = rebuild_cell_from_array(aggregated, template)
                 any_value = True
             row[column] = value

@@ -479,7 +479,7 @@ run_workbook_tasks <- function(tasks, jobs) {
 }
 
 report_failures <- function(results) {
-  failures <- Filter(function(item) !isTRUE(item$ok), results)
+  failures <- Filter(function(item) !is.list(item) || !isTRUE(item$ok), results)
   if (length(failures) == 0L) {
     return(invisible(results))
   }
@@ -487,6 +487,10 @@ report_failures <- function(results) {
   failure_lines <- vapply(
     failures,
     function(item) {
+      if (!is.list(item)) {
+        # A worker that died outside tryCatch returns a try-error or NULL.
+        return(paste("Worker failed:", paste(as.character(item), collapse = " ")))
+      }
       paste0(
         "[", item$spec_name, "] ",
         item$df_path,

@@ -441,6 +441,11 @@ def _extract_cohort_bundle(
             freqs_shared = freqs
         else:
             np.testing.assert_allclose(freqs, freqs_shared, atol=1e-9, rtol=0.0)
+        # Half-open bands give each bin to one band; bands ending at the grid edge keep it.
+        band_masks = {
+            name: (freqs >= lo) & ((freqs < hi) if hi < freqs[-1] else (freqs <= hi))
+            for name, (lo, hi) in BAND_BOUNDS_HZ.items()
+        }
 
         rp_times = np.asarray(rp_meta["axes"]["time"], dtype=float)
         hop_s_eff = float(np.median(np.diff(rp_times))) if rp_times.size > 1 else 0.25
@@ -530,8 +535,7 @@ def _extract_cohort_bundle(
                     100.0 * ch_sp_n / ch_rp_n if ch_rp_n > 0 else float("nan")
                 ),
             }
-            for band_name, (f_lo, f_hi) in BAND_BOUNDS_HZ.items():
-                bmask = (freqs >= f_lo) & (freqs <= f_hi)
+            for band_name, bmask in band_masks.items():
                 row[f"raw_{band_name}_db"] = _safe_nanmean(rp_curve[bmask])
                 row[f"periodic_{band_name}_db"] = _safe_nanmean(per_curve[bmask])
             ch_hf_floors.append(_safe_nanmean(rp_curve[hf_mask]))
@@ -605,8 +609,7 @@ def _extract_cohort_bundle(
                     f"Pair {(ch_a, ch_b)} missing from PSI in {subject}/{record}."
                 )
 
-            for band_name, (f_lo, f_hi) in BAND_BOUNDS_HZ.items():
-                bmask = (freqs >= f_lo) & (freqs <= f_hi)
+            for band_name, bmask in band_masks.items():
                 prow: dict[str, Any] = {
                     "subject": subject,
                     "vendor": vendor,
