@@ -110,7 +110,7 @@ Stitches the pre-walk and post-walk quiet standing segments into one trial, the 
 With `cycle-l` selected:
 
 1. Click **Method + Params → Align Epochs**.
-   - **Observed result**: `58` clean left-initiated gait cycles are generated (`~1.06–1.32 s` per cycle; cycles overlapping the `1.8 s` `BAD_motion` stumble are excluded automatically).
+   - **Observed result**: `58` left-initiated gait cycles are generated, ranging from `1.008` to `1.412 s`. Cycles overlapping the `1.8 s` `BAD_motion` stumble are excluded automatically.
    - **Indicator transition**: **Method + Params** turns **green**, while **Epoch Inspector** and the **Align Epochs** stage button turn **yellow** to show that aligned candidate epochs exist and are awaiting inspection + **Finish**:
 
 ![cycle-l post-run state with Method green and Epoch Inspector yellow](../assets/app-tutorial/25a-align-cycle-l-post-run-pending.png)
