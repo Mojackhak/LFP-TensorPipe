@@ -1992,12 +1992,13 @@ def run_smoke_preproc_ui(project_root: str, subject: str, record: str) -> int:
             record=record,
         )
 
-        window._enable_plots = False
         window._on_preproc_raw_plot()
         _drain_events(app, ms=300)
+        _close_aux_windows(app, keep=window)
         _assert_no_bundle_path_error(window, action_label="Raw Plot")
         _run_raw_plot_subprocess(_expected_preproc_plot_path(context, "raw"))
 
+        window._enable_plots = False
         window._on_preproc_filter_advance()
         if "updated" not in window.statusBar().currentMessage().lower():
             raise RuntimeError(
