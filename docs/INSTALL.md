@@ -115,10 +115,10 @@ load the parent's `Qt6Core.dll` and fail when importing a different PySide6.
 The desktop environment includes PySide6 for the window, PyAV for frame
 decoding, and pyqtgraph and MNE Qt Browser for the synchronized signal view.
 The spreadsheet library openpyxl reads and writes feature workbooks.
-On Ubuntu with an X11 or Xwayland desktop, install the Qt xcb dependencies:
+On Ubuntu with an X11 or Xwayland desktop, including WSL2 with WSLg, Qt needs the EGL and OpenGL shared libraries as well as the xcb libraries. Install them in the Ubuntu environment:
 
 ```bash
-sudo apt-get install libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-shape0 libxcb-util1 libxcb-xkb1 libxkbcommon-x11-0
+sudo apt-get install libegl1 libgl1 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-shape0 libxcb-util1 libxcb-xkb1 libxkbcommon-x11-0
 ```
 
 With a display available, check the installed video editor using a temporary
