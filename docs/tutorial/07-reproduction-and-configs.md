@@ -2,7 +2,7 @@
 
 [← 06. Extract Features & Feature Showcase](06-extract-features.md) · [Tutorial Index](../APP_TUTORIAL.md)
 
-Every stage in this tutorial exported a canonical JSON configuration file so the exact pipeline can be imported into another record in the GUI (**Import Configs...**) or replayed headlessly via `lfptp run`.
+All 13 tutorial JSON configurations can be replayed with `lfptp run`. The Localize, Build Tensor, Align Epochs, and Extract Features panels also provide **Import Configs...** and **Export Configs...**. After Preprocess Finish, use `lfptp export --page preprocess` to save the accepted preprocessing recipe as shown in [Chapter 03](03-preprocess-and-qc.md).
 
 ## 1. Exported Configuration Layout
 
@@ -78,6 +78,24 @@ for TRIAL in cycle-l turn turn-stack walk stand; do
   conda run -n lfptp lfptp run --subject-path "$SUBJECT" --record gait \
     --trial "$TRIAL" --config "$CFG/feature/lfptensorpipe_features_${TRIAL}_config.json"
 done
+```
+
+For the Windows desktop package, open PowerShell in the extracted `demo` project folder. Set `$App` to your executable. Piping each invocation to `Out-Host` waits for the windowed program to finish before the next stage starts.
+
+```powershell
+$App = "C:\path\to\LFP-TensorPipe.exe"
+$SubjectPath = "derivatives/lfptensorpipe/sub-001"
+$Configs = "dataset/configs"
+foreach ($recipe in "localize/lfptensorpipe_localize_config.json", "preproc/lfptensorpipe_preprocess_config.json", "tensor/lfptensorpipe_tensor_config.json") {
+    & $App run --subject-path $SubjectPath --record gait --config "$Configs/$recipe" | Out-Host
+    if ($LASTEXITCODE) { throw "Could not run $recipe" }
+}
+foreach ($trial in "cycle-l", "turn", "turn-stack", "walk", "stand") {
+    & $App run --subject-path $SubjectPath --record gait --trial $trial --config "$Configs/align/lfptensorpipe_alignment_${trial}_config.json" | Out-Host
+    if ($LASTEXITCODE) { throw "Alignment failed for $trial" }
+    & $App run --subject-path $SubjectPath --record gait --trial $trial --config "$Configs/feature/lfptensorpipe_features_${trial}_config.json" | Out-Host
+    if ($LASTEXITCODE) { throw "Feature extraction failed for $trial" }
+}
 ```
 
 For full documentation of CLI flags, epoch-selection export (`lfptp export`), preprocessing sensitivity plans, and repeat-comparison verification (`lfptp compare-features`), see the [Command-Line Interface Guide](../CLI.md). For complete widget-by-widget parameter descriptions, see the [Control Reference](../APP_CONTROL_REFERENCE.md).

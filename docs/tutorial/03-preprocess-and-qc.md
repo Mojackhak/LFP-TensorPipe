@@ -67,7 +67,7 @@ The **1. Signal Repair** light turns **green**:
 
 ![Step 2 Filter pending review with yellow light](../assets/app-tutorial/16a2-preprocess-step2-filter-preview-yellow.png)
 
-4. *(Optional, advanced)* CleanLine records per-channel, per-segment line-noise suppression in the Filter run log. The main window has no button for it; see [CleanLine QC Dialog (Advanced)](../reference/03-preprocess-signal.md#cleanline-qc-dialog-advanced) to view it. On `sub-001 / gait`, CleanLine achieves **`-17.2` to `-22.7 dB`** suppression at `50 Hz` and `100 Hz` across all 6 bipolar channels:
+4. *(Optional, advanced)* CleanLine records a separate result for each channel, segment, and target frequency. Compare the paired input and output power in the Filter run log. For example, the first `0_1` segment in this demo shows a decrease of about `22 dB` at `50.01 Hz`. For details on reading these measurements, see [CleanLine QC Dialog (Advanced)](../reference/03-preprocess-signal.md#cleanline-qc-dialog-advanced).
 
 ![CleanLine QC dialog showing per-channel dB attenuation](../assets/app-tutorial/16b-cleanline-qc-dialog.png)
 
@@ -186,7 +186,13 @@ The **4. Annotations** light turns **green**:
 
 ![Finish step TFR plot](../assets/app-tutorial/19f-preprocess-tfr-finish.png)
 
-> Export your preprocessing configuration via **File / Preprocess Config Export** (`/Volumes/Data/demo/dataset/configs/preproc/lfptensorpipe_preprocess_config.json`).
+To save the accepted preprocessing decisions, open a terminal in the extracted `demo` project folder. With the `lfptp` environment active, run:
+
+```shell
+lfptp export --subject-path derivatives/lfptensorpipe/sub-001 --record gait --page preprocess --output gait-preprocess.json
+```
+
+With the packaged desktop app, replace `lfptp` with `/Applications/LFP-TensorPipe.app/Contents/MacOS/LFP-TensorPipe` on macOS. In Windows PowerShell, use `& "C:\path\to\LFP-TensorPipe.exe"` with the location of your extracted executable. The command writes `gait-preprocess.json` in the project folder. The recipe supplied with the demo is in `dataset/configs/preproc/`.
 
 ---
 

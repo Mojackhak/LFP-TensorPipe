@@ -15,7 +15,7 @@ Start LFP-TensorPipe in the way that matches your installation (see the
 conda run -n lfptp lfptp
 ```
 
-Select (or create) your local project root in **Dataset → Project** (shown here as the example path `/Volumes/Data/demo` — replace it with your own real local project path throughout the tutorial) and select subject `sub-001` in **Dataset → Subject**. Before importing any record, **Record** is empty and all workflow stages remain locked (`gray`):
+Extract the [demo archive](../../demo/project/demo.zip). In **Dataset → Project**, select the extracted `demo` folder containing `dataset_description.json`. Select `sub-001` in **Dataset → Subject**. Use this folder wherever the tutorial shows `/Volumes/Data/demo`. Before importing a record, **Record** is empty and all workflow stages are locked (`gray`):
 
 ![Pre-import main window](../assets/app-tutorial/01-home-pre-import.png)
 
@@ -96,7 +96,7 @@ When sync pulses are recorded on a dedicated analog/digital trigger channel rath
 
 1. Set **LFP source** to `Channel peaks`, select channel `SYNC`, set **Min distance (s)** to `2.0`, and click **Reload**.
 2. Set **External source** to `CSV / TXT timestamps`, select `/Volumes/Data/demo/dataset/sub-001-gait/sync_markers.csv`, and click **Reload**.
-3. Click **Estimate** and **Preview** to verify identical lag (`2.350 s`) and effective sampling rate (`500.1000 Hz`).
+3. Click **Estimate** and **Preview**. With the demo's sampled trigger peaks and CSV timestamps, the estimated lag is approximately `2.3494 s` and the corrected sampling rate is `500.1048 Hz`.
 
 ![Sync dialog configured with Channel peaks and CSV timestamps](../assets/app-tutorial/04c-sync-csv-dialog.png)
 
