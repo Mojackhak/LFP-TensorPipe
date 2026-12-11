@@ -1,5 +1,7 @@
 # LFP-TensorPipe App
 
+**[Read the tutorial](https://mojackhak.github.io/LFP-TensorPipe/tutorial/)** · [Installation](https://mojackhak.github.io/LFP-TensorPipe/installation/) · [Documentation home](https://mojackhak.github.io/LFP-TensorPipe/)
+
 ![LFP-TensorPipe app overview](docs/assets/app-control-reference/controlref-basic-main-window-overview.png)
 
 LFP-TensorPipe is a desktop GUI for DBS LFP workflows that works alongside

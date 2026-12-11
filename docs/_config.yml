@@ -1,0 +1,27 @@
+title: LFP-TensorPipe
+description: Installation, desktop tutorial, control reference, and command-line guide for LFP-TensorPipe.
+remote_theme: just-the-docs/just-the-docs@v0.12.0
+plugins:
+  - jekyll-remote-theme
+  - jekyll-include-cache
+  - jekyll-seo-tag
+
+aux_links:
+  GitHub repository: https://github.com/Mojackhak/LFP-TensorPipe
+
+# Use the existing chapter headings and numbers in each sidebar section.
+defaults:
+  - scope: {path: "INSTALL.md"}
+    values: {title: Installation, permalink: /installation/, nav_order: 2}
+  - scope: {path: "APP_TUTORIAL.md"}
+    values: {title: Tutorial, permalink: /tutorial/, nav_order: 3, has_toc: false}
+  - scope: {path: "tutorial"}
+    values: {parent: Tutorial}
+  - scope: {path: "APP_CONTROL_REFERENCE.md"}
+    values: {title: Control reference, permalink: /reference/, nav_order: 4, has_toc: false}
+  - scope: {path: "reference"}
+    values: {parent: Control reference}
+  - scope: {path: "CLI.md"}
+    values: {title: Command-line guide, permalink: /cli/, nav_order: 5, has_toc: false}
+  - scope: {path: "cli"}
+    values: {parent: Command-line guide}
