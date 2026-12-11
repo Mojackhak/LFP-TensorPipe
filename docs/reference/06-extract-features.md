@@ -1,4 +1,4 @@
-# 06. Extract Features & Plotting Controls
+# 06\. Extract Features & Plotting Controls
 
 [← 05. Align Epochs & Epoch Inspector](05-align-epochs.md) · [Control Reference Index](../APP_CONTROL_REFERENCE.md)
 

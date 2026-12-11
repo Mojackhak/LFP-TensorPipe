@@ -1,4 +1,4 @@
-# 02. `lfptp export` & Replaying Accepted Analyses
+# 02\. `lfptp export` & Replaying Accepted Analyses
 
 [← 01. `lfptp run` & Schemas](01-run-and-schemas.md) · [CLI Index](../CLI.md) · [Next: 03. Named Variant Plans →](03-variant-plans.md)
 
