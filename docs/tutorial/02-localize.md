@@ -1,3 +1,6 @@
+---
+---
+
 # 02\. Anatomical Localization
 
 [← 01. Setup, Import, Sync & Reference Reset](01-setup-and-import.md) · [Tutorial Index](../APP_TUTORIAL.md) · [Next: 03. Preprocess Signal & QC →](03-preprocess-and-qc.md)

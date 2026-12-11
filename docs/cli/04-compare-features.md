@@ -1,3 +1,6 @@
+---
+---
+
 # 04\. `lfptp compare-features` & Python PSI Execution
 
 [← 03. Named Variant Plans](03-variant-plans.md) · [CLI Index](../CLI.md)

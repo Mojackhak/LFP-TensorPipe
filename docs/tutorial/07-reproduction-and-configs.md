@@ -1,3 +1,6 @@
+---
+---
+
 # 07\. Exported Config Suite & Headless CLI Reproduction
 
 [← 06. Extract Features & Feature Showcase](06-extract-features.md) · [Tutorial Index](../APP_TUTORIAL.md)

@@ -1,3 +1,6 @@
+---
+---
+
 # 01\. Setup, Import, Sync & Reference Reset
 
 [← 00. Overview](00-overview.md) · [Tutorial Index](../APP_TUTORIAL.md) · [Next: 02. Anatomical Localization →](02-localize.md)

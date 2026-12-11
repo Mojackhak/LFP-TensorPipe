@@ -1,3 +1,6 @@
+---
+---
+
 # LFP-TensorPipe Command-Line Interface (CLI)
 
 Use `lfptp` (or `lfptensorpipe`) from the `lfptp` Conda environment to run exported page configurations, export accepted preprocessing recipes and epoch selections, execute named preprocessing sensitivity or repeat plans, and compare extracted features numerically—without opening the desktop GUI. Running `lfptp` without arguments launches the desktop application.

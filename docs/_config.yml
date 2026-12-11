@@ -9,6 +9,7 @@ plugins:
 aux_links:
   GitHub repository: https://github.com/Mojackhak/LFP-TensorPipe
 
+# Keep YAML front matter on the guides so the theme can index rendered sections.
 # GitHub Pages renders headings as Markdown when deriving sidebar titles.
 # Escaping the period after each chapter number keeps it in the title and sort order.
 defaults:
