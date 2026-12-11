@@ -15,7 +15,7 @@ Start LFP-TensorPipe in the way that matches your installation (see the
 conda run -n lfptp lfptp
 ```
 
-Extract the [demo archive](../../demo/project/demo.zip). In **Dataset → Project**, select the extracted `demo` folder containing `dataset_description.json`. Select `sub-001` in **Dataset → Subject**. Use this folder wherever the tutorial shows `/Volumes/Data/demo`. Before importing a record, **Record** is empty and all workflow stages are locked (`gray`):
+Extract the [demo archive](https://raw.githubusercontent.com/Mojackhak/LFP-TensorPipe/main/demo/project/demo.zip). In **Dataset → Project**, select the extracted `demo` folder containing `dataset_description.json`. Select `sub-001` in **Dataset → Subject**. Use this folder wherever the tutorial shows `/Volumes/Data/demo`. Before importing a record, **Record** is empty and all workflow stages are locked (`gray`):
 
 ![Pre-import main window](../assets/app-tutorial/01-home-pre-import.png)
 
