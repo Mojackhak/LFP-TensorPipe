@@ -913,7 +913,7 @@ RAW_YLABEL_TPL: Final[dict[str, str]] = {
     "burst-occupancy": "{prefix}{key}burst occupancy (%)",
     "burst-occupation": "{prefix}{key}burst occupation",
     "burst-mean": r"{prefix}$\log_{{10}}$ {key}burst amplitude (threshold multiples)",
-    "coh-mean": r"{prefix}Fisher z of $\sqrt{{{key}\mathrm{{coherence}}}}$",
+    "coh-mean": "{prefix}Fisher z of {key}coherence",
     "imcoh_abs-mean": "{prefix}Fisher z of {key}|ImCoh|",
     "ciplv-mean": "{prefix}logit({key}ciPLV)",
     "wpli-mean": "{prefix}logit({key}wPLI)",
@@ -948,8 +948,7 @@ def format_label(param_type: str, *, prefix: str = "", key: str = "") -> str:
         tpl = RAW_YLABEL_TPL[param_type]
     except KeyError as e:
         raise KeyError(f"Unknown param_type: {param_type!r}") from e
-    fmt_key = key.replace(" ", r"\ ") if param_type == "coh-mean" and key else key
-    return tpl.format(prefix=prefix, key=fmt_key)
+    return tpl.format(prefix=prefix, key=key)
 
 #%%  scalar plot config
 

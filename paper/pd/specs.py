@@ -34,7 +34,7 @@ DEFAULT_TRANSFORM_MODE_CFG: dict[str, dict[str, str]] = {
         "default": "log10",
     },
     "coherence": {
-        "default": "fisherz_sqrt",
+        "default": "fisherz",
     },
     "imcoh_abs": {
         "default": "fisherz",

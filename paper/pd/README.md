@@ -2,9 +2,12 @@
 
 The submitted artwork has eight main figures, 32 supplementary figures and
 14 supplementary tables. The two results notes accompany Figures S16 and S17.
+The separate graphical abstract is `figures&tables/graphical_abstract.tif`
+in the submission archive, with Illustrator artwork at `abstract/graphical_abstract.ai`.
 Use the index below for the **manuscript panel letters and numbers**. Some
-archive filenames and CLI spec names retain their earlier numbering. Illustrator
-provides the final page layout, schematics, crops and panel letters.
+archive filenames, CLI spec names and CLI descriptions retain earlier
+numbering. Illustrator provides the final page layout, schematics, crops and
+panel letters.
 
 Run the Python examples from the repository root in the `lfptp` environment.
 Install this checkout using the [installation guide](../../docs/INSTALL.md)
@@ -13,7 +16,7 @@ dependencies. In shell examples, set `PD_ROOT` to your study project, `BENCH`
 to its `summary/benchmarks` directory or a working copy, and `OUT` to a
 fresh output directory. Pass those paths using the arguments shown.
 The synthetic alignment replay reads the archived S19 inputs and analytic
-references under `$BENCH/alignment`. The S10 feature check generates its
+references under `$BENCH/alignment`. The Table S11 feature check generates its
 synthetic inputs when it runs.
 Cohort panels need the accepted derivatives, workbooks and fitted models.
 A GUI screenshot additionally needs the corresponding view, selection and
@@ -32,75 +35,73 @@ counts. Use the model's per-band input workbook for the plotted observations.
 | --- | --- | --- |
 | 1 | Assemble the main window (A) and the Build Tensor, Align Epochs and Extract Features controls (B–D). Capture the indicated application states and crop the control panels. | [GUI stages](../../src/lfptensorpipe/gui/stages) and [control reference](../../docs/APP_CONTROL_REFERENCE.md). |
 | 2 | The author-drawn A–G workflow follows import, localization, preprocessing, tensor construction, alignment, extraction and group analysis. The anatomical inset comes from a Lead-DBS reconstruction. The heatmap is an illustration. Exact layout and inset require the artwork and authorized reconstruction. | [Localization](../../src/lfptensorpipe/app/localize), [processing stages](../../src/lfptensorpipe/gui/stages) and [cohort analysis](viz/run_viz.py). |
-| 3 | A is the vendor-import schematic. B–C are import and repair-review captures. D enlarges the peak and gap before/after waveforms. E–F are the filter and ECG browsers on the illustrative recordings. Select the same review item and time interval for a like-for-like comparison. | [Import](../../src/lfptensorpipe/app/dataset/source_parser.py), [signal repair](../../src/lfptensorpipe/preproc/signal_repair.py), [tutorial](../../docs/tutorial/03-preprocess-and-qc.md). |
+| 3 | A is the vendor-import schematic. B–C are import and repair-review captures. D shows gap repair above peak repair. E–F show the ECG browser before and after artifact removal. Select the same review item and time interval for a like-for-like comparison. | [Import](../../src/lfptensorpipe/app/dataset/source_parser.py), [signal repair](../../src/lfptensorpipe/preproc/signal_repair.py), [tutorial](../../docs/tutorial/03-preprocess-and-qc.md). |
 | 4 | A–B compare total power at the same boundary with masking off and with `Mask BAD/EDGE+Margin(f)`. C–G show the same aligned periodic tensor for all 11 cycles, the inspector decisions, one outlier and the eight retained cycles. H–J use the retained set for an alpha coherence trace and a high-beta power trace. Reuse the saved review selection. | [Masking](../../src/lfptensorpipe/lfp/mask), [epoch reviewer](../../src/lfptensorpipe/app/alignment/inspector_qc.py), [feature plots](../../docs/tutorial/06-extract-features.md). |
-| 5 | A–B use paired clean/contaminated FIR boundary and line-noise fixtures. C uses the stationary negative-QRS injection (80 µV) and three cleaners. D uses steady-state multitaper 5 s, bandwidth product 6. E plots the median and quartiles of seed MAE across six kernels. F is the short-Morlet total-power mask heatmap. TRGC uses its numerical reference. | [Synthetic overview](validation/synthetic_build_tensor_overview_viz.py), [ECG examples](validation/ecg_examples.py), [raw-power mask](validation/raw_power_masking_phases.py). |
+| 5 | A shows 1–200 Hz FIR boundary isolation and the 1.65 s edge support. B shows time-domain and spectral attenuation at 50, 100 and 150 Hz. C compares Template, SVD and Perceive on the archived 80 µV E1 example. D shows before/after spectra for raw power, coherence, absolute imaginary coherence and TRGC (Multitaper 5 s, P = 6). E summarizes 20-seed MAE for 10 metrics across six kernels. F is the Morlet 0.3 s raw-power distortion heatmap. | Use the [panel file index](#benchmark-panel-files) for the exact files and renderers. |
 | 6 | A pairs clinical beta means or aperiodic parameters from the same finite support and reports Pearson r, Lin's CCC and MAE. The final panel uses multitaper 5 s, P=6. B–F use the separate five-montage experiment for BAD/ECG burden, spectral shifts, contact ranking and within-/cross-hemisphere connectivity. | [Clinical scoring](validation/clinical_build_tensor_benchmark.py), [re-referencing tables](validation/reref_stats.py), [benchmark renderer](viz/run_benchmark_viz.py) specs `clinical_overview_multitaper` and `reref_fig6_main`. |
-| 7 | A–F combine the medication schematic and settings, Off/On periodic spectra, a representative STN Burst map (60–120 s), low-beta periodic power and occupancy. G–M combine the motor schematic and settings, Stand/Walk spectra and high-beta periodic power, occupancy, rate and duration. Scalar panels use the robust model in each band directory. | [Cohort renderer](viz/run_viz.py) sections `med`, `motor`, [Burst example](examples/med/workflow.py), [scalar models](stats/run_scalar.R). |
-| 8 | A–F align gait anchors at 0, 18, 50, 68 and 100%, shift the left hemisphere by half a cycle, and plot normalized periodic power and wPLI. Alpha and low-beta periodic power and high-beta wPLI traces receive the saved robust-model interval bars. G–I use a separate 2 s U-turn, its pre-event baseline, a wPLI map and gamma phase contrasts. | [Preprocessing](preproc/core.py), [cycle trace export](preproc/cycle_trace_export.py), [interval fitting](stats/run_cycle_interval_fit.R), [interval selection](stats/run_cycle_interval_postprocess.R), [cohort renderer](viz/run_viz.py) sections `cycle`, `turn`. |
+| 7 | A–C show the medication schematic, multitaper settings and Off/On periodic spectra. D–G show raw low-beta power, periodic low- and high-beta power, and low-beta burst occupancy. H–J show the motor schematic, Morlet settings and Stand/Walk spectra. K–N show periodic low-beta power, raw high-beta power, periodic high-beta power and high-beta burst occupancy. Scalar panels use the corresponding robust model and its band-specific observations. | [Cohort renderer](viz/run_viz.py), sections `med` and `motor`; [scalar models](stats/run_scalar.R). |
+| 8 | A–F align gait anchors at 0, 18, 50, 68 and 100%, shift the left hemisphere by half a cycle, and plot normalized periodic power and wPLI. Alpha and low-beta periodic power and high-beta wPLI traces use the `rlmer` interval bars. G–I show four 0.5 s windows around U-turn onset and offset on a 0–2 s display axis, a Pre-centered wPLI map and gamma phase contrasts. | [Preprocessing](preproc/core.py), [cycle trace export](preproc/cycle_trace_export.py), [interval fitting](stats/run_cycle_interval_fit.R), [interval selection](stats/run_cycle_interval_postprocess.R), [cohort renderer](viz/run_viz.py) sections `cycle`, `turn`. |
 
 | Supplementary figure | Inputs, computation and assembly | Reproduction entry point |
 | --- | --- | --- |
-| S01 | Capture the two vendor-import dialogs, paired-marker synchronization and reference reset. The two sync plots show marker alignment and the fitted clock relationship for the same input. | [Import, clock correction and reset reference](../../docs/tutorial/01-setup-and-import.md), [clock fit](../../src/lfptensorpipe/io/sync/core.py). |
-| S02 | Record-information and configuration-path dialogs. Use an example project and display names suitable for sharing when capturing a new illustration. | [Dataset and main window](../../docs/reference/01-main-window-and-dataset.md). |
-| S03 | User-label and atlas workflows. Match contact channels, select atlas regions, export labels and capture the two 3D views from the authorized reconstruction. | [Localization tutorial](../../docs/tutorial/02-localize.md) and [localization source](../../src/lfptensorpipe/app/localize). |
-| S04 | Capture the signal-repair parameters, filter controls and ECG settings in the preprocess view. The panels document settings used in the examples. | [Preprocessing controls](../../docs/reference/03-preprocess-signal.md). |
-| S05 | Video/event review, the corresponding before/after PSD and the time–frequency QC display. The video frame is from the source review session. Synthetic video is available for exercising the same workflow. | [Preprocessing tutorial](../../docs/tutorial/03-preprocess-and-qc.md), [synthetic gait generator](../../demo/gait_synth/generate_gait_demo.py). |
-| S06 | Capture the Raw Power and Periodic/Aperiodic panels and their advanced settings before running the tensor build. | [Build Tensor controls](../../docs/reference/04-build-tensor.md), [example configs](../../demo/configs/tensor). |
-| S07 | Capture the percent-anchor and epoch-QC settings used to build and review a cycle. | [Alignment tutorial](../../docs/tutorial/05-align-epochs.md), [rule implementation](../../src/lfptensorpipe/app/alignment/inspector_qc.py). |
-| S08 | The plot-settings dialog accompanies an author-drawn diagram of config export, headless execution, output logs and numerical comparison. | [Feature display](../../docs/tutorial/06-extract-features.md) and [CLI replay](../../docs/cli/02-export-and-replay.md). |
-| S09 | A uses the drift-by-duration simulation grid. B–C use paired-marker estimates and dual-beta synthetic signals, fit the 16 and 25 Hz peaks, then compare spectral error for offset-only and offset-plus-drift correction. | [Sync protocol](configs/validation/sync_benchmark.yaml), [scoring](validation/sync_stats.py), [renderer](validation/sync_viz.py). Run the YAML renderer for A and call `render_dual_beta_sync_panels` with the sync archive for B–C. |
+| S1 | Capture the two vendor-import dialogs, paired-marker synchronization and reference reset. The two sync plots show marker alignment and the fitted clock relationship for the same input. | [Import, clock correction and reset reference](../../docs/tutorial/01-setup-and-import.md), [clock fit](../../src/lfptensorpipe/io/sync/core.py). |
+| S2 | Record-information and configuration-path dialogs. Use an example project and display names suitable for sharing when capturing a new illustration. | [Dataset and main window](../../docs/reference/01-main-window-and-dataset.md). |
+| S3 | User-label and atlas workflows. Match contact channels, select atlas regions, export labels and capture the two 3D views from the authorized reconstruction. | [Localization tutorial](../../docs/tutorial/02-localize.md) and [localization source](../../src/lfptensorpipe/app/localize). |
+| S4 | Capture the signal-repair parameters, filter controls and ECG settings in the preprocess view. The panels document settings used in the examples. | [Preprocessing controls](../../docs/reference/03-preprocess-signal.md). |
+| S5 | Video/event review, the corresponding before/after PSD and the time–frequency QC display. The video frame is from the source review session. Synthetic video is available for exercising the same workflow. | [Preprocessing tutorial](../../docs/tutorial/03-preprocess-and-qc.md), [synthetic gait generator](../../demo/gait_synth/generate_gait_demo.py). |
+| S6 | Capture the Raw Power and Periodic/Aperiodic panels and their advanced settings before running the tensor build. | [Build Tensor controls](../../docs/reference/04-build-tensor.md), [example configs](../../demo/configs/tensor). |
+| S7 | Capture the percent-anchor and epoch-QC settings used to build and review a cycle. | [Alignment tutorial](../../docs/tutorial/05-align-epochs.md), [rule implementation](../../src/lfptensorpipe/app/alignment/inspector_qc.py). |
+| S8 | The plot-settings dialog accompanies an author-drawn diagram of config export, headless execution, output logs and numerical comparison. | [Feature display](../../docs/tutorial/06-extract-features.md) and [CLI replay](../../docs/cli/02-export-and-replay.md). |
+| S9 | A uses the drift-by-duration simulation grid. B–C use paired-marker estimates and dual-beta synthetic signals, fit the 16 and 25 Hz peaks, then compare spectral error for offset-only and offset-plus-drift correction. | [Sync protocol](configs/validation/sync_benchmark.yaml) and [scoring](validation/sync_stats.py). For A, use `drift_heatmap_main` in the [plot configuration](configs/viz/sync_validation.yaml) with [the renderer](validation/sync_viz.py). For B–C, call `render_dual_beta_sync_panels` with the sync archive. |
 | S10 | A–C remove known samples from a clean realization and compare interpolation error in the waveform and beta power. D–F inject peaks into known samples and compare repair, ringing and spectral error against the paired clean trace. | [Gap validation](validation/signal_repair_gap_validation.py) and [peak validation](validation/signal_repair_peak_validation.py). Each module provides compute and plotting stages. |
 | S11 | A–D compare band-pass waveforms, PSD, transfer response and lag against FieldTrip. E isolates BAD boundaries for three FIR notches. F plots the implementation checks. G–H show line-removal waveforms/PSD and errors against clean LFP. | [Filter protocol](configs/validation/filter_benchmark.yaml), [MATLAB references](validation/matlab/run_filter_references.m), [F1/F2/F4 panel scripts](validation/filter_figures), and `supp_s3_filter_f3` for E. |
 | S12 | Template, SVD and Perceive parameter grids use the same injected beats and per-channel clean reference. The last two panels illustrate an extra correction and a missed beat. Read the cell grid and the selected channel scores before drawing. | [Heatmap scoring](validation/ecg_heatmap_stats.py), [heatmap renderer](validation/ecg_heatmap_viz.py) and [paired examples](validation/ecg_examples.py). |
 | S13 | Before/after steady spectra and band PSI. A contains the six additional multitaper 5 s, P=6 metrics. B shows all ten short-Morlet metrics. Raw power, SpecParam and connectivity have separate source arrays. | [Overview](validation/synthetic_build_tensor_overview_viz.py), specs `supp_s5_steady_mt5s_remaining6` and `supp_s6_steady`. |
 | S14 | Reduce the before/after frequency scores within seed, then plot between-seed mean and SEM for each frequency, with low/high beta summaries for PSI. Compare short Morlet with long multitaper. | [Overview](validation/synthetic_build_tensor_overview_viz.py), spec `supp_s6_freq_mae`, using the frequency- and band-MAE CSVs. |
 | S15 | A compares knee and fixed-floor periodic spectra with analytic truth and the available comparator. B shows paired parameter errors for the three aperiodic modes. Preserve the fit-QC support and the pairing within seed. | [SpecParam scores](validation/specparam_score.py), [paired aperiodic errors](validation/specparam_aperiodic.py), spec `supp_s7_specparam`. |
-| S16 | A uses the stored smoothing spectra. B–C summarize recovery, fitted peak shape and transition timing for four filters, four kernels and 20 paired seeds. Undefined crossings contribute only to their defined endpoints. The companion results note uses the seed-level metrics. | [Seed scoring](validation/specparam_smoothing_seed.py), [rendering](validation/synthetic_build_tensor_overview_viz.py), spec `supp_s8_specparam_smoothing`. |
+| S16 | A uses the stored smoothing spectra. B–C summarize recovery, fitted peak shape and transition timing for four smoothing policies, four kernels and 20 paired seeds. Undefined crossings contribute only to their defined endpoints. The companion results note uses the seed-level metrics. | [Seed scoring](validation/specparam_smoothing_seed.py), [rendering](validation/synthetic_build_tensor_overview_viz.py), spec `supp_s8_specparam_smoothing`. |
 | S17 | A shows a known packet train with an SNR step. B compares event F1, matched duration bias, short control detections and occupancy bias for four estimators. Compare baseline P75, transferred P75 and recalculated P75 within seed. The results note uses these paired rows. | [Burst input and scoring](validation/burst_benchmark.py), [protocol](configs/validation/burst_benchmark.yaml), [renderer](validation/burst_viz.py), `seed_scores.csv` and `paired_occupancy.csv`. |
 | S18 | A compares periodic power, coherence and PSI leakage maps. B shows the Hilbert IIR boundary example. C shows OFF/ON maxima across 48 tensor conditions and four pre-fit diagnostics. Zeros below the log-axis floor share a plotting position. Use the recorded distortion on each estimator's valid support, in the indicated units. | [Mask and boundary panels](validation/synthetic_build_tensor_overview_viz.py), specs `supp_s18_masking_examples` (A–B) and `supp_s9_masking` (C), using the four masking archives. |
-| S19 | A Stitch, B percent-anchor Line Up, C Clip, D Stack, E cue–response Line Up. Source clocks are 500 Hz with 24 ms tensor spacing. Each panel overlays the prescribed mapping and the observed samples. The case tests, including eligibility and NaN locations, are in Tables S05–S09. | [Alignment protocols](validation/alignment_features_benchmark.md), [production warpers](../../src/lfptensorpipe/lfp/warp), and each archived fixture's annotations, input tensor and independent reference. |
-| S20 | Vendor-stratified channel/pair MAE and fit-QC agreement for both kernels. Each point comes from the matching unit in the clinical score CSV. | [Clinical scoring](validation/clinical_build_tensor_benchmark.py) and [overview renderer](validation/clinical_build_tensor_viz.py), `clinical_overview_mae_*`. |
-| S21 | Frequency-wise MAE for clinical records, summarized by vendor for each kernel from `clinical_frequency_mae.csv`. | [Clinical overview](validation/clinical_build_tensor_viz.py), `clinical_overview_frequency_mae_*`. |
-| S22 | Short-Morlet clinical agreement scatter. Use the same channel/pair support, beta summaries and concordance definitions as Figure 6A. | [Clinical overview](validation/clinical_build_tensor_viz.py), `clinical_overview_beta_agreement_morlet_0p3s.pdf`. |
-| S23 | Controlled case-reference and re-referenced FIF slices. A shows ECG cancellation/residual, B isolated and repeated EMG bursts, C the corresponding channel-mean spectrograms. Stage, channel sets and time windows are specified in the renderer. | [Artifact example renderer](validation/reref_artifact_viz.py), producing the three `fig0*` panels. |
-| S24 | Read the subject and vendor labels from the spectral-score table, place the SceneRay recordings first and PINS last, and select each direct-montage peak beta channel. Plot raw and periodic spectra from `channel_psd_curves.csv` and paired floor/agreement summaries from the QC and bipolar spectral tables. | [Re-reference scores](validation/reref_stats.py) and [plots](validation/reref_viz.py), `fig2_spectral_profiles_and_specparam` and `fig3_spectral_floor_and_agreement`. |
-| S25 | Use record-level within-/cross-hemisphere connectivity spectra and band summaries across five montages. The spectra use record means and SEM. | [Re-reference plots](validation/reref_viz.py), `fig5_connectivity_spectra` and `fig4_connectivity_reference_and_zerolag`. |
-| S26 | Summarize the low-/high-beta native Burst runs for each montage from `burst_summary.csv`. Convert events/min to Hz for the rate axis, and show duration in ms and occupancy in percent. | [Re-reference plots](validation/reref_viz.py), `fig6_burst_stability.pdf`. |
-| S27 | Measured 60 s Build Tensor wall times. Select successful runs by the recorded metric, sample rate, hop, frequency step, CPU slots and integer model order. The three replicates in each cell come from the timing archive. | [Runtime renderer](validation/build_tensor_runtime_viz.py), using `single_runs.csv` and `group_runs.csv`. Use the `build_tensor/mac_mini_macos/60s/` timing bundle, which includes the driver and environment. |
-| S28 | Medication extension of Figure 7. Use the SNr Burst example, theta/gamma periodic power, gamma occupancy, low-beta rate/duration, and the spectra and band contrasts for imaginary coherence, wPLI, ciPLV and TRGC. TRGC uses delta for the scalar contrast. | [Cohort renderer](viz/run_viz.py), `med` section, [Burst example](examples/med/workflow.py) and the matching `rlmer_model` tables. |
-| S29 | Motor-state Burst comparisons use low-beta occupancy, low-beta rate and theta duration, split by region and phase. | [Cohort renderer](viz/run_viz.py), `motor_single_scalar`, and [scalar models](stats/run_scalar.R). |
+| S19 | A Stitch, B percent-anchor Line Up, C Clip, D Stack, E cue–response Line Up. Source clocks are 500 Hz with 24 ms tensor spacing. Each panel overlays the prescribed mapping and the observed samples. The case tests, including eligibility and NaN locations, are in Tables S6–S10. | [Alignment protocols](validation/alignment_features_benchmark.md), [production warpers](../../src/lfptensorpipe/lfp/warp), and each archived fixture's annotations, input tensor and independent reference. |
+| S20 | Measured 60 s Build Tensor wall times. Select successful runs by the recorded metric, sample rate, hop, frequency step, CPU slots and integer model order. The three replicates in each cell come from the timing archive. | [Runtime renderer](validation/build_tensor_runtime_viz.py), using `single_runs.csv` and `group_runs.csv`. Use the `build_tensor/mac_mini_macos/60s/` timing bundle, which includes the driver and environment. |
+| S21 | Vendor-stratified channel/pair MAE and fit-QC agreement for both kernels. Each point comes from the matching unit in the clinical score CSV. | [Clinical scoring](validation/clinical_build_tensor_benchmark.py) and [overview renderer](validation/clinical_build_tensor_viz.py), `clinical_overview_mae_*`. |
+| S22 | Frequency-wise MAE for clinical records, summarized by vendor for each kernel from `clinical_frequency_mae.csv`. | [Clinical overview](validation/clinical_build_tensor_viz.py), `clinical_overview_frequency_mae_*`. |
+| S23 | Short-Morlet clinical agreement scatter. Use the same channel/pair support, beta summaries and concordance definitions as Figure 6A. | [Clinical overview](validation/clinical_build_tensor_viz.py), `clinical_overview_beta_agreement_morlet_0p3s.pdf`. |
+| S24 | Controlled case-reference and re-referenced FIF slices. A shows ECG cancellation/residual, B isolated and repeated EMG bursts, C the corresponding channel-mean spectrograms. Stage, channel sets and time windows are specified in the renderer. | [Artifact example renderer](validation/reref_artifact_viz.py), producing the three `fig0*` panels. |
+| S25 | A uses the Direct montage to select each peak beta channel. The submitted labels are SceneRay A–C and PINS, with PINS stored as `PINS4` in the archive. B–E show the 55–75 Hz floor, raw and periodic spectral agreement and raw beta shifts. | [Re-reference scores](validation/reref_stats.py) and [plots](validation/reref_viz.py). Use `channel_psd_curves.csv`, the QC and bipolar spectral tables, and the [panel file index](#benchmark-panel-files). |
+| S26 | Use record-level within-/cross-hemisphere connectivity spectra and band summaries across five montages. The spectra use record means and SEM. | [Re-reference plots](validation/reref_viz.py), `fig5_connectivity_spectra` and `fig4_connectivity_reference_and_zerolag`. |
+| S27 | Summarize the low-/high-beta native Burst runs for each montage from `burst_summary.csv`. Convert events/min to Hz for the rate axis, and show duration in ms and occupancy in percent. | [Re-reference plots](validation/reref_viz.py), `fig6_burst_stability.pdf`. |
+| S28 | A uses the sub-014 Off/On SNr and STN burst maps. B–E show raw high-beta power and low-beta burst rate, duration and amplitude. F–M pair spectra and scalar contrasts for low-beta \|ImCoh\|, wPLI and ciPLV and delta TRGC. | [Burst renderer](examples/med/run_sub014_burst_viz.py), [cohort renderer](viz/run_viz.py) section `med`, and [scalar models](stats/run_scalar.R). |
+| S29 | A is raw low-beta power. B–C are high-beta burst rate and duration. Use the band-specific Stand/Walk scalar workbooks and robust model results. | [Cohort renderer](viz/run_viz.py), spec `motor_single_scalar`, and [scalar models](stats/run_scalar.R). |
 | S30 | Compare two independent QC decisions on the same records. A shows the difference in BAD duration and quotes Dice after excluding inherited BAD spans. B matches the application's epoch keys, including the label, source intervals and anchor events, within each record and trial. C shows six STN contrasts in SE units. D uses four paired STN endpoints with r, CCC and MAE. | [Reviewer agreement replay](validation/reviewer_agreement.py) reads the two projects' filter masks, epoch decisions and feature workbooks. Panel C uses the saved paired robust-model contrasts. |
-| S31 | Cycle-alignment settings plus shifted gamma periodic and theta coherence traces, imaginary coherence and ciPLV heatmaps, and their high-/low-beta traces, respectively. Use the robust cycle intervals for horizontal bars. | [Shifted cycle recipes](viz/run_viz.py) and [interval postprocessing](stats/run_cycle_interval_postprocess.R). |
-| S32 | U-turn alignment and phase settings, gamma wPLI trace, periodic spectrum/map, ciPLV map, gamma trace and phase contrast. Time runs from 0 to 2 s across Pre, Onset, Offset and Post. | [Turn recipes](viz/run_viz.py), `turn` section, [scalar models](stats/run_scalar.R). |
+| S31 | A shows the percent-anchor alignment settings. B–E are contralateral-aligned traces of periodic gamma power, theta coherence, low-beta ciPLV and high-beta absolute imaginary coherence. Panel C uses `atanh(C)` with `C` the magnitude of coherency. Its artwork uses `cycle/coherence/mean-trace_summary_trans_normalized_shift/Theta/Region_norm.pdf` under `summary/table/`. Horizontal bars use exploratory `rlmer` intervals of at least five consecutive same-direction bins. | [Transform defaults](specs.py), [trace preprocessing](preproc/cycle_trace_export.py), [interval fitting](stats/run_cycle_interval_fit.R), [interval selection](stats/run_cycle_interval_postprocess.R), and [renderer](viz/run_viz.py) specs `cycle_single_trace_shift` and `cycle_double_trace_shift`. |
+| S32 | A–B show Clip Around Event and the four phase settings. C–D show SNr–STN wPLI phase spectra and the gamma trace. E–G show the ciPLV map, gamma trace and phase comparison. Time runs from 0 to 2 s across Pre, Onset, Offset and Post. | [Turn recipes](viz/run_viz.py), section `turn`, and [scalar models](stats/run_scalar.R). |
 
 ## Manuscript table index
 
 | Table | Source and calculation | How to check it |
 | --- | --- | --- |
-| S01 | One row represents one participant. The clinical workbook supplies the demographics. The six Yes/No columns describe availability in the final analysis. | Join demographics by study key. Reconstruct availability from the alignment and feature inputs listed below. |
-| S02 | Pivot the cohort channel-coordinate export by participant and bipolar pair. SNr only, STN only, both and neither map to SNr, STN, Mid and EXT. Missing membership remains missing. | [Anatomy export](anat/anat.py), `channel_coords.csv`. Compare the six ordered contact-pair columns with the study workbook. |
-| S03 | Transcribe the accepted cohort Tensor, alignment and feature JSON settings for medication, motor state, cycle and turn. Short-Morlet and long-multitaper settings belong to different paradigms. | Inspect the metric logs, accepted alignment parameters, bands and phase settings. Compare the saved Burst thresholds by channel and band with sitting OFF. The TRGC model lag and window-grouping resolution use separate parameters. [TRGC order conversion](../../src/lfptensorpipe/lfp/connectivity/lag.py). |
-| S04 | Manually enumerate the vendor exports, metadata and event files consumed by each parser. | [Medtronic](../../src/lfptensorpipe/io/medtronic), [PINS](../../src/lfptensorpipe/io/pins), [SceneRay](../../src/lfptensorpipe/io/sceneray). |
-| S05 | Percent-anchor pairs test duration, tolerance, missing/ambiguous anchors and BAD boundaries against an analytic gait template. | [Event-anchored warper](../../src/lfptensorpipe/lfp/warp/event_anchored_linear.py), `line_up_key_events/data` and the companion case table. |
-| S06 | Cue–response pairs test reaction-time bounds, eligibility and interpolation of known source values. | [Cue–response implementation](../../src/lfptensorpipe/lfp/warp/event_anchored_linear.py), `cue_response/data`. Use the corrected interpolation-mask replay for exact native sample centers. |
-| S07 | For Clip, encode the source column divided by 8192 and compare the onset/offset pieces, time support, BAD rejection and fixed-window samples. | [Clip warper](../../src/lfptensorpipe/lfp/warp/pad_concat.py), `clip_around_event/data`, including the fixed-window comparison. |
-| S08 | For Stack, compare retained intervals, known linear ramp, time axis, NaNs and the fixed-window comparator. | [Stack warper](../../src/lfptensorpipe/lfp/warp/stack.py), `stack_trials/data`. |
-| S09 | For Stitch, compare the interval union, seam and per-piece interpolation against plateaus with a known missing sample. | [Stitch warper](../../src/lfptensorpipe/lfp/warp/concat.py), `stitch_trials/data`. Use the corrected interpolation-mask replay. |
-| S10 | Twenty seeds provide 160 ordinary band/phase scalars, 80 native Clip/Stitch scalars, 1,840 frequency values and 240 native Burst scalars. Compare every finite result with the analytic target at absolute tolerance 1e-12. | [Feature benchmark](validation/extract_features_benchmark.py). The ordinary observations, piecewise spectra and Burst scores supply the three blocks of the table. |
-| S11 | Compare the six selected imports with their own source export after channel selection or re-referencing. Check calibrated samples at FIF float32 precision, sampling rate and count, gap-mask IoU and events. | [Receipt-based replay](validation/import_replay.py) compares fresh vendor-parser outputs with the archived FIF. [Import comparisons](validation/import_stats.py) also provides independent vendor-sidecar and cross-tool checks. |
+| S1 | One row represents one participant. The clinical workbook supplies the demographics. The six Yes/No columns describe availability in the final analysis. | Join demographics by study key. Reconstruct availability from the alignment and feature inputs listed below. |
+| S2 | Pivot the cohort channel-coordinate export by participant and bipolar pair. SNr only, STN only, both and neither map to SNr, STN, Mid and EXT. Missing membership remains missing. | [Anatomy export](anat/anat.py), `channel_coords.csv`. Compare the six ordered contact-pair columns with the study workbook. |
+| S3 | Transcribe the accepted cohort Tensor, alignment and feature JSON settings for medication, motor state, cycle and turn. Short-Morlet and long-multitaper settings belong to different paradigms. | Inspect the metric logs, accepted alignment parameters, bands and phase settings. Compare the saved Burst thresholds by channel and band with sitting OFF. The TRGC model lag and window-grouping resolution use separate parameters. [TRGC order conversion](../../src/lfptensorpipe/lfp/connectivity/lag.py). |
+| S4 | Manually enumerate the vendor exports, metadata and event files consumed by each parser. | [Medtronic](../../src/lfptensorpipe/io/medtronic), [PINS](../../src/lfptensorpipe/io/pins), [SceneRay](../../src/lfptensorpipe/io/sceneray). |
+| S5 | Compare the six selected imports with their own source export after channel selection or re-referencing. Check calibrated samples at FIF float32 precision, sampling rate and count, gap-mask IoU and events. | [Receipt-based replay](validation/import_replay.py) compares fresh vendor-parser outputs with the archived FIF. [Import comparisons](validation/import_stats.py) also provides independent vendor-sidecar and cross-tool checks. |
+| S6 | Percent-anchor pairs test duration, tolerance, missing/ambiguous anchors and BAD boundaries against an analytic gait template. | [Event-anchored warper](../../src/lfptensorpipe/lfp/warp/event_anchored_linear.py), `line_up_key_events/data` and the companion case table. |
+| S7 | Cue–response pairs test reaction-time bounds, eligibility and interpolation of known source values. | [Cue–response implementation](../../src/lfptensorpipe/lfp/warp/event_anchored_linear.py), `cue_response/data`. Use the corrected interpolation-mask replay for exact native sample centers. |
+| S8 | For Clip, encode the source column divided by 8192 and compare the onset/offset pieces, time support, BAD rejection and fixed-window samples. | [Clip warper](../../src/lfptensorpipe/lfp/warp/pad_concat.py), `clip_around_event/data`, including the fixed-window comparison. |
+| S9 | For Stack, compare retained intervals, known linear ramp, time axis, NaNs and the fixed-window comparator. | [Stack warper](../../src/lfptensorpipe/lfp/warp/stack.py), `stack_trials/data`. |
+| S10 | For Stitch, compare the interval union, seam and per-piece interpolation against plateaus with a known missing sample. | [Stitch warper](../../src/lfptensorpipe/lfp/warp/concat.py), `stitch_trials/data`. Use the corrected interpolation-mask replay. |
+| S11 | Twenty seeds provide 160 ordinary band/phase scalars, 80 native Clip/Stitch scalars, 1,840 frequency values and 240 native Burst scalars. Compare every finite result with the analytic target at absolute tolerance 1e-12. | [Feature benchmark](validation/extract_features_benchmark.py). The ordinary observations, piecewise spectra and Burst scores supply the three blocks of the table. |
 | S12 | For each operating system and paradigm, compare the two repeats. For each pair of operating systems compare the first run. Group the saved per-metric differences by output type and paradigm and take maxima. Relative differences use nonzero reference magnitude. | [CLI comparison logic](../../src/lfptensorpipe/app/cli_compare.py), the platform archive's `compare_runs_fast.py`, recipes, and by-metric CSV. Historical platform runs used commit `0822a4c`. |
 | S13 | The comparison of software capabilities is an author-curated literature and software inventory. | Trace each row to the publication or documentation cited in the table and distinguish native operations from external dependencies. |
 | S14 | The method-attribution inventory traces each pipeline stage to algorithms, wrappers, platform code and persisted outputs. | [Application stages](../../src/lfptensorpipe/app), [signal methods](../../src/lfptensorpipe/lfp), and the source citations in the table. |
 
 ### Verifying the cohort tables
 
-For S01, match the 15 demographic rows by study key to the restricted
-clinical workbook (`submission/paper/figure&table/Table_S1.xlsx`). Its
-earlier availability columns differ from the submitted table in eight
-cells. The final flags can be verified against the inputs below.
+For S1, match the 15 demographic rows by study key to the restricted
+clinical workbook (`submission/paper/figure&table/Table_S1.xlsx`). The final availability flags come from the inputs below.
 
-| S01 column | Evidence for a Yes entry | Participants |
+| S1 column | Evidence for a Yes entry | Participants |
 | --- | --- | ---: |
 | Sit | Completed `run_align_epochs` for the sitting OFF alignment | 15 |
 | Stand / Walk | Finite values for the respective phase in `summary/table/motor/periodic/mean-scalar_summary_trans.xlsx` | 13 / 14 |
@@ -108,12 +109,12 @@ cells. The final flags can be verified against the inputs below.
 | Cycle | Participant present in the shifted cycle periodic trace workbook | 13 |
 | Med | Finite values for both Off and On in `summary/table/med/periodic/mean-scalar_summary_trans.xlsx` | 9 |
 
-Pair-based endpoints can have fewer eligible participants. For S02, the
+Pair-based endpoints can have fewer eligible participants. For S2, the
 six bipolar labels for each of the same 15 participants are obtained from
 `summary/cohort/channel_coords.csv` by pivoting `Subject`, `Channel` and
 `Region`.
 
-For S03, inspect `tensor/<metric>/lfptensorpipe_log.json` for each study
+For S3, inspect `tensor/<metric>/lfptensorpipe_log.json` for each study
 record. All 46 TRGC logs record a requested 100 ms model lag and 50 ms
 analysis-window groups. Look up Burst thresholds by channel and by the
 frequency segments saved for each band. The 15 sitting recordings computed
@@ -132,7 +133,7 @@ interpolation. Preprocessing notch frequencies are recorded separately.
   floor of 1e-13 is applied to measured values. Every OFF/ON pair must have
   two finite measured peaks. For raw power, both edge margins must have
   finite peaks before taking their maximum.
-- To recompute the tables behind Figure 6B–F and Figures S24–S26, pass
+- To recompute the tables behind Figure 6B–F and Figures S24–S27, pass
   the study root and a separate output directory to the re-referencing
   scorer. Spectral, undirected-connectivity and TRGC band means use
   half-open bands [lo, hi) on the 0.5 Hz grid, so each bin belongs to one
@@ -163,9 +164,16 @@ interpolation. Preprocessing notch frequencies are recorded separately.
   below, then [the scalar models](stats/run_scalar.R). For gait-cycle
   interval bars, export the cycle trace long table, fit the
   [timepoint models](stats/run_cycle_interval_fit.R) and
-  [select intervals](stats/run_cycle_interval_postprocess.R). A bar requires
-  at least five adjacent one-percent bins of the same sign in the reported
-  model, allowing runs across the cycle seam.
+  [select intervals](stats/run_cycle_interval_postprocess.R). Figures 8D–F
+  and S31B–E use `cycle_timepoint_rlmer_intervals.csv`. A bar requires
+  unadjusted pointwise `rlmer` p < 0.05 in at least five consecutive one-percent
+  bins of the same sign. Matching runs can span the 100%–0% seam. The `lmer`
+  fits are a sensitivity analysis.
+- To reproduce Figure S31C, set `coherence.default` to `fisherz` in the
+  `transform_mode_cfg` passed to [table preprocessing](preproc/core.py). The
+  shipped `v0.4.0` tag defaults to `fisherz_sqrt`, which applies a different
+  transform. The submitted panel uses `atanh(C)` before baseline normalization
+  and the half-cycle shift. Use the axis label `ΔFisher z of θ coherence`.
 - Figure S19A–E uses the `stitch_trials`, `line_up_key_events`,
   `clip_around_event`, `stack_trials` and `cue_response` archives in that
   order. The mapping PDFs in the respective `alignment/<method>/figures/`
@@ -177,7 +185,7 @@ interpolation. Preprocessing notch frequencies are recorded separately.
   warpers and checks epoch selection, time axes,
   finite values and missing-value masks. A BAD interval ending exactly at
   an epoch onset is outside the half-open epoch.
-- The [Table S10 benchmark](validation/extract_features_benchmark.py)
+- The [Table S11 benchmark](validation/extract_features_benchmark.py)
   reports one comparison per scalar or frequency bin. The ordinary
   band-by-phase means, native Clip/Stitch reductions and native Burst
   reductions together provide 2,320 comparisons across 20 seeds.
@@ -189,11 +197,11 @@ interpolation. Preprocessing notch frequencies are recorded separately.
   contrasts for panel C come from the candidate project's
   `summary/reviewer_a_vs_b/contrast_fidelity_rlmer.csv`.
   The four Illustrator inputs are in `qc_reproducibility/figures/`.
-  The [Table S11 replay](validation/import_replay.py) compares the six
+  The [Table S5 replay](validation/import_replay.py) compares the six
   archived FIFs with a fresh parse of the corresponding vendor exports and
   applies each record's saved channel and reference mapping. It reports
   onset drift in seconds and compares the nearest sample indices on the
-  source and FIF clocks separately. Table S11 uses a 2 µs onset tolerance
+  source and FIF clocks separately. Table S5 uses a 2 µs onset tolerance
   for PINS manual markers and a zero-sample offset for SceneRay tags.
 
 The benchmark and cohort plotters write beside their archived inputs. Use
@@ -219,26 +227,23 @@ python -m paper.pd.validation.import_replay --records "$IMPORTED_RECORDS" --sour
 python -m paper.pd.validation.reviewer_agreement --reference "$PD_ROOT" --candidate "$REVIEW_B" --output "$OUT/reviewer_agreement.json"
 ```
 
-### Checks against the submitted revision
+To refit the gait-cycle bars, use the shifted trace tables in the working study
+project. The fit writes `cycle_timepoint_deviation.csv` and the interval selector
+writes `cycle_timepoint_rlmer_intervals.csv` in the directory read by the trace
+renderer.
 
-| Source | Reproduction check |
-| --- | --- |
-| Figure S19 and Tables S05–S09 | All 39 parameter runs reproduced the expected decisions, axes and missing-value masks to 1e-12 absolute tolerance for finite values. On a 500 Hz clock, adding a 12-sample BAD duration to sample 36,468 gives an end at sample 36,480 (72.960 s). Direct floating-point addition put it one step beyond that boundary and excluded the same cycle in five runs. The default setting now retains nine cycles. All 92 clinical epoch lists agreed with their original order and bounds across 268 epochs. |
-| Table S10 | The 20-seed replay passed all 2,320 scalar and frequency-bin comparisons, including the 160 ordinary band/phase means. |
-| Clinical agreement and re-referencing | Re-scoring the saved LFP-TensorPipe, FieldTrip and Brainstorm estimates reproduced 570 channel/pair rows, 32,069 frequency rows and 104 summaries to 1e-12 absolute and relative tolerance. The original inclusive-band replay reproduced all 12 re-referencing CSVs after aligning the four recording labels, including the 960 directed TRGC comparisons. With the half-open band definitions above, seven of those tables differ from the submitted versions. Channel beta-band power changed by at most 0.28 dB, the headline Δβ medians by at most 0.07 dB and coherence and TRGC beta means by at most 0.017. The delta, theta and alpha bands changed more: up to 1.27 dB for delta power and 0.45 for delta TRGC. Across-pair Pearson r in these bands changed by up to 0.76. PSI, Burst, QC and per-frequency tables are unchanged. |
-| Tables S11 and S12 | All six native imports reproduced the archived channels, float32 samples, gap masks and event labels. All five PINS manual markers met the 2 µs onset tolerance. For one marker the two timestamps straddled a half-sample boundary, giving nearest indices one sample apart. The six SceneRay tags had zero sample offset. All 72 displayed platform-comparison cells matched the recorded metrics at the printed precision. |
-| Figure S30 | The paired projects agreed on 206 of 209 epoch decisions. The pooled all-span Dice was 0.9765. After excluding inherited spans the pooled Dice was 0.952 and the median record Dice was 0.976 at the printed precision. |
-| Final artwork | The 40 Illustrator manifests contain 181 placed-file references across the figures. Five Figure 1 screenshots and two Figure 2 heatmap images now reside in `bak/Figure_1/Links/` and `bak/Figure_2/Links/` under the revision artwork directory. The manual crops and layout remain in the Illustrator files. |
-
-The panel check re-rendered 105 of the 114 linked numerical PDFs in a separate
-output tree. The remaining five S19 mapping panels and four S30 QC panels
-were checked through their numerical replays. At a 640-pixel preview size,
-91 of the 105 re-renders matched pixel for pixel and 104 matched in
-extracted text. The S24 spectra use the recording labels in the input table.
-Their panel text matches after aligning the four display labels. Reuse the
-saved timing measurements and external estimator outputs to reproduce the
-reported comparisons. Measuring other hardware or refitting the models is a
-separate analysis.
+```sh
+cycle_interval="$PD_ROOT/summary/table/cycle/interval"
+python -m paper.pd.preproc.cycle_trace_export --project-root "$PD_ROOT"
+Rscript paper/pd/stats/run_cycle_interval_fit.R \
+    --input-csv "$PD_ROOT/summary/table/cycle/preprocessed/cycle_trace_long.csv" \
+    --output-dir "$cycle_interval"
+Rscript paper/pd/stats/run_cycle_interval_postprocess.R \
+    --input-csv "$cycle_interval/cycle_timepoint_deviation.csv" \
+    --output-dir "$cycle_interval"
+python -m paper.pd.viz.run_viz --project-root "$PD_ROOT" --spec cycle_single_trace_shift --jobs 1
+python -m paper.pd.viz.run_viz --project-root "$PD_ROOT" --spec cycle_double_trace_shift --jobs 1
+```
 
 ## Individual analysis protocols
 
@@ -297,6 +302,11 @@ The PDFs contain the data, scale and axis labels. Figure styling reads the cell 
 
 Replay the single stationary 80 µV QRS case from seed 42, replicate 40, channel `ch01`, at 500 Hz for 60 s. The replay uses the paired clean LFP, its negative ECG injection and the cleaner used by the heatmap sweep. The selected cells are Template at 2.5 SD with PQRST −250/+400 ms, SVD at 2.5 SD with two components and a ±150 ms window, and Perceive at a 20 µV template crop threshold and 0.95 RR pass fraction. The contrast settings change only the Perceive pass fraction to 0.85 or the SVD minimum peak height to 6 SD. Check the detected and corrected event counts, QRS attenuation and both beta errors against the corresponding channel records before rendering.
 
+The placed `ecg_waveforms_psd.pdf` uses Stationary QRS (E1), as recorded by
+the [renderer](validation/ecg_examples.py) and the panel metadata. The
+submitted Figure 5 legend describes the input as PQRST. The PQRST setting in
+the Template recipe specifies the cleaning window.
+
 `ecg_waveforms_psd.pdf` has one row per method (`Fig. 5C`). Center the time-domain view on the true R peak nearest 30 s and overlay the contaminated input, each selected output and the clean LFP. For the two detection-contrast examples (`Supp. Fig. S12D–E`), export two separate horizontal `1×2` PDFs (`ecg_false_correction_example.pdf` and `ecg_missed_r_example.pdf`) so they sit side by side across `190 mm`. For `ecg_false_correction_example.pdf` (`S12D`), center the time view on the unmatched actual 0.85 Perceive correction nearest 30 s that has no selected-setting correction within ±20 ms. For `ecg_missed_r_example.pdf` (`S12E`), center it on the true R peak nearest 30 s that the 6 SD SVD setting misses and the selected setting corrects. Put the comparison output in orange. In all three figures, use −250 to +400 ms for the time view, draw dotted guides at the true R peaks, and use correction samples to select the event windows.
 
 Use the benchmark multitaper scorer on each complete 60 s trace at 1 Hz bandwidth. Draw the native bins from 1 to 60 Hz on a log frequency axis and express the PSD in dB relative to 1 µV²/Hz. Apply the publication spectral preset's grey shade ramp to 1–4, 4–8, 8–13, 13–20, 20–35 and 35–60 Hz. Use 0.60 pt dotted `#404040` guides at 4, 8, 13, 20, 35 and 60 Hz with opacity 0.60. Set common time-domain and PSD ordinate limits across methods and contrasts. Use −30 dB or lower as the PSD lower limit to leave room for the legend. Use 30 × 22 mm plotting boxes for `ecg_waveforms_psd.pdf` (3 mm between rows, 12 mm between columns) and 28 × 22 mm plotting boxes (11.5 mm between columns, bottom horizontal 7 pt legend) for `ecg_false_correction_example.pdf` and `ecg_missed_r_example.pdf` so both sit at 1:1 native scale side by side on `Figure_S12.ai`. The publication preset uses Arial Unicode MS, 7 pt axis, facet-strip, and legend labels, 6 pt ticks, 1 pt curves and 0.60 pt axes and guides. Use grey-green top strips and warm grey right strips. Export transparent single-page vector PDFs.
@@ -352,7 +362,7 @@ Publish the three PDFs in the benchmark `figures/` directory. The command reads 
 
 ## Preprocessing
 
-Nested table summaries align observations within each subject, channel, band and phase group. Each group keeps its own time and frequency coordinates. A single input trace or matrix keeps all of its samples. Rebuild summaries and their transforms only for tables whose group grids changed.
+Nested table summaries align observations within each subject, channel, band and phase group. Each group keeps its own time and frequency coordinates. A single input trace or matrix keeps all of its samples.
 
 ### `paper/pd/preproc/aggregate.py`
 
@@ -390,7 +400,7 @@ Native Burst `occupancy-scalar` tables contain percentages. The PD preprocessing
 
 ### `paper/pd/preproc/cycle_trace_export.py`
 
-Shifted gait traces and their pointwise statistics share circular gap filling, LOWESS with a neighborhood of 5% of one 500-sample cycle, and five-sample block means at 0.5%, 1.5%, through 99.5%. Channel counts refer to distinct subject–channel pairs within each metric, band and region. Changes to the smoother require a new long table, pointwise fits, interval tables and shifted trace figures. A channel-count correction alone updates only the parameter table.
+Shifted gait traces and their pointwise statistics share circular gap filling, LOWESS with a neighborhood of 5% of one 500-sample cycle, and five-sample block means at 0.5%, 1.5%, through 99.5%. Channel counts refer to distinct subject–channel pairs within each metric, band and region.
 
 - Responsibility: flattens shifted cycle trace tables, fills non-finite gaps, applies
   circular LOWESS smoothing, downsamples traces to 100 cycle bins, and writes
@@ -465,7 +475,9 @@ Shifted gait traces and their pointwise statistics share circular gap filling, L
 
 ### `paper/pd/stats/run_scalar.R`
 
-Each band owns its input snapshot and model exports. Both the fit and the figure use the observations as stored in the band workbook. Compare the parsed model columns of the previous and candidate snapshots at the same Excel serialization precision. A removed band or one with at most three usable observations retires its previous fitted outputs and figures. Changes to the model columns retire the affected band's previous contrasts before the new snapshot is published.
+Each band has an `input_band.xlsx` snapshot and its own model outputs. Use
+that workbook and its saved estimated marginal means and contrasts together
+when reproducing a displayed scalar comparison.
 
 - Responsibility: fits `lmer` and `rlmer` models for scalar and spectral
   summaries across the `cycle`, `med`, `motor`, and `turn` sections (covering
@@ -1068,7 +1080,7 @@ strict `BAD`/`EDGE` support-radius masks with estimator finite boundaries.
     on 13 of 24 channels (100% observed agreement on each). The median κ across
     all 24 channels is **1.0** under this convention. The median for the other
     11 channels, where the standard formula is defined, is **0.315794**.
-- **Decoupled stages and invalidation**:
+- **Benchmark stages and outputs**:
   - Clinical pair masks use both constituent channel identities. Each TRGC fit
     group uses its own valid window centers in forward and reversed time.
     Fully masked representative surfaces are rendered as missing data.
@@ -1092,15 +1104,13 @@ strict `BAD`/`EDGE` support-radius masks with estimator finite boundaries.
     fill, median `0.70 pt`, mean `1.00 pt`, `s = 4` points, legend in the
     bottom-right empty cell), `(28, 23) mm` (`3×4` beta agreement scatter with
     pooled `low-β` + `high-β` `PSI (β)`, `15.5 mm` horizontal gap, and centered
-    horizontal bottom legend, matching the exact `28 × 23 mm` box size and
-    4-column pitch of `Fig. 6B–C`), and `(24, 25) mm` (`2×5`
+    horizontal bottom legend for Figure 6A and Figure S23), and `(24, 25) mm` (`2×5`
     frequency MAE lineplots with `band_shadows`, log ticks
     `2, 4, 8, 13, 35, 75 Hz`, and legend in the bottom-right empty cell).
-    Editing figure styling invalidates only `render`.
 
 ```sh
-clinical_out="/Volumes/VAL/pd/summary/benchmarks/build_tensor/clinical"
-conda run -n lfptp env PYTHONPATH=src python -m paper.pd.validation.clinical_build_tensor_benchmark prepare --output "$clinical_out"
+clinical_out="$BENCH/build_tensor/clinical"
+conda run -n lfptp env PYTHONPATH=src python -m paper.pd.validation.clinical_build_tensor_benchmark prepare --derivatives "$PD_ROOT/derivatives/lfptensorpipe/sub-benchmark" --output "$clinical_out"
 conda run -n lfptp env PYTHONPATH=src python -m paper.pd.validation.clinical_build_tensor_benchmark compute-lfp --output "$clinical_out"
 conda run -n lfptp env PYTHONPATH=src python -m paper.pd.validation.clinical_build_tensor_benchmark compute-fieldtrip --output "$clinical_out" --fieldtrip-root ~/Github/fieldtrip
 conda run -n lfptp env PYTHONPATH=src python -m paper.pd.validation.clinical_build_tensor_benchmark compute-brainstorm --output "$clinical_out" --fieldtrip-root ~/Github/fieldtrip --brainstorm-root ~/Github/brainstorm3
@@ -1108,119 +1118,41 @@ conda run -n lfptp env PYTHONPATH=src python -m paper.pd.validation.clinical_bui
 conda run -n lfptp env PYTHONPATH=src python -m paper.pd.validation.clinical_build_tensor_viz --archive "$clinical_out"
 ```
 
-## Streamlined synthetic Build Tensor, Masking, Filter F3, and re-referencing publication figures
+## Benchmark panel files
 
-To condense the archived synthetic Build Tensor (`raw_power`, `specparam`, `burst`,
-8 connectivity metrics), shared annotation masking (48 conditions), Filter F3
-(`BAD`-boundary isolation), and clinical multi-reference re-referencing outputs
-into `<= 190 mm` publication-ready vector PDFs strictly compliant with
-[publication plot parameters](PLOT_PARAMETERS.md) (homogeneous canvases per
-Section 1.1, Arial Unicode MS `7 pt` axis / bold `#D7E3E0` top and `#E3DCCF`
-right opaque facet strips with `2.0 mm` padding, `6 pt` ticks / inside-box
-legends / callouts, outward `0.60 pt × 2.5 pt` ticks with `1.0 pt` pad,
-`1.50 mm` calibrated edge-to-edge axis-label spacing, ordered NPG palette,
-lowercase Greek band names `δ, θ, α, low-β, high-β, γ`, 6-band `band_shadows`,
-and 600 dpi transparent vector PDF export):
+The table lists the files placed into the submitted artwork. For a registered
+spec, run [the benchmark renderer](viz/run_benchmark_viz.py) with
+`--benchmarks-root "$BENCH" --spec NAME`. Files are written in the corresponding
+benchmark's `figures/` directory or in its diagnostics directory. The shared
+figure formatting is defined in [PLOT_PARAMETERS.md](PLOT_PARAMETERS.md).
 
-- **`paper/pd/validation/synthetic_build_tensor_overview_viz.py`** reads
-  already-archived CSV, NPZ, JSON, PKL, and MAT outputs under
-  `/Volumes/VAL/pd/summary/benchmarks/` (recomputing only the bandpass-only
-  `1–200 Hz` FIR traces for `fig5_filter_f3_compact.pdf` and pure FIR-notch
-  `50/100/150 Hz` traces for `filter_f3_boundary_isolation.pdf` from archived
-  `filter_validation/inputs/f3_global_{step,spike}.mat` alongside their
-  archived FieldTrip `firws` references) and exports streamlined overview and
-  main-figure (`Fig. 5`) PDFs under
-  `/Volumes/VAL/pd/summary/benchmarks/build_tensor/synthetic_overview/figures/`
-  plus the single-page Filter F3 boundary-isolation PDF under
-  `/Volumes/VAL/pd/summary/benchmarks/filter_validation/diagnostics/f3_boundary/`:
-  - `synthetic_overview_mae_morlet_0p3s.pdf`,
-    `synthetic_overview_mae_multitaper_5s_p6.pdf`, and
-    `synthetic_overview_mae_all6_settings.pdf` (Figure 5E, 10 spectral
-    and connectivity metrics across canonical kernels with two-line centered
-    x-tick labels and all 6 kernel settings with 90° vertically centered
-    x-tick labels);
-  - `synthetic_overview_steady_morlet_0p3s.pdf` supplies Figure S13B.
-    `synthetic_overview_frequency_mae_canonical.pdf` supplies Figure S14.
-  - `synthetic_overview_specparam_modes_periodic.pdf`,
-    `synthetic_overview_specparam_modes_aperiodic.pdf`, and
-    `synthetic_overview_specparam_smoothing.pdf` (the two modes PDFs supply Figure S15, and the ancillary smoothing PDF shows SpecParam
-    `fixed`/`knee`/`fixed_floor` recovery and smoothing trade-offs);
-  - `synthetic_overview_masking_summary.pdf` (current Illustrator revision,
-    Figure S18C, available through the existing S9 renderer spec).
-    It shows 48 tensor-output comparisons and four SpecParam pre-fit diagnostics.
-    Each pre-fit point uses the maximum absolute contaminated-to-clean input
-    power difference in dB over the 20 contamination phases for that setting.
-  - `filter_f3_boundary_isolation.pdf` (Figure S11E, compact `1×3`
-    pure FIR-notch `50/100/150 Hz` global `BAD step leakage`, `BAD spike
-    leakage` with matched FieldTrip `firws` `bsfilter` references from
-    `filter_validation/external/f3_global_{step,spike}_notch.mat`, and
-    `Clean seg. (EDGE)` on unified `0–3.5 s` showing the light-gray
-    `3.30 s` `EDGE_filter` guard zone; all three panels plot `20 ms`
-    [10-sample, one `50 Hz` cycle] upper peak envelopes over translucent
-    `20 ms` min–max carrier-oscillation bands);
-  - Main-figure `Fig. 5` native `1:1` panels (`Morlet 0.3 s` canonical kernel):
-    `fig5_filter_f3_compact.pdf` (bandpass-only `1–200 Hz` FIR `BAD step
-    leakage` with matched FieldTrip `firws` bandpass reference from
-    `filter_validation/external/f3_global_step_bandpass.mat` and `Clean seg.
-    (EDGE)` on `0–2 s` showing the light-gray `1.65 s` `EDGE_filter` guard
-    zone),
-    `fig5_representative_curves.pdf`
-    (`Raw Power`, `Periodic power`, undirected `Coherence`, directed `TRGC`),
-    `fig5_burst_compact.pdf` (`Event F1` and `Occupancy bias`), and
-    `fig5_all10_mae_strip.pdf`.
-- **`paper/pd/validation/reref_artifact_viz.py`** renders the three standalone
-  within-vendor SceneRay IPG-case artifact panels for Figure S23
-  (`fig0a_case_ecg_examples.pdf`, `fig0b_case_emg_waveforms.pdf`, and
-  `fig0c_case_emg_spectrograms.pdf`) directly from preprocessed
-  `preproc/{filter,finish}/raw.fif` waveforms under
-  `/Volumes/VAL/pd/derivatives/lfptensorpipe/` to
-  `/Volumes/VAL/pd/summary/benchmarks/rereference/figures/` following
-  [PLOT_PARAMETERS.md](PLOT_PARAMETERS.md). Editing these renderers invalidates
-  only the three `fig0*` PDFs and leaves all summary tables and downstream
-  re-referencing plots untouched.
-- **`paper/pd/validation/reref_viz.py`** renders the supplementary
-  re-referencing figures (`fig2_spectral_profiles_and_specparam.pdf` with
-  `PINS4` in the last column, `fig3_spectral_floor_and_agreement.pdf` as 1×4
-  Figure S24B–E, `fig5_connectivity_spectra.pdf` as pooled 4-subject 2×2
-  Figure S25A, `fig4_connectivity_reference_and_zerolag.pdf` ordered
-  `PLV | PLI | ciPLV | wPLI` as Figure S25B, and
-  `fig6_burst_stability.pdf` in `Hz` with `low-β`/`high-β` strips as
-  Figure S26, plus ancillary preprocessor and directed PSI diagnostics) and the two side-by-side 2×2 main-figure
-  `Fig. 6B–F` panels (`fig6_reref_spectral_summary.pdf` as 2×2 `Fig. 6B–E`
-  with `SVD x/8` and `Top-1` badges, and `fig6_reref_connectivity_summary.pdf`
-  as 2×2 `Fig. 6F` with `β connectivity` y-axis labeling; rotated x-ticks use
-  `30°` `rotation_mode = "anchor"` throughout)
-  from `/Volumes/VAL/pd/summary/benchmarks/rereference/tables/` following
-  [PLOT_PARAMETERS.md](PLOT_PARAMETERS.md).
-- **`paper/pd/validation/sync_viz.py`** (`configs/viz/sync_validation.yaml`)
-  renders `drift_heatmap_main` (Figure S09A, `500 Hz` `Drift × Duration`
-  heatmap, `>= 6 pt` contour annotations and ticks, `7 pt` axis/strip labels),
-  plus `render_dual_beta_sync_panels(...)` which evaluates the shared
-  `Base-LFP` dual-β (`16 / 25 Hz`, `1/f^1.5` Timmer–König `irfft`) time-domain
-  model through production `build_synced_raw` across all 168 archived S1 sync
-  cases, archives `sync_s1_dual_beta_peak_errors.csv`, and exports two
-  independent `PLOT_PARAMETERS.md` panels (`7 pt` legend / axis / strip text,
-  `6 pt` ticks / annotations):
-  `validation-sync-validation_figure-dual_beta_psd.pdf` (Figure S09B,
-  `2–75 Hz` dual-β PSD spectrum) and
-  `validation-sync-validation_figure-dual_beta_peak_shift.pdf` (Figure S09C, `16 / 25 Hz` peak frequency error vs `0–5000 ppm` clock drift).
-- All three active streamlined benchmark visualizers
-  (`synthetic_build_tensor_overview_viz.py`, `reref_viz.py`, and
-  `clinical_build_tensor_viz.py`) import shared constants and layout primitives
-  from `paper/pd/viz/defaults.py` (built on `paper/pd/viz/visualpaper.py`) and
-  can be invoked either individually or selectively via the unified Python Spec
-  CLI `paper/pd/viz/run_benchmark_viz.py`. Editing a shared primitive in
-  `paper/pd/viz/defaults.py` invalidates only figure rendering (not upstream
-  statistics or archived data); editing one benchmark spec invalidates only its
-  exported PDFs.
+| Submitted panel | Placed PDF | Renderer or registered spec |
+| --- | --- | --- |
+| 5A | `fig5_filter_f3_compact.pdf` | `fig5_filter_f3_compact`. Uses the archived 1–200 Hz band-pass step and FieldTrip reference. |
+| 5B | `fig5_fir_notch_compact.pdf` | `fig5_fir_notch_compact`. Uses the 50, 100 and 150 Hz FIR-notch example. |
+| 5C | `ecg_waveforms_psd.pdf` | [ECG example replay](validation/ecg_examples.py), with the archived [parameter sweep](#ecg-parameter-heatmaps). |
+| 5D | `fig5_representative_curves.pdf` | `fig5_panels`. Uses the archived Multitaper 5 s, P = 6 before/after spectra. |
+| 5E | `synthetic_overview_mae_all6_settings.pdf` | `supp_s5_mae_all6`. Uses the paired seed-level MAE tables. |
+| 5F | `spectral_tfr_morlet_fwhm0p3s_mask_heatmap.pdf` | [Raw-power masking renderer](validation/raw_power_masking_phases.py), action `plot`. |
+| 6A | `clinical_overview_beta_agreement_multitaper_5s_p6.pdf` | `clinical_overview_multitaper`. |
+| 6B–E | `fig6_reref_spectral_summary.pdf` | `reref_fig6_main`. Uses the multi-montage QC and spectral tables. |
+| 6F | `fig6_reref_connectivity_summary.pdf` | `reref_fig6_main`. Uses the within- and cross-hemisphere connectivity summary. |
+| S11E | `filter_f3_boundary_isolation.pdf` | `supp_s3_filter_f3`. Uses the archived 50, 100 and 150 Hz notch step and spike references and the 3.30 s edge support. |
+| S18A–B | `synthetic_overview_masking_heatmaps.pdf`, `synthetic_overview_masking_burst_iir.pdf` | `supp_s18_masking_examples`. |
+| S18C | `synthetic_overview_masking_summary.pdf` | `supp_s9_masking`. Uses 48 estimator conditions and four SpecParam pre-fit diagnostics. |
+| S21A–B | `clinical_overview_mae_morlet_0p3s.pdf`, `clinical_overview_mae_multitaper_5s_p6.pdf` | `clinical_overview_morlet`, `clinical_overview_multitaper`. |
+| S22A–B | `clinical_overview_frequency_mae_morlet_0p3s.pdf`, `clinical_overview_frequency_mae_multitaper_5s_p6.pdf` | `clinical_overview_morlet`, `clinical_overview_multitaper`. |
+| S23 | `clinical_overview_beta_agreement_morlet_0p3s.pdf` | `clinical_overview_morlet`. |
+| S24A–C | `fig0a_case_ecg_examples.pdf`, `fig0b_case_emg_waveforms.pdf`, `fig0c_case_emg_spectrograms.pdf` | [Artifact example renderer](validation/reref_artifact_viz.py). Uses the prescribed waveform slices from the Filter and Finish FIFs. |
+| S25A | `fig2_spectral_profiles_and_specparam.pdf` | `reref_supp_s14`. Raw and periodic spectra from the four-patient montage benchmark. |
+| S25B–E | `fig3_spectral_floor_and_agreement.pdf` | `reref_supp_s14`. Absolute 55–75 Hz noise floor, raw and periodic spectral correlations and raw beta shift. |
+| S26A | `fig5_connectivity_spectra.pdf` | `reref_supp_s14`. Cross- and within-hemisphere Coherence and absolute imaginary coherence. |
+| S26B | `fig4_connectivity_reference_and_zerolag.pdf` | `reref_supp_s14`. Band summaries in the order PLV, PLI, ciPLV and wPLI. |
+| S27 | `fig6_burst_stability.pdf` | `reref_supp_s14`. Plots low- and high-beta burst rate, duration and occupancy. |
+
+For Figure 5D and 5E, run the two specs separately on the same benchmark archive.
 
 ```sh
-# List all registered outputs or render a selected group.
-conda run -n lfptp env PYTHONPATH=src python -m paper.pd.viz.run_benchmark_viz --list
-conda run -n lfptp env PYTHONPATH=src python -m paper.pd.viz.run_benchmark_viz --all --benchmarks-root /Volumes/VAL/pd/summary/benchmarks
-conda run -n lfptp env PYTHONPATH=src python -m paper.pd.viz.run_benchmark_viz --spec fig5_filter_f3_compact --benchmarks-root /Volumes/VAL/pd/summary/benchmarks
-# Direct per-suite CLIs remain supported for backwards compatibility:
-conda run -n lfptp env PYTHONPATH=src python -m paper.pd.validation.synthetic_build_tensor_overview_viz --benchmarks-root /Volumes/VAL/pd/summary/benchmarks
-conda run -n lfptp env PYTHONPATH=src python -m paper.pd.validation.reref_viz --summary-dir /Volumes/VAL/pd/summary/benchmarks/rereference
-conda run -n lfptp env PYTHONPATH=src python -m paper.pd.validation.clinical_build_tensor_viz --archive /Volumes/VAL/pd/summary/benchmarks/build_tensor/clinical --overview-only
+python -m paper.pd.viz.run_benchmark_viz --benchmarks-root "$BENCH" --spec fig5_panels
+python -m paper.pd.viz.run_benchmark_viz --benchmarks-root "$BENCH" --spec supp_s5_mae_all6
 ```
