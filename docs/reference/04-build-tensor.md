@@ -1,3 +1,6 @@
+---
+---
+
 # 04\. Build Tensor Controls
 
 [← 03. Preprocess Signal & QC](03-preprocess-signal.md) · [Control Reference Index](../APP_CONTROL_REFERENCE.md) · [Next: 05. Align Epochs & Epoch Inspector →](05-align-epochs.md)

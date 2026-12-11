@@ -1,3 +1,6 @@
+---
+---
+
 # 04\. Build Tensor (All 11 Metrics)
 
 [← 03. Preprocess Signal, Video Annotation & QC](03-preprocess-and-qc.md) · [Tutorial Index](../APP_TUTORIAL.md) · [Next: 05. Align Epochs & Epoch Inspector →](05-align-epochs.md)

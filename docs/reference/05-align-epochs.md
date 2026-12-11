@@ -1,3 +1,6 @@
+---
+---
+
 # 05\. Align Epochs & Epoch Inspector Controls
 
 [← 04. Build Tensor](04-build-tensor.md) · [Control Reference Index](../APP_CONTROL_REFERENCE.md) · [Next: 06. Extract Features & Plotting →](06-extract-features.md)

@@ -1,3 +1,6 @@
+---
+---
+
 # 01\. `lfptp run`, Page Schemas & Validation
 
 [← CLI Index](../CLI.md) · [Next: 02. `lfptp export` & Replay →](02-export-and-replay.md)

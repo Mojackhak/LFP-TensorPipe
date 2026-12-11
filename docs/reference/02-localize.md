@@ -1,3 +1,6 @@
+---
+---
+
 # 02\. Anatomical Localization Controls
 
 [← 01. Main Window, Dataset & Import](01-main-window-and-dataset.md) · [Control Reference Index](../APP_CONTROL_REFERENCE.md) · [Next: 03. Preprocess Signal & QC →](03-preprocess-signal.md)

@@ -1,3 +1,6 @@
+---
+---
+
 # LFP-TensorPipe Desktop App Tutorial
 
 This tutorial walks through a complete end-to-end local field potential (LFP) analysis in the **LFP-TensorPipe** desktop GUI—from raw data import, multi-modal synchronization, and anatomical localization through preprocessing, dual-camera video annotation, 11-metric time-frequency and connectivity tensor construction, multi-paradigm epoch alignment, and feature extraction/plotting.
