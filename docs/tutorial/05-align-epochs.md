@@ -1,4 +1,4 @@
-# 05. Align Epochs & Epoch Inspector (All 5 Paradigms)
+# 05\. Align Epochs & Epoch Inspector (All 5 Paradigms)
 
 [← 04. Build Tensor](04-build-tensor.md) · [Tutorial Index](../APP_TUTORIAL.md) · [Next: 06. Extract Features & Feature Showcase →](06-extract-features.md)
 

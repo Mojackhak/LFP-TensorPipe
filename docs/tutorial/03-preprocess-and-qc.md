@@ -1,4 +1,4 @@
-# 03. Preprocess Signal, Dual-Camera Video Annotation & QC
+# 03\. Preprocess Signal, Dual-Camera Video Annotation & QC
 
 [← 02. Anatomical Localization](02-localize.md) · [Tutorial Index](../APP_TUTORIAL.md) · [Next: 04. Build Tensor →](04-build-tensor.md)
 

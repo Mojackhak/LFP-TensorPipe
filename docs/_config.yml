@@ -9,7 +9,8 @@ plugins:
 aux_links:
   GitHub repository: https://github.com/Mojackhak/LFP-TensorPipe
 
-# Use the existing chapter headings and numbers in each sidebar section.
+# GitHub Pages renders headings as Markdown when deriving sidebar titles.
+# Escaping the period after each chapter number keeps it in the title and sort order.
 defaults:
   - scope: {path: "INSTALL.md"}
     values: {title: Installation, permalink: /installation/, nav_order: 2}

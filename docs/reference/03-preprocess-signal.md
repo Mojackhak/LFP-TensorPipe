@@ -1,4 +1,4 @@
-# 03. Preprocess Signal & Quality Control Controls
+# 03\. Preprocess Signal & Quality Control Controls
 
 [← 02. Anatomical Localization](02-localize.md) · [Control Reference Index](../APP_CONTROL_REFERENCE.md) · [Next: 04. Build Tensor →](04-build-tensor.md)
 
