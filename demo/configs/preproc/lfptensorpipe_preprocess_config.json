@@ -2,11 +2,11 @@
   "schema": "lfptensorpipe.preprocess-config",
   "software": {
     "name": "lfp-tensorpipe",
-    "version": "0.3.0-275-g5f0e06c",
+    "version": "0.4.0",
     "python": "3.11.14",
     "platform": "macOS-26.7.1-arm64-arm-64bit",
     "packages": {
-      "lfp-tensorpipe": "0.2.1.dev1+g2edd306c2.d20260714",
+      "lfp-tensorpipe": "0.4.0",
       "numpy": "2.3.5",
       "scipy": "1.17.0",
       "pandas": "3.0.0",
@@ -15,10 +15,7 @@
       "specparam": "2.0.0rc6",
       "autoreject": "0.4.3",
       "scikit-learn": "1.8.0"
-    },
-    "git_commit": "5f0e06c595f18230a37f69c50dc6e6d67be02e57",
-    "git_describe": "v0.3.0-275-g5f0e06c",
-    "working_tree_modified": true
+    }
   },
   "preprocess": {
     "signal_repair": {
