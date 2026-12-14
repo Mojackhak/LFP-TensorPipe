@@ -42,6 +42,7 @@ from joblib import Parallel, delayed
 
 import mne
 
+from ..accelerator import current
 from ..common.timefreq import (
     channel_names_after_picks,
     decimated_times_from_raw,
@@ -655,57 +656,67 @@ def grid(
             "For 'gc'/'gc_tr', set multivariate=True (directed connectivity)."
         )
 
-    try:
-        from mne_connectivity.spectral.time import spectral_connectivity_time
-    except Exception as exc:  # pragma: no cover
-        raise ModuleNotFoundError(
-            "mne_connectivity is required for time-frequency connectivity. "
-            f"Import failed with {type(exc).__name__}: {exc}. "
-            "Install with 'pip install mne-connectivity'."
-        ) from exc
-    spectral_conn_params = set(inspect.signature(spectral_connectivity_time).parameters)
-    if "mode" not in spectral_conn_params and spectral_mode_use != "cwt_morlet":
-        raise RuntimeError(
-            "Installed mne-connectivity does not expose a `mode` argument in "
-            "`spectral_connectivity_time`, so multitaper mode is unavailable."
+    def cpu_estimator():
+        try:
+            from mne_connectivity.spectral.time import spectral_connectivity_time
+        except Exception as exc:  # pragma: no cover
+            raise ModuleNotFoundError(
+                "mne_connectivity is required for time-frequency connectivity. "
+                f"Import failed with {type(exc).__name__}: {exc}. "
+                "Install with 'pip install mne-connectivity'."
+            ) from exc
+        spectral_conn_params = set(
+            inspect.signature(spectral_connectivity_time).parameters
         )
+        if "mode" not in spectral_conn_params and spectral_mode_use != "cwt_morlet":
+            raise RuntimeError(
+                "Installed mne-connectivity does not expose a `mode` argument in "
+                "`spectral_connectivity_time`, so multitaper mode is unavailable."
+            )
 
-    if spectral_mode_use == "cwt_morlet":
-        if "n_cycles" in spectral_conn_params:
-            cycles_kw = "n_cycles"
-        elif "cwt_n_cycles" in spectral_conn_params:
-            cycles_kw = "cwt_n_cycles"
+        if spectral_mode_use == "cwt_morlet":
+            if "n_cycles" in spectral_conn_params:
+                cycles_kw = "n_cycles"
+            elif "cwt_n_cycles" in spectral_conn_params:
+                cycles_kw = "cwt_n_cycles"
+            else:
+                raise RuntimeError(
+                    "Installed mne-connectivity does not expose `n_cycles` or "
+                    "`cwt_n_cycles` in `spectral_connectivity_time`; cannot "
+                    "control cwt_morlet temporal resolution."
+                )
         else:
-            raise RuntimeError(
-                "Installed mne-connectivity does not expose `n_cycles` or "
-                "`cwt_n_cycles` in `spectral_connectivity_time`; cannot "
-                "control cwt_morlet temporal resolution."
-            )
-    else:
-        if "n_cycles" not in spectral_conn_params:
-            raise RuntimeError(
-                "Installed mne-connectivity does not expose `n_cycles` in "
-                "`spectral_connectivity_time`; cannot control multitaper "
-                "temporal resolution with `time_resolution_s`."
-            )
-        cycles_kw = "n_cycles"
+            if "n_cycles" not in spectral_conn_params:
+                raise RuntimeError(
+                    "Installed mne-connectivity does not expose `n_cycles` in "
+                    "`spectral_connectivity_time`; cannot control multitaper "
+                    "temporal resolution with `time_resolution_s`."
+                )
+            cycles_kw = "n_cycles"
 
-    mt_param_flags = {
-        "mt_bandwidth": mt_time_bandwidth_product,
-        "mt_adaptive": mt_adaptive,
-        "mt_low_bias": mt_low_bias,
-    }
-    if spectral_mode_use == "multitaper":
-        unsupported_mt = [
-            name
-            for name, value in mt_param_flags.items()
-            if value is not None and name not in spectral_conn_params
-        ]
-        if unsupported_mt:
-            raise RuntimeError(
-                "Installed mne-connectivity does not support multitaper arguments: "
-                f"{unsupported_mt}."
-            )
+        mt_param_flags = {
+            "mt_bandwidth": mt_time_bandwidth_product,
+            "mt_adaptive": mt_adaptive,
+            "mt_low_bias": mt_low_bias,
+        }
+        if spectral_mode_use == "multitaper":
+            unsupported_mt = [
+                name
+                for name, value in mt_param_flags.items()
+                if value is not None and name not in spectral_conn_params
+            ]
+            if unsupported_mt:
+                raise RuntimeError(
+                    "Installed mne-connectivity does not support multitaper arguments: "
+                    f"{unsupported_mt}."
+                )
+        return spectral_connectivity_time, spectral_conn_params, cycles_kw
+
+    cpu = (
+        None
+        if current.get() is not None and spectral_mode_use == "cwt_morlet"
+        else cpu_estimator()
+    )
 
     # ----- (A) Recreate TFR time grid exactly -----
     if decim is not None and int(decim) > 0:
@@ -827,8 +838,54 @@ def grid(
                 valid_mask,
             )
 
+        execution = current.get()
+        accelerated = None
+        reference_mask = valid_mask
+        if (
+            execution is not None
+            and spectral_mode_use == "cwt_morlet"
+            and not has_gc_notch
+            and not raw.info["projs"]
+            and return_task_blocks
+            and decim_internal == 1
+            and sm_times == 0
+            and sm_freqs == 1
+        ):
+            from ..accelerator.morlet import connectivity
+
+            radius = round((half_s - padding_s) * sfreq)
+            accelerated = connectivity(
+                execution,
+                raw.get_data(picks=picks),
+                sfreq,
+                freqs_sub,
+                n_cycles_sub,
+                np.rint(center_samps_full[valid_mask]).astype(int),
+                radius,
+                seeds_idx,
+                targets_idx,
+                method_uses,
+                gc_order,
+                time_reversed_use,
+            )
+            if accelerated is not None:
+                estimates, recheck = accelerated
+                data_gpu = {
+                    key: estimates[method_use_by_input[key]][:, :, keep_pos]
+                    for key in method_inputs
+                }
+                for key, component in output_components.items():
+                    if component == "absolute_imaginary":
+                        data_gpu[key] = np.abs(data_gpu[key].imag)
+                if not np.any(recheck):
+                    return out_idx, data_gpu, None, valid_mask
+                # Phase signs near numerical cancellation and singular GC
+                # models must use the original per-epoch estimator.
+                reference_mask = valid_mask.copy()
+                reference_mask[valid_mask] = recheck
+
         events = _centers_to_events(
-            center_samps_full, raw_first_samp=raw.first_samp, valid_mask=valid_mask
+            center_samps_full, raw_first_samp=raw.first_samp, valid_mask=reference_mask
         )
 
         epochs = mne.Epochs(
@@ -881,6 +938,9 @@ def grid(
             data_keep = {method_inputs[0]: values[:, :, keep_pos_i]}
             return out_idx, data_keep, None, valid_mask
 
+        spectral_connectivity_time, spectral_conn_params, cycles_kw = (
+            cpu or cpu_estimator()
+        )
         conn_kwargs: Dict[str, Any] = dict(
             freqs=freqs_sub,
             method=(method_uses[0] if len(method_uses) == 1 else list(method_uses)),
@@ -928,6 +988,10 @@ def grid(
             if output_components[method_input] == "absolute_imaginary":
                 values = np.abs(np.imag(values))
             data_keep[method_input] = values[:, :, keep_pos_i]
+        if accelerated is not None:
+            for key, reference in data_keep.items():
+                data_gpu[key][recheck] = reference
+            data_keep = data_gpu
         return out_idx, data_keep, con, valid_mask
 
     # ----- (E) Frequency-dependent grouping (always "per_freq") -----

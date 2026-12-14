@@ -5,9 +5,6 @@ from __future__ import annotations
 from hashlib import blake2b
 
 import numpy as np
-from scipy.interpolate import PchipInterpolator
-from scipy.linalg import cholesky_banded, cho_solve_banded, solve_banded
-from scipy.signal import lfilter
 
 
 def interpolation_seed(*parts: object) -> int:
@@ -23,6 +20,8 @@ def interp_linear_1d(coords, values, targets):
 
 
 def interp_pchip_1d(coords, values, targets):
+    from scipy.interpolate import PchipInterpolator
+
     return PchipInterpolator(coords, values, axis=-1, extrapolate=False)(targets)
 
 
@@ -109,6 +108,9 @@ def _conditional_bridge(coefficients, variance, left, right, length, rng):
     with memory linear in gap length. Reversing the triangular solve yields the
     lower covariance-Cholesky draw in chronological order.
     """
+    from scipy.linalg import cholesky_banded, cho_solve_banded, solve_banded
+    from scipy.signal import lfilter
+
     order = len(coefficients)
     h = np.r_[1.0, -coefficients]
     known = np.r_[left[-order:], np.zeros(length), right[:order]]

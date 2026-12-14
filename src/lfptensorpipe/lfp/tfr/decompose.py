@@ -23,6 +23,8 @@ import numpy as np
 import pandas as pd
 from joblib import Parallel, delayed
 
+from ..accelerator import current
+
 
 def _fixed_floor_function(
     freqs: np.ndarray, offset: float, exponent: float, floor: float
@@ -43,7 +45,8 @@ def _save_time_report(model: Any, report_path: str) -> None:
     xlim = (-0.5, 0.5) if n_windows == 1 else (0, n_windows - 1)
     marker = "." if n_windows == 1 else None
     floor_mode = model.modes.aperiodic.name == "fixed_floor"
-    fig = plt.figure(figsize=(16, 20), layout="constrained")
+    single_draw = current.get() is not None and model.modes.aperiodic.name == "fixed"
+    fig = plt.figure(figsize=(16, 20), layout="none" if single_draw else "constrained")
     try:
         labels = model.modes.aperiodic.params.labels
         if floor_mode:
@@ -67,7 +70,13 @@ def _save_time_report(model: Any, report_path: str) -> None:
                     "floor (linear input-power units)" if label == "floor" else label
                 )
         else:
-            axes = fig.subplots(4, 1, height_ratios=[1.0, 0.5, 0.5, 0.4])
+            if single_draw:
+                axes = fig.subplots(4, 1, height_ratios=[0.95, 0.58, 0.58, 0.52])
+                fig.subplots_adjust(
+                    left=0.06, right=0.94, top=0.965, bottom=0.04, hspace=0.25
+                )
+            else:
+                axes = fig.subplots(4, 1, height_ratios=[1.0, 0.5, 0.5, 0.4])
             # Undefined metrics are printed as NaN in rc6's descriptive summary.
             with warnings.catch_warnings():
                 warnings.filterwarnings(
@@ -257,9 +266,13 @@ def _fit_one_epoch_channel(
     save_prefix: Optional[str] = None,
     original_time_indices: np.ndarray | None = None,
     original_times_s: np.ndarray | None = None,
+    submit_report: Callable[[Callable[[], None]], None] | None = None,
 ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, pd.DataFrame]:
     """Fit each time window and evaluate its components on the supplied frequencies."""
     aperiodic_mode = settings.get("aperiodic_mode", "fixed")
+    execution = current.get()
+    if execution is not None:
+        settings = dict(settings, peak_width_limits=list(settings["peak_width_limits"]))
     model = _make_time_model(settings)
 
     n_freqs, n_times = psd_ft.shape
@@ -267,7 +280,24 @@ def _fit_one_epoch_channel(
         raise ValueError("`freqs` length must match n_freqs of psd_ft.")
 
     freq_range = settings.get("freq_range", None)
-    if aperiodic_mode == "fixed_floor":
+    components = None
+    if (
+        execution is not None
+        and aperiodic_mode == "fixed"
+        and settings["max_n_peaks"] <= n_freqs
+        and float(settings["max_n_peaks"]).is_integer()
+    ):
+        from ..accelerator.spectra import fit_batch
+
+        components = fit_batch(
+            execution,
+            model,
+            freq_range,
+            freqs,
+            psd_ft,
+            jobs=execution.threads - int(submit_report is not None),
+        )
+    elif aperiodic_mode == "fixed_floor":
         # Parse once through SpecParam, then scale each log spectrum so the
         # bounded linear floor is not optimized at voltage-power magnitudes.
         model.add_data(freqs, psd_ft, freq_range=freq_range)
@@ -291,12 +321,20 @@ def _fit_one_epoch_channel(
         report_path = os.path.join(
             report_dir, f"{save_prefix or 'fit'}_e{e_idx:03d}_ch{ch_idx:03d}.pdf"
         )
-        try:
-            _save_time_report(model, report_path)
-        except Exception as exc:
-            raise RuntimeError(
-                f"SpecParam report export failed for epoch {e_idx}, channel {ch_idx}: {report_path}"
-            ) from exc
+        plot = _save_time_report
+
+        def render():
+            try:
+                plot(model, report_path)
+            except Exception as exc:
+                raise RuntimeError(
+                    f"SpecParam report export failed for epoch {e_idx}, channel {ch_idx}: {report_path}"
+                ) from exc
+
+        if submit_report is None:
+            render()
+        else:
+            submit_report(render)
         if original_time_indices is not None:
             original_idx = np.asarray(original_time_indices, dtype=int).ravel()
             if original_idx.size != n_times:
@@ -334,16 +372,19 @@ def _fit_one_epoch_channel(
             "SpecParam fit-result count does not match the spectrogram time axis."
         )
 
-    ap_linear = np.empty((n_freqs, n_times), dtype=float)
-    per_linear = np.empty_like(ap_linear)
-    for t, result in enumerate(fit_results):
-        ap_linear[:, t] = 10.0 ** model.modes.aperiodic.func(
-            freqs, *result.aperiodic_fit
-        )
-        # The fitted Gaussian uses sigma. Empty peaks give a linear ratio of one.
-        per_linear[:, t] = 10.0 ** model.modes.periodic.func(
-            freqs, *result.peak_fit.ravel()
-        )
+    if components is not None:
+        ap_linear, per_linear = components
+    else:
+        ap_linear = np.empty((n_freqs, n_times), dtype=float)
+        per_linear = np.empty_like(ap_linear)
+        for t, result in enumerate(fit_results):
+            ap_linear[:, t] = 10.0 ** model.modes.aperiodic.func(
+                freqs, *result.aperiodic_fit
+            )
+            # The fitted Gaussian uses sigma. Empty peaks give a linear ratio of one.
+            per_linear[:, t] = 10.0 ** model.modes.periodic.func(
+                freqs, *result.peak_fit.ravel()
+            )
 
     params = model.to_df().reset_index().rename(columns={"index": "time_idx"})
     params["epoch"] = int(e_idx)
@@ -527,6 +568,7 @@ def decompose(
         c: int,
         psd_ft: np.ndarray,
         fitted_time_indices: np.ndarray,
+        submit=None,
     ):
         psd_fit = np.ascontiguousarray(psd_ft[:, fitted_time_indices], dtype=float)
         ap, per, full, df = _fit_one_epoch_channel(
@@ -539,6 +581,7 @@ def decompose(
             save_prefix=save_prefix,
             original_time_indices=fitted_time_indices,
             original_times_s=time_axis,
+            **({"submit_report": submit} if submit is not None else {}),
         )
         if on_fit_batch is not None:
             on_fit_batch(fitted_time_indices.size, total_fits)
@@ -567,10 +610,36 @@ def decompose(
     schema_reference_fit = False
     schema_reference_time_index: int | None = None
     if tasks:
-        results = Parallel(n_jobs=int(n_jobs), backend="loky")(
-            delayed(_job)(e, c, psd, fitted_indices)
-            for e, c, psd, fitted_indices in tasks
-        )
+        execution = current.get()
+        if (
+            execution is not None
+            and execution.threads > 1
+            and report_dir is not None
+            and aperiodic_mode == "fixed"
+        ):
+            from concurrent.futures import ThreadPoolExecutor
+            from contextvars import copy_context
+
+            # Matplotlib owns one thread. Retain at most one outstanding
+            # plot and surface its errors before publishing any reports.
+            pending = None
+            with ThreadPoolExecutor(max_workers=1) as renderer:
+
+                def submit(draw):
+                    nonlocal pending
+                    if pending is not None:
+                        pending.result()
+                    execution.check_cancel()
+                    pending = renderer.submit(copy_context().run, draw)
+
+                results = [_job(*task, submit=submit) for task in tasks]
+                if pending is not None:
+                    pending.result()
+        else:
+            results = Parallel(n_jobs=int(n_jobs), backend="loky")(
+                delayed(_job)(e, c, psd, fitted_indices)
+                for e, c, psd, fitted_indices in tasks
+            )
         if len(results) == 0:
             raise RuntimeError(
                 "No results returned from SpecParam decomposition (unexpected)."

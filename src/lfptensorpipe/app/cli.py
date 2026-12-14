@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from .path_resolver import PathResolver, RecordContext
-from .shared.runlog_store import read_ui_state, write_ui_state
+from .shared.runlog_store import read_ui_state, run_log_read_snapshot, write_ui_state
 
 
 class ConfigError(ValueError):
@@ -53,6 +53,7 @@ def _checked_result(result: tuple) -> str:
     return message
 
 
+@run_log_read_snapshot()
 def prepare_tensor_config(
     context: RecordContext, node: dict[str, Any], version: int
 ) -> dict[str, Any]:
@@ -155,11 +156,16 @@ def prepare_tensor_config(
 
 def _run_tensor(context: RecordContext, node: dict[str, Any], version: int) -> str:
     from .tensor.lineage import capture_tensor_input_generation
+    from lfptensorpipe.lfp.accelerator import requested
 
     if capture_tensor_input_generation(PathResolver(context)) is None:
         raise RunFailed(
             "Preprocess Finish must be current before Build Tensor can run."
         )
+    if requested():
+        from .tensor.worker import run_tensor_page_subprocess
+
+        return _checked_result(run_tensor_page_subprocess(context, node, version))
     snapshot = prepare_tensor_config(context, node, version)
     return execute_tensor_metrics(context, snapshot, snapshot["selected_metrics"])
 

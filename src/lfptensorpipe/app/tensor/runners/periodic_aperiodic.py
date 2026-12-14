@@ -9,6 +9,7 @@ import numpy as np
 from lfptensorpipe.app.shared.atomic_outputs import AtomicOutputSet
 
 from .. import service as svc
+from ..cancellation import BuildTensorCancellationRequested
 from ..lineage import tensor_runner_entry
 from .periodic_aperiodic_compute import compute_periodic_aperiodic_outputs
 from .periodic_aperiodic_models import PeriodicAperiodicOptions
@@ -141,6 +142,8 @@ def run_periodic_aperiodic_metric(
             return write_periodic_aperiodic_success(
                 paths, options, prepared, outputs, publication
             )
+    except BuildTensorCancellationRequested:
+        raise
     except Exception as exc:  # noqa: BLE001
         runtime_notch_payload = svc.build_tensor_metric_notch_payload(
             options.notches,

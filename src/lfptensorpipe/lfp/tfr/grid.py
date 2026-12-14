@@ -16,6 +16,7 @@ from mne.time_frequency import (
     tfr_multitaper,
 )
 
+from ..accelerator import current
 from ..common.timefreq import compute_decimation, multitaper_fixed_p_parameters
 
 
@@ -260,16 +261,28 @@ def grid(
     else:
         X = data.get_data(picks=pick_names)[None, :, :]  # (1, n_channels, n_times)
         if method_l == "morlet":
-            power = tfr_array_morlet(
-                X,
-                sfreq=sfreq,
-                freqs=freqs_use,
-                n_cycles=n_cycles_vec,
-                output="power",
-                decim=decim_eff,
-                n_jobs=n_jobs,
-                use_fft=True,
-            )
+            execution = current.get()
+            power = None
+            if execution is not None and execution.plan in {
+                "raw_power",
+                "periodic_aperiodic",
+            }:
+                from ..accelerator.morlet import power as morlet_power
+
+                power = morlet_power(
+                    execution, X[0], sfreq, freqs_use, n_cycles_vec, decim_eff
+                )
+            if power is None:
+                power = tfr_array_morlet(
+                    X,
+                    sfreq=sfreq,
+                    freqs=freqs_use,
+                    n_cycles=n_cycles_vec,
+                    output="power",
+                    decim=decim_eff,
+                    n_jobs=n_jobs,
+                    use_fft=True,
+                )
             fwhm_time_est = np.array(
                 [mne_fwhm(f, n) for f, n in zip(freqs_use, n_cycles_vec)]
             )

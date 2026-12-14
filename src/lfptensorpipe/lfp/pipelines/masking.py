@@ -181,10 +181,10 @@ def _apply_keep_mask_output_freq_time(
             f"Got tensor_shape={x.shape} and mask_shape={mask.shape}."
         )
     if np.iscomplexobj(x):
-        out = x.astype(np.complex64, copy=True)
+        out = x.astype(np.complex64, copy=False)
         fill_value: Any = np.nan + 1j * np.nan
     else:
-        out = x.astype(np.float64, copy=True)
+        out = x.astype(np.float64, copy=False)
         fill_value = np.nan
     broadcast_shape = (1,) * (out.ndim - 3) + tuple(mask.shape)
     return np.where(mask.reshape(broadcast_shape), out, fill_value)
@@ -404,11 +404,21 @@ def mask_tensor_dynamic(
 
         idx_map: list[int | None] = []
         missing: list[Any] = []
-        for item in freq_axis_items:
-            idx = _lookup_index(item)
-            idx_map.append(idx)
-            if idx is None:
-                missing.append(item)
+        lookup = np.asarray(freq_items)
+        if (
+            lookup.ndim == 1
+            and lookup.dtype.kind in "fiu"
+            and np.array_equal(lookup, freq_axis_items)
+            and np.all(lookup[1:] > lookup[:-1])
+            and not np.any(np.isclose(lookup[1:], lookup[:-1], rtol=1e-8, atol=1e-12))
+        ):
+            idx_map = list(range(len(freq_items)))
+        else:
+            for item in freq_axis_items:
+                idx = _lookup_index(item)
+                idx_map.append(idx)
+                if idx is None:
+                    missing.append(item)
 
         if len(missing) > 0:
             # Fallback: apply a conservative time-only mask using max radius.
@@ -465,24 +475,15 @@ def mask_tensor_dynamic(
             [float(time_radius[int(i)]) for i in idx_map if i is not None], dtype=float
         )
 
+        # Share only exactly equal radii. Channel membership and sample
+        # rounding are still handled by the original annotation routines.
+        unique, inverse = np.unique(radii, return_inverse=True)
+        shape = (len(unique), times.size)
         if output_scopes:
-            keep_mask = np.ones(
-                (
-                    len(output_scopes),
-                    int(len(freq_axis_items)),
-                    int(times.size),
-                ),
-                dtype=bool,
-            )
-            keep_mask &= finite[None, None, :]
-        else:
-            keep_mask = np.ones(
-                (int(len(freq_axis_items)), int(times.size)), dtype=bool
-            )
-            keep_mask &= finite[None, :]
-
-        for fi in range(int(len(freq_axis_items))):
-            pad = float(radii[fi])
+            shape = (len(output_scopes), *shape)
+        keep_mask = np.empty(shape, dtype=bool)
+        for fi, radius in enumerate(unique):
+            pad = float(radius)
             if output_scopes:
                 drop_mask, _ = output_time_mask_by_annotations(
                     raw,
@@ -494,7 +495,7 @@ def mask_tensor_dynamic(
                     clip_to_raw=clip_to_raw,
                     require_match=False,
                 )
-                keep_mask[:, fi, :] &= ~drop_mask
+                keep_mask[:, fi, :] = finite & ~drop_mask
             else:
                 drop_mask, _ = time_mask_by_annotations(
                     raw,
@@ -505,7 +506,9 @@ def mask_tensor_dynamic(
                     clip_to_raw=clip_to_raw,
                     require_match=False,
                 )
-                keep_mask[fi, :] &= ~drop_mask
+                keep_mask[fi, :] = finite & ~drop_mask
+
+        keep_mask = keep_mask[..., inverse, :]
 
         arr = tensor["tensor"]
         tensor_masked = (

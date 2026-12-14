@@ -40,6 +40,7 @@ from lfptensorpipe.utils.transforms import (
 )
 
 from .. import service as svc
+from ..cancellation import BuildTensorCancellationRequested
 from ..lineage import require_tensor_input_generation_unchanged, tensor_runner_entry
 
 BURST_BASELINE_FALLBACK = "raise"
@@ -585,6 +586,8 @@ def run_burst_metric(
         return True, f"{metric_label} tensor computed."
     except _BurstBaselineChanged as exc:
         return False, str(exc)
+    except BuildTensorCancellationRequested:
+        raise
     except Exception as exc:  # noqa: BLE001
         _write_metric_log(
             resolver,

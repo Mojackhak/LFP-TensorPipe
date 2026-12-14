@@ -3,7 +3,14 @@
 from __future__ import annotations
 
 from functools import partial
-from concurrent.futures import Future, ProcessPoolExecutor, as_completed
+from concurrent.futures import (
+    Future,
+    ProcessPoolExecutor,
+    ThreadPoolExecutor,
+    as_completed,
+)
+from contextlib import ExitStack
+from contextvars import copy_context
 from copy import deepcopy
 import json
 import multiprocessing
@@ -14,6 +21,7 @@ from typing import Any, Callable, Mapping
 import numpy as np
 
 from lfptensorpipe.app.path_resolver import RecordContext
+from lfptensorpipe.lfp.accelerator import current
 
 from .cancellation import (
     BuildTensorCancellationRequested,
@@ -24,6 +32,7 @@ from .connectivity_pool import (
     ConnectivityChunk,
     build_connectivity_chunks,
     initialize_connectivity_worker,
+    run_connectivity_block,
     run_connectivity_pool_task,
 )
 from .logging import TENSOR_BENCHMARK_TRACE_PATH_ENV, TENSOR_RUN_ID_ENV
@@ -686,6 +695,20 @@ def _task_payload(
     }
 
 
+def _device_chunks(descriptors):
+    """Batch original sample indices by estimator group, including PSI subblocks."""
+    groups = {}
+    for item in descriptors:
+        key = (item["family"], item["owner_id"], item["group_id"])
+        indices, weight = groups.setdefault(key, ([], item["weight_per_time"]))
+        indices.extend(item["valid_time_indices"].tolist())
+    return [
+        ConnectivityChunk(*key, tuple(indices), len(indices) * weight)
+        for key, (indices, weight) in groups.items()
+        if indices
+    ]
+
+
 def run_connectivity_coordinator(
     svc: Any,
     resolver: Any,
@@ -769,10 +792,14 @@ def run_connectivity_coordinator(
         else:
             group_descriptors.extend(psi_state["group_descriptors"])
 
-    chunks = build_connectivity_chunks(
-        group_descriptors,
-        global_compute_slots=int(global_compute_slots),
-    )
+    device = current.get() is not None
+    if device:
+        chunks = _device_chunks(group_descriptors)
+    else:
+        chunks = build_connectivity_chunks(
+            group_descriptors,
+            global_compute_slots=int(global_compute_slots),
+        )
     owner_by_id = {cohort["cohort_id"]: cohort for cohort in cohorts}
     if psi_state is not None:
         owner_by_id["psi"] = psi_state
@@ -817,14 +844,27 @@ def run_connectivity_coordinator(
         if executor_factory is None:
             executor_kwargs["mp_context"] = multiprocessing.get_context("spawn")
         future_to_chunk: dict[Future[Any], ConnectivityChunk] = {}
-        with executor_cls(**executor_kwargs) as executor:
+        with ExitStack() as stack:
+            if device:
+                import mne
+
+                raw = stack.enter_context(
+                    mne.io.read_raw_fif(
+                        executor_kwargs["initargs"][0], preload=True, verbose="ERROR"
+                    )
+                )
+                executor = stack.enter_context(ThreadPoolExecutor(max_workers=1))
+                task = partial(copy_context().run, run_connectivity_block, raw)
+            else:
+                executor = stack.enter_context(executor_cls(**executor_kwargs))
+                task = run_connectivity_pool_task
             for sequence, chunk in enumerate(chunks):
                 raise_if_tensor_cancellation_requested()
                 if slot_gate is not None:
                     slot_gate.acquire_connectivity()
                 try:
                     future = executor.submit(
-                        run_connectivity_pool_task,
+                        task,
                         _task_payload(
                             chunk,
                             owner_by_id[chunk.owner_id],

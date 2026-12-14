@@ -20,6 +20,7 @@ from lfptensorpipe.desktop_runtime import (
     build_worker_command,
 )
 from lfptensorpipe.app.path_resolver import RecordContext
+from lfptensorpipe.lfp import accelerator
 
 from .cancellation import (
     BuildTensorCancellationRequested,
@@ -561,6 +562,83 @@ def _execute_runtime_plan_phase_in_subprocesses(
     return runtime_results
 
 
+def _execute_device_plans(
+    svc, resolver, context, independent, connectivity, params, slots
+) -> dict[str, RuntimeResult]:
+    """Use one worker process and one CUDA context for all compatible plans."""
+    from .connectivity_coordinator import _append_trace, run_connectivity_coordinator
+
+    keys = list(independent)
+    if connectivity:
+        keys.append("connectivity")
+    spare = max(0, slots - len(keys))
+    burst_extra = min(spare, 3) if "burst" in keys else 0
+
+    plans = {
+        key: accelerator.Execution(key, 1, raise_if_tensor_cancellation_requested)
+        for key in keys
+    }
+    if burst_extra:
+        plans["burst"].threads += burst_extra
+    fit = plans.get("periodic_aperiodic")
+    if fit is not None:
+        fit.threads += spare - burst_extra
+        fit.qc_threshold = independent[fit.plan].runner_kwargs["fit_qc_threshold"]
+
+    def run(execution):
+        raise_if_tensor_cancellation_requested()
+        key = execution.plan
+        token = accelerator.current.set(execution)
+        start = time.perf_counter_ns()
+        try:
+            if key == "connectivity":
+                return run_connectivity_coordinator(
+                    svc,
+                    resolver,
+                    context,
+                    runtime_plans=connectivity,
+                    global_compute_slots=slots,
+                )
+            return {
+                key: run_runtime_plan(
+                    svc,
+                    resolver,
+                    context,
+                    runtime_plan=independent[key],
+                    merged_metric_params_map=params,
+                    policy_n_jobs=1,
+                    policy_outer_n_jobs=1,
+                )
+            }
+        finally:
+            accelerator.current.reset(token)
+            end = time.perf_counter_ns()
+            _append_trace(
+                dict(
+                    plan_key=key,
+                    start_perf_ns=start,
+                    end_perf_ns=end,
+                    elapsed_s=(end - start) / 1e9,
+                    threads=execution.threads,
+                    device_ms=execution.timing_ms,
+                    run_id=os.environ.get(TENSOR_RUN_ID_ENV, ""),
+                    pid=os.getpid(),
+                )
+            )
+
+    results = {}
+    with ThreadPoolExecutor(max_workers=min(slots, len(keys))) as executor:
+        futures = {executor.submit(run, plan): plan for plan in plans.values()}
+        for future in as_completed(futures):
+            results.update(future.result())
+            plan = futures[future]
+            # Only the coordinator grants released slots. The fitter reads
+            # the updated limit at the start of each independent batch.
+            if fit is not None and plan is not fit and slots >= len(keys):
+                fit.threads += plan.threads
+    return results
+
+
 def execute_runtime_plans(
     svc: Any,
     resolver: Any,
@@ -590,6 +668,24 @@ def execute_runtime_plans(
             for key, plan in runtime_plans.items()
             if plan.runner_key not in CONNECTIVITY_RUNNER_KEYS
         }
+        if (
+            runtime_plans
+            and accelerator.requested()
+            and _connectivity_fast_path_eligible(runtime_plans)
+            and all(
+                plan.runner_kwargs.get("method", "morlet") == "morlet"
+                for plan in connectivity_plans.values()
+            )
+        ):
+            return _execute_device_plans(
+                svc,
+                resolver,
+                context,
+                independent_plans,
+                connectivity_plans,
+                merged_metric_params_map,
+                global_compute_slots,
+            )
         if connectivity_plans and _connectivity_fast_path_eligible(runtime_plans):
             slot_gate = ComputeSlotGate(
                 global_compute_slots,

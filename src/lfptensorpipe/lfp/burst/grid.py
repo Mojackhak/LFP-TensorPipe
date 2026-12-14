@@ -357,6 +357,11 @@ def _hilbert_magnitude(
     filter_method: str = "iir",
 ) -> np.ndarray:
     """Return reconstructed-band Hilbert magnitude for one or more signals."""
+    from ..accelerator import current
+
+    execution = current.get()
+    if execution is not None:
+        execution.check_cancel()
     filter_method_eff = normalize_hilbert_filter_method(filter_method)
     filtered: np.ndarray | None = None
     if filter_method_eff == "iir":
@@ -412,6 +417,11 @@ def _hilbert_magnitude(
         )
     if filtered is None:  # pragma: no cover
         raise RuntimeError("Hilbert estimator requires at least one subband.")
+    if execution is not None and execution.threads > 1 and filtered.ndim > 1:
+        from scipy.fft import set_workers
+
+        with set_workers(execution.threads):
+            return np.abs(hilbert(filtered, axis=-1)).astype(np.float64, copy=False)
     return np.abs(hilbert(filtered, axis=-1)).astype(np.float64, copy=False)
 
 

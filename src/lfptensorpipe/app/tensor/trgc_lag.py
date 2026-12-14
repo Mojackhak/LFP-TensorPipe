@@ -7,7 +7,6 @@ from typing import Any
 import numpy as np
 
 from lfptensorpipe.app.path_resolver import RecordContext
-from lfptensorpipe.lfp.connectivity.grid import gc_frequency_group_plan
 from lfptensorpipe.lfp.connectivity.lag import gc_lag_step_ms
 
 from .frequency import (
@@ -126,6 +125,8 @@ def plan_trgc_lag_groups(
     notch_intervals: list[tuple[float, float]],
 ) -> list[tuple[np.ndarray, np.ndarray, int]]:
     """Describe the realized group plans from canonical Build Tensor settings."""
+    from lfptensorpipe.lfp.connectivity.grid import gc_frequency_group_plan
+
     return gc_frequency_group_plan(
         frequencies,
         sfreq=sfreq,

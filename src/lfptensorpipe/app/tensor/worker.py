@@ -15,6 +15,7 @@ from typing import Any
 from uuid import uuid4
 
 from lfptensorpipe.app.path_resolver import PathResolver, RecordContext
+from lfptensorpipe.lfp.accelerator import requested
 from lfptensorpipe.desktop_runtime import (
     TENSOR_WORKER_FLAG,
     TENSOR_WORKER_MODULE,
@@ -97,6 +98,35 @@ def main(argv: list[str] | None = None) -> int:
     if cancel_path:
         os.environ[TENSOR_CANCEL_REQUEST_PATH_ENV] = cancel_path
     context = _record_context(payload)
+    from_page = "cli_page" in payload
+    if from_page:
+        from lfptensorpipe.app.cli import (
+            ConfigError,
+            _patch_state,
+            prepare_tensor_config,
+        )
+        from lfptensorpipe.io.atomic_file import atomic_binary_file
+
+        page = payload.pop("cli_page")
+        try:
+            snapshot = prepare_tensor_config(context, page["tensor"], page["version"])
+            _patch_state(context, ("tensor",), snapshot)
+        except ConfigError as exc:
+            _write_json(
+                result_path, {"ok": False, "config_error": True, "message": str(exc)}
+            )
+            return 2
+        keys = snapshot["selected_metrics"]
+        payload.update(
+            selected_metrics=keys,
+            metric_params_map={key: snapshot["metric_params"][key] for key in keys},
+            mask_edge_effects=snapshot["mask_edge_effects"],
+            cpu_percent=snapshot["cpu_percent"],
+        )
+        # On interruption the supervisor needs the validated settings,
+        # including supported infinite peak limits, for cancellation logs.
+        with atomic_binary_file(request_path, create_mode=0o600) as stream:
+            stream.write(json.dumps(payload, ensure_ascii=False).encode("utf-8"))
     selected_metrics = [str(item) for item in list(payload.get("selected_metrics", []))]
     metric_params_map = _metric_params_map(payload)
     mask_edge_effects = bool(payload.get("mask_edge_effects", True))
@@ -119,11 +149,19 @@ def main(argv: list[str] | None = None) -> int:
             },
         )
         return 2
+    if from_page and ok:
+        message = f"Metrics: {', '.join(selected_metrics)}\n{message}"
     _write_json(result_path, {"ok": bool(ok), "message": str(message)})
     return 0 if ok else 1
 
 
 def tensor_worker_env() -> dict[str, str]:
+    if requested():
+        # The device worker also owns the numerical plans. Apply the
+        # same nested thread limits used by the CPU plan processes.
+        from .orchestration_execution import _runtime_plan_worker_env
+
+        return _runtime_plan_worker_env()
     env = dict(os.environ)
     pythonpath_entries: list[str] = []
     for entry in sys.path:
@@ -180,6 +218,29 @@ def run_tensor_subprocess(
     cpu_percent: float,
 ) -> tuple[bool, str]:
     """Run the CLI worker on the main thread and own its descendants until exit."""
+    return _supervise_tensor_worker(
+        context,
+        {
+            "selected_metrics": selected_metrics,
+            "metric_params_map": metric_params_map,
+            "mask_edge_effects": mask_edge_effects,
+            "cpu_percent": cpu_percent,
+        },
+    )
+
+
+def run_tensor_page_subprocess(
+    context: RecordContext, node: dict[str, Any], version: int
+) -> tuple[bool, str]:
+    """Prepare a CLI page inside the same worker that opens its Finish data."""
+    return _supervise_tensor_worker(
+        context, {"cli_page": {"tensor": node, "version": version}}
+    )
+
+
+def _supervise_tensor_worker(
+    context: RecordContext, request: dict[str, Any]
+) -> tuple[bool, str]:
     if threading.current_thread() is not threading.main_thread():
         raise ValueError("The synchronous Tensor worker must run on the main thread.")
     run_id = uuid4().hex
@@ -190,10 +251,7 @@ def run_tensor_subprocess(
                 "subject": context.subject,
                 "record": context.record,
             },
-            "selected_metrics": selected_metrics,
-            "metric_params_map": metric_params_map,
-            "mask_edge_effects": mask_edge_effects,
-            "cpu_percent": cpu_percent,
+            **request,
             "run_id": run_id,
         }
     )
@@ -204,6 +262,11 @@ def run_tensor_subprocess(
     stop_message = ""
     previous_sigint = signal.getsignal(signal.SIGINT)
     try:
+        launch = build_tensor_popen_kwargs()
+        if os.name == "nt":
+            # Only the supervisor should receive console Ctrl+C. The
+            # worker observes the same cancellation token as a GUI Stop.
+            launch["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
         process = subprocess.Popen(
             build_worker_command(
                 module_name=TENSOR_WORKER_MODULE,
@@ -218,7 +281,7 @@ def run_tensor_subprocess(
             ),
             env=tensor_worker_env(),
             stdin=subprocess.DEVNULL,
-            **build_tensor_popen_kwargs(),
+            **launch,
         )
         try:
             tree = BuildTensorProcessTree.attach(process)
@@ -228,7 +291,14 @@ def run_tensor_subprocess(
             process.wait(timeout=TENSOR_RUN_TERMINATE_TIMEOUT_S)
             raise
         try:
-            process.wait()
+            # An unbounded Windows handle wait delays Python signal
+            # dispatch until the worker exits.
+            while True:
+                try:
+                    process.wait(timeout=0.1 if os.name == "nt" else None)
+                    break
+                except subprocess.TimeoutExpired:
+                    continue
         except KeyboardInterrupt:
             signal.signal(signal.SIGINT, signal.SIG_IGN)
             cancelled = True
@@ -250,7 +320,11 @@ def run_tensor_subprocess(
                     raise RuntimeError(
                         f"Build Tensor descendants are still active; recovery request retained at {request_path}."
                     )
-            process.wait(timeout=0.0)
+            # TerminateJobObject may report zero active processes before
+            # the Windows leader handle is signalled.
+            process.wait(
+                timeout=TENSOR_RUN_TERMINATE_TIMEOUT_S if os.name == "nt" else 0.0
+            )
             tensor_root = PathResolver(context).tensor_root
             recover_tensor_run_transactions(
                 tensor_root, validation_root=tensor_root, run_id=run_id
@@ -261,14 +335,16 @@ def run_tensor_subprocess(
                     stop_message
                     or f"Build Tensor worker exited without a result (code {process.returncode})."
                 )
-            if stop_message:
+            if stop_message and "cli_page" in request:
+                request = _read_json(request_path)
+            if stop_message and "cli_page" not in request:
                 backfill_cancelled_build_tensor_run(
                     context,
-                    selected_metrics=selected_metrics,
-                    metric_params_map=metric_params_map,
-                    mask_edge_effects=mask_edge_effects,
+                    selected_metrics=request["selected_metrics"],
+                    metric_params_map=request["metric_params_map"],
+                    mask_edge_effects=request["mask_edge_effects"],
                     run_id=run_id,
-                    cpu_percent=cpu_percent,
+                    cpu_percent=request["cpu_percent"],
                     message=stop_message,
                 )
             recovered = True
@@ -276,6 +352,10 @@ def run_tensor_subprocess(
             raise KeyboardInterrupt
         if stop_message:
             return False, stop_message
+        if result.get("config_error"):
+            from lfptensorpipe.app.cli import ConfigError
+
+            raise ConfigError(result["message"])
         return process.returncode == 0 and result.get("ok") is True, str(
             result.get("message") or "Build Tensor worker exited without a message."
         )

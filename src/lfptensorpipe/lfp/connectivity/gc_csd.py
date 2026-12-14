@@ -22,9 +22,6 @@ from __future__ import annotations
 from typing import Sequence
 
 import numpy as np
-from mne.time_frequency import tfr_array_morlet, tfr_array_multitaper
-from mne.time_frequency.multitaper import dpss_windows
-from scipy.signal import fftconvolve
 
 from lfptensorpipe.lfp.interp.freq import interior_gaps
 from lfptensorpipe.lfp.interp.methods import interp_pchip_1d
@@ -514,6 +511,10 @@ def compute_pairwise_gc_time_from_epochs(
     scores : ndarray, shape (n_epochs, n_pairs, n_freqs)
         Pairwise spectral Granger causality matching MNE-Connectivity's layout.
     """
+    from mne.time_frequency import tfr_array_morlet, tfr_array_multitaper
+    from mne.time_frequency.multitaper import dpss_windows
+    from scipy.signal import fftconvolve
+
     data = np.ascontiguousarray(epochs_data, dtype=np.float64)
     if data.ndim != 3:
         raise ValueError(f"Expected epochs_data shape (n_epochs, n_ch, n_samples), got {data.shape}.")

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from functools import partial
 import os
 from typing import Any
 from uuid import uuid4
@@ -10,6 +11,7 @@ from uuid import uuid4
 import yaml
 
 from lfptensorpipe.app.path_resolver import RecordContext
+from lfptensorpipe.lfp import accelerator
 from lfptensorpipe.app.runlog_store import read_run_log
 from lfptensorpipe.app.shared.generation_lineage import accepted_result_generation_id
 from lfptensorpipe.app.shared.atomic_outputs import write_outputs_atomically
@@ -162,8 +164,30 @@ def run_build_tensor(
     except Exception as exc:  # noqa: BLE001
         return False, f"Could not read Preprocess Finish channel inventory: {exc}"
 
+    planning = svc
+    if not service_overrides and len(metrics) > 1 and accelerator.requested():
+        # Every metric in this plan consumes the same Finish and Filter.
+        # Keep publication and generation checks outside this scope.
+        bounds = svc.resolve_tensor_frequency_bounds(context)
+
+        def current_bounds(_context):
+            return bounds
+
+        planning = _service_with_overrides(
+            {
+                name: partial(
+                    getattr(svc, name),
+                    resolve_tensor_frequency_bounds_fn=current_bounds,
+                )
+                for name in (
+                    "load_tensor_frequency_defaults",
+                    "validate_tensor_frequency_params",
+                )
+            }
+        )
+
     merged_metric_params_map = merge_metric_params_map(
-        svc,
+        planning,
         context,
         metrics=metrics,
         metric_params_map=metric_params_map,
@@ -175,7 +199,7 @@ def run_build_tensor(
         selected_pairs=selected_pairs,
     )
     plan_state = build_runtime_plans(
-        svc,
+        planning,
         context,
         resolver,
         metrics=metrics,

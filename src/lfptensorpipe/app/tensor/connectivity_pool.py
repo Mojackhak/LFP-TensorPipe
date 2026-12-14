@@ -12,6 +12,7 @@ import warnings
 import numpy as np
 
 from .cancellation import raise_if_tensor_cancellation_requested
+from lfptensorpipe.lfp.accelerator import current
 
 _WORKER_RAW: Any | None = None
 _THREADPOOL_LIMITER: Any | None = None
@@ -63,14 +64,22 @@ def initialize_connectivity_worker(raw_path: str) -> None:
 
 def run_connectivity_pool_task(payload: dict[str, Any]) -> dict[str, Any]:
     """Execute one indexed connectivity block using the worker-local Raw."""
-    raise_if_tensor_cancellation_requested()
     if _WORKER_RAW is None:
         raise RuntimeError("Connectivity worker Raw was not initialized.")
+    return run_connectivity_block(_WORKER_RAW, payload)
+
+
+def run_connectivity_block(raw: Any, payload: dict[str, Any]) -> dict[str, Any]:
+    """Execute the same indexed block in a pool worker or a device task."""
+    raise_if_tensor_cancellation_requested()
 
     from lfptensorpipe.lfp.connectivity.grid import grid
 
     start_perf_ns = time.perf_counter_ns()
-    start_cpu_ns = time.process_time_ns()
+    cpu_clock = (
+        time.thread_time_ns if current.get() is not None else time.process_time_ns
+    )
+    start_cpu_ns = cpu_clock()
     grid_kwargs = dict(payload["grid_kwargs"])
     with warnings.catch_warnings():
         warnings.filterwarnings(
@@ -83,7 +92,7 @@ def run_connectivity_pool_task(payload: dict[str, Any]) -> dict[str, Any]:
             from lfptensorpipe.lfp.psi.grid import _run_coherency_block
 
             band_index, time_indices, values = _run_coherency_block(
-                _WORKER_RAW,
+                raw,
                 band_index=int(payload["group_id"]),
                 grid_kwargs=grid_kwargs,
                 time_indices=np.asarray(payload["time_indices"], dtype=int),
@@ -96,7 +105,7 @@ def run_connectivity_pool_task(payload: dict[str, Any]) -> dict[str, Any]:
             }
         else:
             blocks, _ = grid(
-                _WORKER_RAW,
+                raw,
                 **grid_kwargs,
                 method=payload["methods"],
                 task_group_id=int(payload["group_id"]),
@@ -110,7 +119,7 @@ def run_connectivity_pool_task(payload: dict[str, Any]) -> dict[str, Any]:
                 )
             block = dict(blocks[0])
     end_perf_ns = time.perf_counter_ns()
-    end_cpu_ns = time.process_time_ns()
+    end_cpu_ns = cpu_clock()
     block.update(
         {
             "task_id": str(payload["task_id"]),

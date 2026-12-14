@@ -21,7 +21,6 @@ import warnings
 from typing import Any, Dict, Literal
 
 import numpy as np
-from scipy.signal import savgol_filter
 
 from .methods import interp_linear_1d, interp_pchip_1d
 from lfptensorpipe.utils.transforms import (
@@ -354,6 +353,8 @@ def interpolate_freq_axis(
         )
 
     if method_eff == "savgol":
+        from scipy.signal import savgol_filter
+
         missing_idx = np.asarray(info["missing_out_idx"], dtype=int)
         if missing_idx.size > 0:
             missing_mask = np.zeros(x_out.size, dtype=bool)

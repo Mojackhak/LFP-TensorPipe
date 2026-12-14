@@ -7,6 +7,7 @@ from typing import Any
 
 import numpy as np
 
+from lfptensorpipe.lfp.accelerator import current
 from lfptensorpipe.lfp.mask.annotations import (
     has_channel_specific_mask_annotations,
     output_time_mask_by_annotations,
@@ -392,38 +393,56 @@ def _run_tfr_grid(
     unsupported_spectrum_mask = np.any(unsupported_cells, axis=-2)
     unsupported_first_freq_index = np.argmax(unsupported_cells, axis=-2)
 
-    if bool(options.freq_smooth_enabled):
-        power_tensor = np.asarray(
-            smooth_axis(
-                power_tensor,
-                method="gaussian",
-                axis=-2,
-                sigma=(
-                    float(options.freq_smooth_sigma)
-                    if options.freq_smooth_sigma is not None
-                    else 1.5
+    def smooth(data):
+        if bool(options.freq_smooth_enabled):
+            data = np.asarray(
+                smooth_axis(
+                    data,
+                    method="gaussian",
+                    axis=-2,
+                    sigma=(
+                        float(options.freq_smooth_sigma)
+                        if options.freq_smooth_sigma is not None
+                        else 1.5
+                    ),
+                    transform_mode=transform_policy.mode,
+                    nan_policy="omit",
                 ),
-                transform_mode=transform_policy.mode,
-                nan_policy="omit",
-            ),
-            dtype=float,
-        )
+                dtype=float,
+            )
 
-    if bool(options.time_smooth_enabled):
-        kernel = _effective_time_smoothing_kernel_size(options)
-        if kernel is None:
-            raise RuntimeError("Time smoothing kernel resolution failed.")
-        power_tensor = np.asarray(
-            smooth_axis(
-                power_tensor,
-                kernel_size=kernel,
-                method="median",
-                axis=-1,
-                transform_mode=transform_policy.mode,
-                nan_policy="omit",
-            ),
-            dtype=float,
-        )
+        if bool(options.time_smooth_enabled):
+            kernel = _effective_time_smoothing_kernel_size(options)
+            if kernel is None:
+                raise RuntimeError("Time smoothing kernel resolution failed.")
+            data = np.asarray(
+                smooth_axis(
+                    data,
+                    kernel_size=kernel,
+                    method="median",
+                    axis=-1,
+                    transform_mode=transform_policy.mode,
+                    nan_policy="omit",
+                ),
+                dtype=float,
+            )
+        return data
+
+    execution = current.get()
+    if (
+        execution is not None
+        and execution.threads > 1
+        and power_tensor.shape[1] > 1
+        and (options.freq_smooth_enabled or options.time_smooth_enabled)
+    ):
+        from concurrent.futures import ThreadPoolExecutor
+
+        channels = power_tensor.shape[1]
+        with ThreadPoolExecutor(max_workers=min(execution.threads, channels)) as pool:
+            parts = list(pool.map(smooth, np.split(power_tensor, channels, axis=1)))
+        power_tensor = np.concatenate(parts, axis=1)
+    else:
+        power_tensor = smooth(power_tensor)
 
     return (
         power_tensor,
@@ -717,23 +736,42 @@ def compute_periodic_aperiodic_outputs(
     decompose_fn=None,
     make_gof_rsquared_masker_fn=None,
 ) -> PeriodicAperiodicOutputs:
-    (
-        power_tensor,
-        metadata,
-        unsupported_spectrum_mask,
-        unsupported_first_freq_index,
-    ) = _run_tfr_grid(
+    from functools import partial
+
+    calculate = partial(
+        _run_tfr_grid,
         prepared,
         options,
         tfr_grid_fn=tfr_grid_fn,
         interpolate_freq_tensor_fn=interpolate_freq_tensor_fn,
         smooth_axis_fn=smooth_axis_fn,
     )
+    execution = current.get()
+    if (
+        execution is not None
+        and execution.threads > 1
+        and decompose_fn is None
+        and make_gof_rsquared_masker_fn is None
+    ):
+        from concurrent.futures import ThreadPoolExecutor
+        from dataclasses import replace
+        from importlib import import_module
+
+        # Loading the selected fitter is independent of the transforms.
+        with ThreadPoolExecutor(max_workers=1) as loader:
+            module = loader.submit(import_module, "lfptensorpipe.lfp.tfr.decompose")
+            token = current.set(replace(execution, threads=execution.threads - 1))
+            try:
+                grid = calculate()
+            finally:
+                current.reset(token)
+            fitter = module.result()
+            decompose_fn = fitter.decompose
+            make_gof_rsquared_masker_fn = fitter.make_gof_rsquared_masker
+    else:
+        grid = calculate()
     return _run_decomposition(
-        power_tensor,
-        metadata,
-        unsupported_spectrum_mask,
-        unsupported_first_freq_index,
+        *grid,
         prepared,
         options,
         report_dir,

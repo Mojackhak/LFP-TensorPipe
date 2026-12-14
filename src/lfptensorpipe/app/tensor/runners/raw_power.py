@@ -18,6 +18,7 @@ from lfptensorpipe.utils.transforms import (
 )
 
 from .. import service as svc
+from ..cancellation import BuildTensorCancellationRequested
 from ..lineage import require_tensor_input_generation_unchanged, tensor_runner_entry
 
 
@@ -392,6 +393,8 @@ def run_raw_power_metric(
                 else "Raw power tensor computed."
             ),
         )
+    except BuildTensorCancellationRequested:
+        raise
     except Exception as exc:  # noqa: BLE001
         _write_metric_log(
             resolver,

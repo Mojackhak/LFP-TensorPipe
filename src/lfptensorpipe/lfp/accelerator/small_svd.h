@@ -1,0 +1,456 @@
+// Reduced SVD for tall, small-column trust-region systems.
+// This preserves the Householder and bidiagonal QR evaluation order
+// of the LAPACK routines used by SciPy. Lanes represent independent
+// columns, not alternate reduction trees.
+//
+// Reference: LAPACK DGESDD, DGEBD2 and DBDSQR (BSD-3-Clause).
+/*
+Copyright (c) 1992-2022 The University of Tennessee and The University
+                        of Tennessee Research Foundation.  All rights
+                        reserved.
+Copyright (c) 2000-2022 The University of California Berkeley. All
+                        rights reserved.
+Copyright (c) 2006-2022 The University of Colorado Denver.  All rights
+                        reserved.
+
+$COPYRIGHT$
+
+Additional copyrights may follow
+
+$HEADER$
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+- Redistributions of source code must retain the above copyright
+  notice, this list of conditions and the following disclaimer.
+
+- Redistributions in binary form must reproduce the above copyright
+  notice, this list of conditions and the following disclaimer listed
+  in this license in the documentation and/or other materials
+  provided with the distribution.
+
+- Neither the name of the copyright holders nor the names of its
+  contributors may be used to endorse or promote products derived from
+  this software without specific prior written permission.
+
+The copyright holders provide no reassurances that the source code
+provided does not infringe any patent, copyright, or any other
+intellectual property rights of third parties.  The copyright holders
+disclaim any liability to any recipient for claims brought against
+recipient by any third party for infringement of that parties
+intellectual property rights.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+*/
+#pragma once
+
+#include <algorithm>
+#include <cfloat>
+#include <cmath>
+#include <immintrin.h>
+#include <vector>
+
+extern "C" {
+void dlarfg_(int *, double *, double *, int *, double *);
+void dlartg_(double *, double *, double *, double *, double *);
+void dlas2_(double *, double *, double *, double *, double *);
+void dlasv2_(double *, double *, double *, double *, double *, double *, double *, double *,
+             double *);
+}
+
+namespace small_svd {
+using Lane = __m256d;
+constexpr int columns = 24;
+constexpr int stride = columns + 4;
+
+template <int blocks, bool right = false> void reflect(double *row, int height, double tau) {
+    Lane sum[blocks];
+    for (int j = 0; j < blocks; ++j)
+        sum[j] = _mm256_setzero_pd();
+    for (int i = 0; i < height; ++i) {
+        double *r = row + i * stride;
+        Lane x = _mm256_set1_pd(*r);
+        for (int j = 0; j < blocks; ++j) {
+            Lane target = _mm256_loadu_pd(r + 1 + 4 * j);
+            sum[j] = _mm256_add_pd(sum[j], _mm256_mul_pd(x, target));
+        }
+    }
+    if (!right)
+        for (int j = 0; j < blocks; ++j)
+            sum[j] = _mm256_mul_pd(sum[j], _mm256_set1_pd(-tau));
+    for (int i = 0; i < height; ++i) {
+        double *r = row + i * stride;
+        Lane x = _mm256_set1_pd(right ? -tau * (*r) : *r);
+        for (int j = 0; j < blocks; ++j) {
+            Lane t = _mm256_loadu_pd(r + 1 + 4 * j);
+            _mm256_storeu_pd(r + 1 + 4 * j, _mm256_add_pd(t, _mm256_mul_pd(x, sum[j])));
+        }
+    }
+}
+
+template <bool right = false> void apply(double *row, int height, int width, double tau) {
+    if (tau == 0.)
+        return;
+    switch ((width + 3) / 4) {
+    case 1:
+        reflect<1, right>(row, height, tau);
+        break;
+    case 2:
+        reflect<2, right>(row, height, tau);
+        break;
+    case 3:
+        reflect<3, right>(row, height, tau);
+        break;
+    case 4:
+        reflect<4, right>(row, height, tau);
+        break;
+    case 5:
+        reflect<5, right>(row, height, tau);
+        break;
+    case 6:
+        reflect<6, right>(row, height, tau);
+        break;
+    }
+}
+
+void orthogonal(double *a, int rows, int n, double *r) {
+    double tau[columns];
+    int step = stride;
+    for (int j = 0; j < n; ++j) {
+        double *at = a + j * (stride + 1);
+        int count = rows - j;
+        dlarfg_(&count, at, at + stride, &step, tau + j);
+        r[j * n + j] = *at;
+        *at = 1.;
+        apply(at, count, n - j - 1, tau[j]);
+        for (int k = j + 1; k < n; ++k)
+            r[k * n + j] = at[k - j];
+    }
+    for (int j = n - 1; j >= 0; --j) {
+        double *at = a + j * (stride + 1);
+        std::fill_n(at + 1, n - j - 1, 0.);
+        apply(at, rows - j, n - j - 1, tau[j]);
+        for (int k = j + 1; k < rows; ++k)
+            a[k * stride + j] *= -tau[j];
+        *at = 1. - tau[j];
+    }
+}
+
+template <int blocks>
+void project(const double *q, const double *u, const double *f, double *uf, int m, int n) {
+    double buffer[columns * columns] = {};
+    for (int i = 0; i < n; ++i)
+        for (int j = 0; j < n; ++j)
+            buffer[i * columns + j] = u[j * n + i];
+    Lane total[blocks];
+    for (int j = 0; j < blocks; ++j)
+        total[j] = _mm256_setzero_pd();
+    for (int i = 0; i < m; ++i) {
+        Lane temp[blocks];
+        for (int j = 0; j < blocks; ++j)
+            temp[j] = _mm256_setzero_pd();
+        for (int k = 0; k < n; ++k) {
+            Lane s = _mm256_set1_pd(q[i * stride + k]);
+            for (int j = 0; j < blocks; ++j) {
+                Lane v = _mm256_loadu_pd(buffer + k * columns + 4 * j);
+                temp[j] = _mm256_add_pd(temp[j], _mm256_mul_pd(v, s));
+            }
+        }
+        Lane scale = _mm256_set1_pd(f[i]);
+        for (int j = 0; j < blocks; ++j)
+            total[j] = _mm256_add_pd(total[j], _mm256_mul_pd(temp[j], scale));
+    }
+    for (int j = 0; j < blocks; ++j)
+        _mm256_storeu_pd(buffer + j * 4, total[j]);
+    std::copy_n(buffer, n, uf);
+}
+
+void combine(const double *q, const double *u, const double *f, double *uf, int m, int n) {
+    switch ((n + 3) / 4) {
+    case 1:
+        project<1>(q, u, f, uf, m, n);
+        break;
+    case 2:
+        project<2>(q, u, f, uf, m, n);
+        break;
+    case 3:
+        project<3>(q, u, f, uf, m, n);
+        break;
+    case 4:
+        project<4>(q, u, f, uf, m, n);
+        break;
+    case 5:
+        project<5>(q, u, f, uf, m, n);
+        break;
+    case 6:
+        project<6>(q, u, f, uf, m, n);
+        break;
+    }
+}
+void row_reflector(double *v, int n, double tau) {
+    if (tau == 0.)
+        return;
+    double weights[columns];
+    for (int j = 0; j < n; ++j)
+        weights[j] = -tau * v[j];
+    for (int i = 1; i <= n; ++i) {
+        double *row = v + i * stride;
+        double sum = 0.;
+        for (int j = 0; j < n; ++j)
+            sum += v[j] * row[j];
+        for (int j = 0; j < n; ++j)
+            row[j] += sum * weights[j];
+    }
+}
+
+void bidiagonalize(int n, double *a, double *d, double *e, double *tauq, double *taup) {
+    int jump = stride, unit = 1;
+    for (int j = 0; j < n; ++j) {
+        int height = n - j;
+        double *at = a + j * (stride + 1);
+        // The last scalar reflector has no tail.
+        dlarfg_(&height, at, height > 1 ? at + stride : at, &jump, tauq + j);
+        d[j] = *at;
+        *at = 1.;
+        if (height > 1) {
+            apply(at, height, height - 1, tauq[j]);
+            --height;
+            dlarfg_(&height, at + 1, at + 2, &unit, taup + j);
+            e[j] = at[1];
+            at[1] = 1.;
+            row_reflector(at + 1, height, taup[j]);
+        }
+    }
+}
+
+void back_transform(int n, const double *a, const double *tauq, const double *taup, double *u,
+                    double *vt) {
+    double q[columns * stride] = {}, p[columns * stride] = {};
+    for (int i = 0; i < n; ++i)
+        for (int j = 0; j < n; ++j) {
+            q[i * stride + 1 + j] = u[j * n + i];
+            p[i * stride + 1 + j] = vt[i * n + j];
+        }
+    for (int j = n - 1; j >= 0; --j) {
+        for (int i = j; i < n; ++i)
+            q[i * stride] = a[i * stride + j];
+        apply(q + j * stride, n - j, n, tauq[j]);
+        if (j + 1 < n) {
+            for (int i = j + 1; i < n; ++i)
+                p[i * stride] = a[j * stride + i];
+            apply<true>(p + (j + 1) * stride, n - j - 1, n, taup[j]);
+        }
+    }
+    for (int i = 0; i < n; ++i)
+        for (int j = 0; j < n; ++j) {
+            u[j * n + i] = q[i * stride + 1 + j];
+            vt[i * n + j] = p[i * stride + 1 + j];
+        }
+}
+struct Rotation {
+    double c, s;
+
+    double make(double x, double y) {
+        double norm;
+        dlartg_(&x, &y, &c, &s, &norm);
+        return norm;
+    }
+};
+
+struct Basis {
+    double a[columns][columns] = {};
+
+    void rotate(int i, int j, Rotation r, int n) {
+        Lane c = _mm256_set1_pd(r.c), s = _mm256_set1_pd(r.s);
+        for (int k = 0; k < n; k += 4) {
+            Lane x = _mm256_loadu_pd(a[i] + k);
+            Lane y = _mm256_loadu_pd(a[j] + k);
+            _mm256_storeu_pd(a[i] + k, _mm256_add_pd(_mm256_mul_pd(c, x), _mm256_mul_pd(s, y)));
+            _mm256_storeu_pd(a[j] + k, _mm256_sub_pd(_mm256_mul_pd(c, y), _mm256_mul_pd(s, x)));
+        }
+    }
+};
+
+// Reversing the chase and exchanging the bases diagonalizes the reflected
+// transpose. This keeps both sweep directions in one coordinate system.
+bool diagonal_svd(int n, double *d, double *e, double *u, double *vt) {
+    Basis left, right;
+    for (int i = 0; i < n; ++i)
+        left.a[i][i] = right.a[i][i] = 1.;
+    constexpr double eps = DBL_EPSILON / 2.;
+    const double rel = eps * std::min(100., std::max(10., std::pow(eps, -.125)));
+    double estimate = std::abs(d[0]), smallest = estimate;
+    for (int i = 1; i < n && estimate > 0.; ++i) {
+        estimate = std::abs(d[i]) * (estimate / (estimate + std::abs(e[i - 1])));
+        smallest = std::min(smallest, estimate);
+    }
+    const double floor = std::max(6. * n * n * DBL_MIN, rel * (smallest / std::sqrt(double(n))));
+    int hi = n - 1, end = -1, begin = -1, direction = 1, budget = 6 * n * n;
+    while (hi > 0) {
+        int lo = hi;
+        double scale = std::abs(d[hi]);
+        while (lo > 0 && std::abs(e[lo - 1]) > floor) {
+            --lo;
+            scale = std::max(scale, std::max(std::abs(d[lo]), std::abs(e[lo])));
+        }
+        if (lo > 0)
+            e[lo - 1] = 0.;
+        if (lo == hi) {
+            --hi;
+            continue;
+        }
+        if (hi - lo == 1) {
+            Rotation l, r;
+            double low, high;
+            dlasv2_(&d[lo], &e[lo], &d[hi], &low, &high, &r.s, &r.c, &l.s, &l.c);
+            d[lo] = high;
+            d[hi] = low;
+            left.rotate(lo, hi, l, n);
+            right.rotate(lo, hi, r, n);
+            hi -= 2;
+            continue;
+        }
+        if (lo > end || hi < begin)
+            direction = std::abs(d[lo]) >= std::abs(d[hi]) ? 1 : -1;
+        const bool forward = direction > 0;
+        const int first = forward ? lo : hi, last = forward ? hi : lo;
+        const int off = forward ? 0 : -1;
+        const int near_end = last - direction + off;
+        if (std::abs(e[near_end]) <= rel * std::abs(d[last])) {
+            e[near_end] = 0.;
+            continue;
+        }
+        // Propagated lower estimate for relative deflation along the chain.
+        double start = std::abs(d[first]);
+        estimate = smallest = start;
+        bool split = false;
+        for (int i = first; i != last; i += direction) {
+            double link = std::abs(e[i + off]);
+            if (link <= rel * estimate) {
+                e[i + off] = 0.;
+                split = true;
+                break;
+            }
+            estimate = std::abs(d[i + direction]) * (estimate / (estimate + link));
+            smallest = std::min(smallest, estimate);
+        }
+        if (split)
+            continue;
+        begin = lo;
+        end = hi;
+        if (budget < 0)
+            return false;
+        budget -= hi - lo;
+        double shift = 0.;
+        if (n * rel * (smallest / scale) > std::max(eps, .01 * rel)) {
+            double other;
+            dlas2_(d + near_end, e + near_end, d + near_end + 1, &shift, &other);
+            if (start > 0. && (shift / start) * (shift / start) < eps)
+                shift = 0.;
+        }
+        Basis &row = forward ? right : left;
+        Basis &col = forward ? left : right;
+        Rotation p{1., 0.}, q{1., 0.};
+        double x =
+            shift == 0. ? 0. : (start - shift) * (std::copysign(1., d[first]) + shift / d[first]);
+        double y = e[first + off];
+        for (int i = first; i != last; i += direction) {
+            int j = i + direction;
+            double *edge = e + i + off;
+            double length = shift == 0. ? p.make(d[i] * p.c, *edge) : p.make(x, y);
+            if (i != first)
+                edge[-direction] = shift == 0. ? q.s * length : length;
+            row.rotate(i, j, p, n);
+            if (shift == 0.) {
+                d[i] = q.make(q.c * length, p.s * d[j]);
+            } else {
+                x = p.c * d[i] + p.s * (*edge);
+                double link = p.c * (*edge) - p.s * d[i];
+                y = p.s * d[j];
+                d[j] *= p.c;
+                d[i] = q.make(x, y);
+                x = q.c * link + q.s * d[j];
+                d[j] = q.c * d[j] - q.s * link;
+                if (j != last) {
+                    y = q.s * edge[direction];
+                    edge[direction] *= q.c;
+                }
+            }
+            col.rotate(i, j, q, n);
+        }
+        if (shift == 0.) {
+            double bottom = d[last] * p.c;
+            d[last] = bottom * q.c;
+            x = bottom * q.s;
+        }
+        e[near_end] = std::abs(x) <= floor ? 0. : x;
+    }
+    int order[columns];
+    for (int i = 0; i < n; ++i)
+        order[i] = i;
+    std::stable_sort(order, order + n,
+                     [&](int i, int j) { return std::abs(d[i]) > std::abs(d[j]); });
+    double values[columns];
+    for (int i = 0; i < n; ++i) {
+        const int from = order[i];
+        values[i] = std::abs(d[from]);
+        for (int j = 0; j < n; ++j) {
+            u[n * i + j] = left.a[from][j];
+            vt[n * j + i] = d[from] < 0. ? -right.a[from][j] : right.a[from][j];
+        }
+    }
+    std::copy_n(values, n, d);
+    return true;
+}
+
+// Very small Gaussian derivatives can enter the subnormal range in QR.
+// Scope DAZ and FTZ to this factorization and restore the thread mode
+// before taking the optimizer step or evaluating the model.
+struct LocalUnderflowMode {
+    unsigned saved = _mm_getcsr();
+    LocalUnderflowMode() { _mm_setcsr(saved | _MM_FLUSH_ZERO_ON | _MM_DENORMALS_ZERO_ON); }
+    ~LocalUnderflowMode() { _mm_setcsr(saved); }
+};
+
+bool factor(int m, int n, const double *jac, const double *penalty, const double *residual,
+            double *singular, double *vt, double *uf, std::vector<double> &workspace) {
+    LocalUnderflowMode fp;
+    const int rows = m + n;
+    workspace.assign(rows * stride, 0.);
+    double *design = workspace.data();
+    for (int j = 0; j < n; ++j) {
+        for (int i = 0; i < m; ++i)
+            design[i * stride + j] = jac[j * m + i];
+        design[(m + j) * stride + j] = std::sqrt(penalty[j]);
+    }
+    double r[columns * columns] = {};
+    orthogonal(design, rows, n, r);
+
+    double triangle[columns * stride] = {}, e[columns], tauq[columns], taup[columns];
+    double u[columns * columns];
+    for (int i = 0; i < n; ++i)
+        for (int j = 0; j < n; ++j)
+            triangle[i * stride + j] = r[j * n + i];
+    bidiagonalize(n, triangle, singular, e, tauq, taup);
+    if (!diagonal_svd(n, singular, e, u, vt))
+        return false;
+    back_transform(n, triangle, tauq, taup, u, vt);
+
+    // Preserve (Q U)' f in the reference order, without materializing
+    // all rows of the full left singular matrix.
+    combine(design, u, residual, uf, m, n);
+    return true;
+}
+} // namespace small_svd
