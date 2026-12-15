@@ -33,7 +33,7 @@ def _fixed_floor_function(
     return np.log10(10.0**offset * freqs ** (-exponent) + floor)
 
 
-def _save_time_report(model: Any, report_path: str) -> None:
+def _save_time_report(model: Any, report_path: str, page=None):
     """Save the parameter trajectories and fit quality for one epoch and channel."""
     import matplotlib.pyplot as plt
     from specparam.plts.settings import PARAM_COLORS
@@ -45,24 +45,53 @@ def _save_time_report(model: Any, report_path: str) -> None:
     xlim = (-0.5, 0.5) if n_windows == 1 else (0, n_windows - 1)
     marker = "." if n_windows == 1 else None
     floor_mode = model.modes.aperiodic.name == "fixed_floor"
-    single_draw = current.get() is not None and model.modes.aperiodic.name == "fixed"
+    single_draw = current.get() is not None
+    labels = model.modes.aperiodic.params.labels
+    metrics = model.results.metrics
+    if floor_mode:
+        summary = (
+            "SpecParam: fixed_floor\n"
+            "log10 P(f) = log10(10**offset * f**(-exponent) + floor) + sum(G_k)\n"
+            f"Fit range: {model.data.freq_range[0]:g}-{model.data.freq_range[1]:g} Hz; "
+            f"{n_windows} fitted windows\n"
+            "floor: linear input-power units; exponent > 0; floor >= 0"
+        )
+    else:
+        # Undefined metrics are printed as NaN in rc6's descriptive summary.
+        with warnings.catch_warnings():
+            warnings.filterwarnings(
+                "ignore",
+                message="All-NaN slice encountered|Mean of empty slice",
+                category=RuntimeWarning,
+                module=r"specparam\.utils\.array$",
+            )
+            summary = gen_time_results_str(model)
+
+    # Reuse only the axes of one serial, same-length channel sequence.
+    # All parameter and fit-quality values and limits are channel-specific.
+    if page is not None and page[0] == n_windows:
+        _, fig, title, curves = page
+        title.set_text(summary)
+        for axis, key in curves:
+            axis.lines[0].set_ydata(results[key])
+            axis.relim()
+            axis.autoscale_view(scalex=False)
+        fig.savefig(report_path)
+        return page
+
     fig = plt.figure(figsize=(16, 20), layout="none" if single_draw else "constrained")
     try:
-        labels = model.modes.aperiodic.params.labels
         if floor_mode:
-            axes = fig.subplots(6, 1)
+            if single_draw:
+                axes = fig.subplots(6, 1, height_ratios=[0.6, 1, 1, 1, 1, 1.25])
+                fig.subplots_adjust(
+                    left=0.08, right=0.92, top=0.975, bottom=0.03, hspace=0.60
+                )
+            else:
+                axes = fig.subplots(6, 1)
             axes[0].axis("off")
-            axes[0].text(
-                0.5,
-                0.5,
-                "SpecParam: fixed_floor\n"
-                "log10 P(f) = log10(10**offset * f**(-exponent) + floor) + sum(G_k)\n"
-                f"Fit range: {model.data.freq_range[0]:g}-{model.data.freq_range[1]:g} Hz; "
-                f"{n_windows} fitted windows\n"
-                "floor: linear input-power units; exponent > 0; floor >= 0",
-                ha="center",
-                va="center",
-            )
+            axes[0].text(0.5, 0.5, summary, ha="center", va="center")
+            parameter_axes = list(axes[1:4])
             for ax, label in zip(axes[1:4], labels):
                 ax.plot(results[label], marker=".")
                 ax.set(xlabel="Fitted time-window index", ylabel=label, xlim=xlim)
@@ -72,20 +101,17 @@ def _save_time_report(model: Any, report_path: str) -> None:
         else:
             if single_draw:
                 axes = fig.subplots(4, 1, height_ratios=[0.95, 0.58, 0.58, 0.52])
+                # The knee model adds a third scale outside the right spine.
+                # Its twins must share the original subplot geometry.
                 fig.subplots_adjust(
-                    left=0.06, right=0.94, top=0.965, bottom=0.04, hspace=0.25
+                    left=0.06,
+                    right=0.84 if len(labels) > 2 else 0.94,
+                    top=0.965,
+                    bottom=0.04,
+                    hspace=0.25,
                 )
             else:
                 axes = fig.subplots(4, 1, height_ratios=[1.0, 0.5, 0.5, 0.4])
-            # Undefined metrics are printed as NaN in rc6's descriptive summary.
-            with warnings.catch_warnings():
-                warnings.filterwarnings(
-                    "ignore",
-                    message="All-NaN slice encountered|Mean of empty slice",
-                    category=RuntimeWarning,
-                    module=r"specparam\.utils\.array$",
-                )
-                summary = gen_time_results_str(model)
             plot_text(summary, 0.5, 0.5, ax=axes[0])
             plot_params_over_time(
                 None,
@@ -98,7 +124,8 @@ def _save_time_report(model: Any, report_path: str) -> None:
                 marker=marker,
                 ax=axes[1],
             )
-        metrics = model.results.metrics
+            parameter_axes = [axes[1], *fig.axes[len(axes):]]
+        count = len(fig.axes)
         plot_params_over_time(
             None,
             [results[label] for label in metrics.labels],
@@ -111,6 +138,16 @@ def _save_time_report(model: Any, report_path: str) -> None:
         )
         plot_text(gen_settings_str(model.algorithm, False), 0.5, 0.5, ax=axes[-1])
         fig.savefig(report_path)
+        if single_draw:
+            metric_axes = [axes[-2], *fig.axes[count:]]
+            curves = list(
+                zip(
+                    parameter_axes + metric_axes,
+                    [*labels, *metrics.labels],
+                    strict=True,
+                )
+            )
+            return n_windows, fig, axes[0].texts[0], curves
     finally:
         plt.close(fig)
 
@@ -266,13 +303,11 @@ def _fit_one_epoch_channel(
     save_prefix: Optional[str] = None,
     original_time_indices: np.ndarray | None = None,
     original_times_s: np.ndarray | None = None,
-    submit_report: Callable[[Callable[[], None]], None] | None = None,
+    submit_report: Callable[[Callable[..., Any]], None] | None = None,
 ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, pd.DataFrame]:
     """Fit each time window and evaluate its components on the supplied frequencies."""
     aperiodic_mode = settings.get("aperiodic_mode", "fixed")
     execution = current.get()
-    if execution is not None:
-        settings = dict(settings, peak_width_limits=list(settings["peak_width_limits"]))
     model = _make_time_model(settings)
 
     n_freqs, n_times = psd_ft.shape
@@ -281,12 +316,15 @@ def _fit_one_epoch_channel(
 
     freq_range = settings.get("freq_range", None)
     components = None
-    if (
+    use_batch = (
         execution is not None
-        and aperiodic_mode == "fixed"
-        and settings["max_n_peaks"] <= n_freqs
-        and float(settings["max_n_peaks"]).is_integer()
-    ):
+        and aperiodic_mode in ("fixed", "knee", "fixed_floor")
+        and (
+            settings["max_n_peaks"] == np.inf
+            or float(settings["max_n_peaks"]).is_integer()
+        )
+    )
+    if use_batch and aperiodic_mode != "fixed_floor":
         from ..accelerator.spectra import fit_batch
 
         components = fit_batch(
@@ -303,7 +341,16 @@ def _fit_one_epoch_channel(
         model.add_data(freqs, psd_ft, freq_range=freq_range)
         log_scales = np.median(model.data.power_spectra, axis=1)
         model.data.power_spectra -= log_scales[:, None]
-        model.fit(convert_results=False)
+        if use_batch:
+            from ..accelerator.spectra import fit_prepared
+
+            _, periodic_log = fit_prepared(
+                execution,
+                model,
+                jobs=execution.threads - int(submit_report is not None),
+            )
+        else:
+            model.fit(convert_results=False)
         restored_results = []
         for result, log_scale in zip(model.results.group_results, log_scales):
             ap_params = np.asarray(result.aperiodic_fit, dtype=float).copy()
@@ -313,6 +360,11 @@ def _fit_one_epoch_channel(
         model.results.add_results(restored_results)
         model.data.power_spectra += log_scales[:, None]
         model.results.convert_results()
+        if use_batch and np.array_equal(model.data.freqs, freqs):
+            # Restoring the input scale changes only the background.
+            params = np.asarray([r.aperiodic_fit for r in restored_results])
+            background_log = _fixed_floor_function(freqs, *params.T[:, :, None])
+            components = (10.0**background_log).T, (10.0**periodic_log).T
     else:
         model.fit(freqs, psd_ft, freq_range=freq_range)
 
@@ -323,9 +375,11 @@ def _fit_one_epoch_channel(
         )
         plot = _save_time_report
 
-        def render():
+        def render(page=None):
             try:
-                plot(model, report_path)
+                if page is None:
+                    return plot(model, report_path)
+                return plot(model, report_path, page)
             except Exception as exc:
                 raise RuntimeError(
                     f"SpecParam report export failed for epoch {e_idx}, channel {ch_idx}: {report_path}"
@@ -615,7 +669,7 @@ def decompose(
             execution is not None
             and execution.threads > 1
             and report_dir is not None
-            and aperiodic_mode == "fixed"
+            and aperiodic_mode in ("fixed", "knee", "fixed_floor")
         ):
             from concurrent.futures import ThreadPoolExecutor
             from contextvars import copy_context
@@ -627,10 +681,9 @@ def decompose(
 
                 def submit(draw):
                     nonlocal pending
-                    if pending is not None:
-                        pending.result()
+                    page = pending.result() if pending is not None else None
                     execution.check_cancel()
-                    pending = renderer.submit(copy_context().run, draw)
+                    pending = renderer.submit(copy_context().run, draw, page)
 
                 results = [_job(*task, submit=submit) for task in tasks]
                 if pending is not None:

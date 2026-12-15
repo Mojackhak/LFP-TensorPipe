@@ -712,11 +712,7 @@ def grid(
                 )
         return spectral_connectivity_time, spectral_conn_params, cycles_kw
 
-    cpu = (
-        None
-        if current.get() is not None and spectral_mode_use == "cwt_morlet"
-        else cpu_estimator()
-    )
+    cpu = None if current.get() is not None else cpu_estimator()
 
     # ----- (A) Recreate TFR time grid exactly -----
     if decim is not None and int(decim) > 0:
@@ -841,10 +837,11 @@ def grid(
         execution = current.get()
         accelerated = None
         reference_mask = valid_mask
+        epoch_picks = picks
+        epoch_indices = (seeds_idx, targets_idx)
+        epoch_channels = len(ch_names)
         if (
             execution is not None
-            and spectral_mode_use == "cwt_morlet"
-            and not has_gc_notch
             and not raw.info["projs"]
             and return_task_blocks
             and decim_internal == 1
@@ -867,6 +864,13 @@ def grid(
                 method_uses,
                 gc_order,
                 time_reversed_use,
+                bandwidth=(
+                    float(mt_time_bandwidth_product)
+                    if spectral_mode_use == "multitaper"
+                    else None
+                ),
+                clean_mask=clean_mask_sub,
+                notch_method=notch_interp_method,
             )
             if accelerated is not None:
                 estimates, recheck = accelerated
@@ -881,97 +885,24 @@ def grid(
                     return out_idx, data_gpu, None, valid_mask
                 # Phase signs near numerical cancellation and singular GC
                 # models must use the original per-epoch estimator.
+                if recheck.ndim == 2:
+                    # Both directions of an unresolved GC pair need replay.
+                    # Keep the original order when scattering back the scores.
+                    columns = np.flatnonzero(recheck.any(axis=0))
+                    links = np.array([seeds_idx[columns], targets_idx[columns]])
+                    channels, inverse = np.unique(links, return_inverse=True)
+                    epoch_picks = [ch_names[i] for i in channels]
+                    epoch_channels = len(channels)
+                    epoch_indices = tuple(inverse.reshape(links.shape))
+                    recheck = recheck.any(axis=1)
+                    replay = np.ix_(recheck, columns)
+                else:
+                    replay = recheck
                 reference_mask = valid_mask.copy()
                 reference_mask[valid_mask] = recheck
 
         events = _centers_to_events(
             center_samps_full, raw_first_samp=raw.first_samp, valid_mask=reference_mask
-        )
-
-        epochs = mne.Epochs(
-            raw,
-            events,
-            tmin=-half_s,
-            tmax=+half_s,
-            baseline=None,
-            preload=True,
-            picks=picks,
-            reject_by_annotation=False,
-            verbose=False,
-        )
-
-        if time_reversed_use:
-            # Reverse time within each epoch window (classic time-reversal control).
-            # We keep the event centers the same so the output time grid remains aligned.
-            ep_data = epochs.get_data(copy=True)
-            epochs._data = ep_data[..., ::-1]
-
-        if (
-            has_gc_notch
-            and clean_mask_sub is not None
-            and not bool(np.all(clean_mask_sub))
-        ):
-            keep_pos_i = np.asarray(keep_pos, dtype=int)
-            if keep_pos_i.ndim != 1 or keep_pos_i.size != out_idx.size:
-                raise RuntimeError(
-                    "GC padding mapping error: keep_pos must be 1D and match out_idx size. "
-                    f"Got keep_pos shape={keep_pos_i.shape}, out_idx size={out_idx.size}."
-                )
-            values = compute_pairwise_gc_time_from_epochs(
-                epochs.get_data(copy=False),
-                sfreq=sfreq,
-                freqs=freqs_sub,
-                n_cycles=n_cycles_sub,
-                seeds_idx=seeds_idx.ravel(),
-                targets_idx=targets_idx.ravel(),
-                spectral_mode=spectral_mode_use,
-                gc_n_lags=gc_order,
-                padding_s=np.nextafter(float(padding_s), np.inf),
-                decim=int(decim_internal),
-                mt_bandwidth=float(mt_time_bandwidth_product),
-                sm_times=float(sm_times),
-                sm_freqs=int(sm_freqs),
-                sm_kernel=str(sm_kernel),
-                clean_mask=clean_mask_sub,
-                notch_interp_method=notch_interp_method,
-            )
-            data_keep = {method_inputs[0]: values[:, :, keep_pos_i]}
-            return out_idx, data_keep, None, valid_mask
-
-        spectral_connectivity_time, spectral_conn_params, cycles_kw = (
-            cpu or cpu_estimator()
-        )
-        conn_kwargs: Dict[str, Any] = dict(
-            freqs=freqs_sub,
-            method=(method_uses[0] if len(method_uses) == 1 else list(method_uses)),
-            indices=(seeds_idx, targets_idx),
-            average=False,
-            sm_times=sm_times,
-            sm_freqs=sm_freqs,
-            sm_kernel=sm_kernel,
-            padding=np.nextafter(float(padding_s), np.inf),
-            decim=int(decim_internal),
-            n_jobs=1,
-            verbose=False,
-            **{cycles_kw: n_cycles_sub},
-        )
-        if "mode" in spectral_conn_params:
-            conn_kwargs["mode"] = spectral_mode_use
-        if "gc_n_lags" in spectral_conn_params:
-            conn_kwargs["gc_n_lags"] = gc_order
-        if spectral_mode_use == "multitaper":
-            if "mt_bandwidth" in spectral_conn_params:
-                conn_kwargs["mt_bandwidth"] = float(mt_time_bandwidth_product)
-            if mt_adaptive is not None and "mt_adaptive" in spectral_conn_params:
-                conn_kwargs["mt_adaptive"] = bool(mt_adaptive)
-            if mt_low_bias is not None and "mt_low_bias" in spectral_conn_params:
-                conn_kwargs["mt_low_bias"] = bool(mt_low_bias)
-
-        con = spectral_connectivity_time(epochs, **conn_kwargs)
-        con_by_method = (
-            {method_uses[0]: con}
-            if len(method_uses) == 1
-            else dict(zip(method_uses, list(con)))
         )
 
         keep_pos_i = np.asarray(keep_pos, dtype=int)
@@ -981,16 +912,144 @@ def grid(
                 f"Got keep_pos shape={keep_pos_i.shape}, out_idx size={out_idx.size}."
             )
 
-        data_keep: dict[str, np.ndarray] = {}
-        for method_input in method_inputs:
-            method_use = method_use_by_input[method_input]
-            values = np.asarray(con_by_method[method_use].get_data())
-            if output_components[method_input] == "absolute_imaginary":
-                values = np.abs(np.imag(values))
-            data_keep[method_input] = values[:, :, keep_pos_i]
+        def estimate_epochs(subset):
+            epochs = mne.Epochs(
+                raw,
+                subset,
+                tmin=-half_s,
+                tmax=+half_s,
+                baseline=None,
+                preload=True,
+                picks=epoch_picks,
+                reject_by_annotation=False,
+                verbose=False,
+            )
+
+            if time_reversed_use:
+                # Reverse time within each epoch window (classic time-reversal control).
+                # We keep the event centers the same so the output time grid remains aligned.
+                ep_data = epochs.get_data(copy=True)
+                epochs._data = ep_data[..., ::-1]
+
+            if (
+                has_gc_notch
+                and clean_mask_sub is not None
+                and not bool(np.all(clean_mask_sub))
+            ):
+                values = compute_pairwise_gc_time_from_epochs(
+                    epochs.get_data(copy=False),
+                    sfreq=sfreq,
+                    freqs=freqs_sub,
+                    n_cycles=n_cycles_sub,
+                    seeds_idx=seeds_idx.ravel(),
+                    targets_idx=targets_idx.ravel(),
+                    spectral_mode=spectral_mode_use,
+                    gc_n_lags=gc_order,
+                    padding_s=np.nextafter(float(padding_s), np.inf),
+                    decim=int(decim_internal),
+                    mt_bandwidth=float(mt_time_bandwidth_product),
+                    sm_times=float(sm_times),
+                    sm_freqs=int(sm_freqs),
+                    sm_kernel=str(sm_kernel),
+                    clean_mask=clean_mask_sub,
+                    notch_interp_method=notch_interp_method,
+                )
+                data_keep = {method_inputs[0]: values[:, :, keep_pos_i]}
+                return data_keep, None
+
+            spectral_connectivity_time, spectral_conn_params, cycles_kw = (
+                cpu or cpu_estimator()
+            )
+            conn_kwargs: Dict[str, Any] = dict(
+                freqs=freqs_sub,
+                method=(method_uses[0] if len(method_uses) == 1 else list(method_uses)),
+                indices=epoch_indices,
+                average=False,
+                sm_times=sm_times,
+                sm_freqs=sm_freqs,
+                sm_kernel=sm_kernel,
+                padding=np.nextafter(float(padding_s), np.inf),
+                decim=int(decim_internal),
+                n_jobs=1,
+                verbose=False,
+                **{cycles_kw: n_cycles_sub},
+            )
+            if "mode" in spectral_conn_params:
+                conn_kwargs["mode"] = spectral_mode_use
+            if "gc_n_lags" in spectral_conn_params:
+                conn_kwargs["gc_n_lags"] = gc_order
+            if spectral_mode_use == "multitaper":
+                if "mt_bandwidth" in spectral_conn_params:
+                    conn_kwargs["mt_bandwidth"] = float(mt_time_bandwidth_product)
+                if mt_adaptive is not None and "mt_adaptive" in spectral_conn_params:
+                    conn_kwargs["mt_adaptive"] = bool(mt_adaptive)
+                if mt_low_bias is not None and "mt_low_bias" in spectral_conn_params:
+                    conn_kwargs["mt_low_bias"] = bool(mt_low_bias)
+                if accelerated is not None and len(subset) > 1:
+                    # Rebuild exactly the flagged epochs, sharing DPSS design
+                    # across the batch. Keep MNE's original connectivity solver.
+                    epochs = epochs.compute_tfr(
+                        method="multitaper",
+                        freqs=freqs_sub,
+                        n_cycles=n_cycles_sub,
+                        time_bandwidth=float(mt_time_bandwidth_product),
+                        output="complex",
+                        picks="all",
+                        n_jobs=1,
+                        verbose=False,
+                    )
+                    if is_gc_call:
+                        # Each side of a pair has one channel. Preserve its
+                        # time-domain rank instead of ranking the taper axis.
+                        rank = np.ones(len(epoch_indices[0]), dtype=int)
+                        conn_kwargs["rank"] = (rank, rank)
+
+            con = spectral_connectivity_time(epochs, **conn_kwargs)
+            con_by_method = (
+                {method_uses[0]: con}
+                if len(method_uses) == 1
+                else dict(zip(method_uses, list(con)))
+            )
+
+            data_keep: dict[str, np.ndarray] = {}
+            for method_input in method_inputs:
+                method_use = method_use_by_input[method_input]
+                values = np.asarray(con_by_method[method_use].get_data())
+                if output_components[method_input] == "absolute_imaginary":
+                    values = np.abs(np.imag(values))
+                data_keep[method_input] = values[:, :, keep_pos_i]
+            return data_keep, con
+
+        batch = len(events)
+        if execution is not None and return_task_blocks:
+            # A device task can hold all centers at once. The original
+            # epoch transform needs one complex row per channel, taper and
+            # frequency for every center. Limit that stack to 128 MiB.
+            tapers = (
+                int(mt_time_bandwidth_product - 1)
+                if spectral_mode_use == "multitaper"
+                else 1
+            )
+            samples = 2 * round(half_s * sfreq) + 1
+            batch = max(
+                1, (1 << 23) // (samples * epoch_channels * tapers * len(freqs_sub))
+            )
+        if batch >= len(events):
+            data_keep, con = estimate_epochs(events)
+        else:
+            parts = []
+            for start in range(0, len(events), batch):
+                execution.check_cancel()
+                values, _ = estimate_epochs(events[start : start + batch])
+                parts.append(values)
+            data_keep = {
+                key: np.concatenate([values[key] for values in parts])
+                for key in method_inputs
+            }
+            con = None
         if accelerated is not None:
             for key, reference in data_keep.items():
-                data_gpu[key][recheck] = reference
+                data_gpu[key][replay] = reference
             data_keep = data_gpu
         return out_idx, data_keep, con, valid_mask
 

@@ -18,6 +18,7 @@ import numpy as np
 import mne
 from joblib import Parallel, delayed
 
+from ..accelerator import current
 from ..common.timefreq import (
     compute_decimation,
     decimated_times_from_raw,
@@ -291,7 +292,7 @@ def _run_coherency_block(
     """Reduce a bounded complex-coherency block to signed PSI immediately."""
     reuse = (
         _reuse_dpss_windows()
-        if grid_kwargs["spectral_mode"] == "multitaper"
+        if grid_kwargs["spectral_mode"] == "multitaper" and current.get() is None
         else nullcontext()
     )
     with reuse:

@@ -20,6 +20,7 @@ extraction. Alignment may derive a separate lower-rate visualization artifact.
 
 from __future__ import annotations
 
+from functools import partial
 from typing import Any, Dict, List, Literal, Mapping, Sequence, Tuple
 
 import mne
@@ -37,6 +38,7 @@ from lfptensorpipe.utils.freqs import (
 from lfptensorpipe.lfp.interp.freq import fill_fixed_frequency_gaps
 from lfptensorpipe.lfp.interp.registry import notch_method
 
+from ..accelerator import current
 from ..common import (
     morlet_mask_radius_time_s_from_freqs_n_cycles,
     multitaper_mask_radius_time_s_from_freqs_n_cycles,
@@ -348,6 +350,52 @@ def _hilbert_fir_filter_specs(
     return specifications
 
 
+def _filter_hilbert_rows(data, execution, **design):
+    """Filter independent rows with the original zero-phase design and padding."""
+    if execution is None or data.ndim == 1 or len(data) == 1:
+        return mne.filter.filter_data(data, pad=HILBERT_FIR_PAD, **design)
+
+    kernel = mne.filter.create_filter(data, **design)
+    samples = data.shape[-1]
+    if design["method"] == "iir":
+        from scipy.signal import sosfiltfilt
+
+        pad = min(samples - 1, kernel["padlen"])
+        return sosfiltfilt(kernel["sos"], data, padtype="odd", padlen=pad)
+
+    from scipy.fft import irfft, rfft
+
+    # The original FIR overlap-add cost model chooses the block length.
+    # Keep its per-row summation order and discard the same delayed edges.
+    edge = min(samples, len(kernel)) - 1
+    padded = np.pad(data, ((0, 0), (edge, edge)), mode="reflect", reflect_type="odd")
+    length = padded.shape[-1]
+    minimum = 2 * len(kernel) - 1
+    if length >= minimum:
+        sizes = 2 ** np.arange(
+            np.ceil(np.log2(minimum)), np.ceil(np.log2(length)) + 1, dtype=int
+        )
+        cost = (
+            np.ceil(length / (sizes - len(kernel) + 1)) * sizes * (np.log2(sizes) + 1)
+        )
+        size = sizes[np.argmin(cost + 4e-5 * sizes * length)]
+    else:
+        size = mne.filter.next_fast_len(minimum)
+    block = size - len(kernel) + 1
+    delay = (len(kernel) - 1) // 2 + edge
+    impulse = rfft(kernel, n=size)
+    result = np.zeros_like(data)
+    for start in range(0, length, block):
+        execution.check_cancel()
+        segment = padded[:, start : start + block]
+        out = irfft(rfft(segment, n=size) * impulse, n=size)
+        lo = max(0, start - delay)
+        hi = min(samples, start - delay + size)
+        if hi > lo:
+            result[:, lo:hi] += out[:, lo + delay - start : hi + delay - start]
+    return result
+
+
 def _hilbert_magnitude(
     data: np.ndarray,
     *,
@@ -357,8 +405,6 @@ def _hilbert_magnitude(
     filter_method: str = "iir",
 ) -> np.ndarray:
     """Return reconstructed-band Hilbert magnitude for one or more signals."""
-    from ..accelerator import current
-
     execution = current.get()
     if execution is not None:
         execution.check_cancel()
@@ -381,8 +427,9 @@ def _hilbert_magnitude(
     for specification in filter_specs:
         if filter_method_eff == "iir":
             low, high = specification
-            part = mne.filter.filter_data(
+            part = _filter_hilbert_rows(
                 np.asarray(data, dtype=float),
+                execution,
                 sfreq=float(sfreq_hz),
                 l_freq=float(low),
                 h_freq=float(high),
@@ -395,8 +442,9 @@ def _hilbert_magnitude(
             fir_spec = specification
             lower_transition, upper_transition = fir_spec["transition_bandwidth_hz"]
             lower_passband, upper_passband = fir_spec["passband_hz"]
-            part = mne.filter.filter_data(
+            part = _filter_hilbert_rows(
                 np.asarray(data, dtype=float),
+                execution,
                 sfreq=float(sfreq_hz),
                 l_freq=float(lower_passband),
                 h_freq=float(upper_passband),
@@ -407,7 +455,6 @@ def _hilbert_magnitude(
                 phase="zero",
                 fir_window=HILBERT_FIR_WINDOW,
                 fir_design=HILBERT_FIR_DESIGN,
-                pad=HILBERT_FIR_PAD,
                 verbose=False,
             )
         filtered = (
@@ -658,6 +705,7 @@ def _spectral_band_magnitude(
     n_jobs: int,
     notch_interp_method: str = "none",
     full_frequencies: np.ndarray | None = None,
+    bank=None,
 ) -> np.ndarray:
     """Return sqrt-mean-power magnitude on the native sample grid."""
     source = np.asarray(data, dtype=float)
@@ -665,7 +713,12 @@ def _spectral_band_magnitude(
         source = source[None, :]
     array = source[None, :, :]
     cycles = np.full(frequencies_hz.size, float(n_cycles), dtype=float)
-    if method == "morlet":
+    if bank is not None:
+        from ..accelerator.morlet import _cpu_power
+
+        waves, weights = bank
+        power = _cpu_power(current.get(), source, waves, 1, weights)
+    elif method == "morlet":
         power = tfr_array_morlet(
             array,
             sfreq=float(sfreq_hz),
@@ -719,6 +772,7 @@ def _band_magnitude(
     n_jobs: int,
     notch_interp_method: str = "none",
     full_frequencies: np.ndarray | None = None,
+    bank=None,
 ) -> np.ndarray:
     """Dispatch one band magnitude while preserving a channel axis."""
     source = np.asarray(data, dtype=float)
@@ -746,6 +800,7 @@ def _band_magnitude(
             n_jobs=int(n_jobs),
             notch_interp_method=notch_interp_method,
             full_frequencies=full_frequencies,
+            bank=bank,
         )
     return magnitude[0] if squeeze else magnitude
 
@@ -1166,6 +1221,39 @@ def grid(
     valid_fraction_by_band_channel: List[List[float]] = []
     guard_fraction_by_band_channel: List[List[float]] = []
 
+    execution = current.get()
+    annotation_postmask_active = bool(
+        edge_intervals and edge_anno_eff is not None and len(edge_anno_eff)
+    )
+    if method_eff == "hilbert" and (
+        boundary_isolated_effective or annotation_postmask_active
+    ):
+        calibrate = partial(
+            _compute_hilbert_guard_samples,
+            sfreq_hz=sfreq,
+            filter_order=int(filter_order),
+            tolerance_pct=float(tolerance_pct_eff),
+            filter_method=str(hilbert_filter_method_eff),
+        )
+        guards = None
+        if execution is not None and execution.threads > 1 and len(band_names) > 1:
+            from concurrent.futures import ThreadPoolExecutor
+            from dataclasses import replace
+
+            workers = min(execution.threads, len(band_names))
+
+            def band_guard(segments):
+                token = current.set(
+                    replace(execution, threads=execution.threads // workers)
+                )
+                try:
+                    return calibrate(segments=segments)
+                finally:
+                    current.reset(token)
+
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                guards = list(pool.map(band_guard, band_segments))
+
     for bi, (band_name, segs, f_center, frequencies) in enumerate(
         zip(
             band_names,
@@ -1187,19 +1275,12 @@ def grid(
         edge_mask = np.zeros((n_channels, n_times), dtype=bool)
         edge_mask_info: Dict[str, Any] = {}
 
-        annotation_postmask_active = bool(
-            len(edge_intervals) > 0
-            and edge_anno_eff is not None
-            and len(edge_anno_eff) > 0
-        )
+        if execution is not None:
+            execution.check_cancel()
         if boundary_isolated_effective or annotation_postmask_active:
             if method_eff == "hilbert":
-                edge_guard_samples, guard_details = _compute_hilbert_guard_samples(
-                    sfreq_hz=sfreq,
-                    segments=segs,
-                    filter_order=int(filter_order),
-                    tolerance_pct=float(tolerance_pct_eff),
-                    filter_method=str(hilbert_filter_method_eff),
+                edge_guard_samples, guard_details = (
+                    calibrate(segments=segs) if guards is None else guards[bi]
                 )
             elif method_eff == "morlet":
                 edge_guard_samples = _spectral_guard_samples(
@@ -1235,6 +1316,33 @@ def grid(
                     t_max_s=float(raw_times[0] + n_times / sfreq),
                 )
 
+        magnitude = partial(
+            _band_magnitude,
+            method=method_eff,
+            sfreq_hz=sfreq,
+            segments=segs,
+            frequencies_hz=frequencies,
+            notch_interp_method=notch_interp_method,
+            full_frequencies=full_grids.get(band_name),
+            filter_order=filter_order,
+            hilbert_filter_method=(hilbert_filter_method_eff or "iir"),
+            morlet_n_cycles=morlet_n_cycles,
+            mt_n_cycles=mt_n_cycles,
+            mt_time_bandwidth_product=mt_time_bandwidth_product,
+            n_jobs=n_jobs,
+        )
+        if execution is not None and method_eff != "hilbert":
+            from ..accelerator.morlet import wave_bank
+
+            cycles = morlet_n_cycles if method_eff == "morlet" else mt_n_cycles
+            bandwidth = (
+                mt_time_bandwidth_product if method_eff == "multitaper" else None
+            )
+            bank = wave_bank(
+                sfreq, frequencies, np.full(frequencies.size, cycles), bandwidth
+            )
+            magnitude = partial(magnitude, bank=bank)
+
         if boundary_isolated_effective:
             env = np.full((n_channels, n_times), np.nan, dtype=np.float64)
             edge_mask = boundary_invalid.copy()
@@ -1243,6 +1351,7 @@ def grid(
             ]
             processed_counts = [0 for _ in ch_names]
             short_counts = [0 for _ in ch_names]
+            groups = {}
             for channel_index, segments_for_channel in enumerate(
                 valid_segments_by_channel
             ):
@@ -1251,22 +1360,14 @@ def grid(
                         edge_mask[channel_index, start:stop] = True
                         short_counts[channel_index] += 1
                         continue
-                    segment_data = data[channel_index, start:stop]
-                    env[channel_index, start:stop] = _band_magnitude(
-                        segment_data,
-                        method=method_eff,
-                        sfreq_hz=sfreq,
-                        segments=segs,
-                        frequencies_hz=frequencies,
-                        notch_interp_method=notch_interp_method,
-                        full_frequencies=full_grids.get(band_name),
-                        filter_order=filter_order,
-                        hilbert_filter_method=(hilbert_filter_method_eff or "iir"),
-                        morlet_n_cycles=morlet_n_cycles,
-                        mt_n_cycles=mt_n_cycles,
-                        mt_time_bandwidth_product=mt_time_bandwidth_product,
-                        n_jobs=n_jobs,
-                    )
+                    if execution is None:
+                        env[channel_index, start:stop] = magnitude(
+                            data[channel_index, start:stop]
+                        )
+                    else:
+                        groups.setdefault(stop - start, []).append(
+                            (channel_index, start, stop)
+                        )
                     interior_start = start + edge_guard_samples
                     interior_stop = stop - edge_guard_samples
                     if edge_guard_samples > 0:
@@ -1276,6 +1377,19 @@ def grid(
                         (interior_start, interior_stop)
                     )
                     processed_counts[channel_index] += 1
+            # Stack only independent intervals of equal length. Each row
+            # retains its own filter boundary, zero padding and native samples.
+            for length, intervals in groups.items():
+                # Keep at most 64 MiB of power rows per batch, or one
+                # complete independent interval for longer recordings.
+                rows = max(1, (1 << 23) // (length * max(1, frequencies.size)))
+                for first in range(0, len(intervals), rows):
+                    execution.check_cancel()
+                    group = intervals[first : first + rows]
+                    signals = np.stack([data[c, a:b] for c, a, b in group])
+                    values = magnitude(signals)
+                    for (c, a, b), row in zip(group, values, strict=True):
+                        env[c, a:b] = row
             edge_mask_info = {
                 **boundary_support_info,
                 "boundary_processing": f"per_valid_segment_{method_eff}",
@@ -1296,21 +1410,7 @@ def grid(
                     clip_to_raw=True,
                     require_match=False,
                 )
-            env = _band_magnitude(
-                data,
-                method=method_eff,
-                sfreq_hz=sfreq,
-                segments=segs,
-                frequencies_hz=frequencies,
-                notch_interp_method=notch_interp_method,
-                full_frequencies=full_grids.get(band_name),
-                filter_order=filter_order,
-                hilbert_filter_method=(hilbert_filter_method_eff or "iir"),
-                morlet_n_cycles=morlet_n_cycles,
-                mt_n_cycles=mt_n_cycles,
-                mt_time_bandwidth_product=mt_time_bandwidth_product,
-                n_jobs=n_jobs,
-            )
+            env = magnitude(data)
             analysis_interiors_by_channel = [[(0, n_times)] for _ in ch_names]
             processed_counts = [1 for _ in ch_names]
             short_counts = [0 for _ in ch_names]

@@ -125,12 +125,15 @@ template <bool right = false> void apply(double *row, int height, int width, dou
     }
 }
 
-void orthogonal(double *a, int rows, int n, double *r) {
+bool orthogonal(double *a, int rows, int n, double *r, bool check_pivot) {
     double tau[columns];
     int step = stride;
     for (int j = 0; j < n; ++j) {
         double *at = a + j * (stride + 1);
         int count = rows - j;
+        // A flushed pivot can change the sign of a Householder reflector.
+        if (check_pivot && std::abs(*at) < DBL_MIN)
+            return false;
         dlarfg_(&count, at, at + stride, &step, tau + j);
         r[j * n + j] = *at;
         *at = 1.;
@@ -146,6 +149,7 @@ void orthogonal(double *a, int rows, int n, double *r) {
             a[k * stride + j] *= -tau[j];
         *at = 1. - tau[j];
     }
+    return true;
 }
 
 template <int blocks>
@@ -415,9 +419,7 @@ bool diagonal_svd(int n, double *d, double *e, double *u, double *vt) {
     return true;
 }
 
-// Very small Gaussian derivatives can enter the subnormal range in QR.
-// Scope DAZ and FTZ to this factorization and restore the thread mode
-// before taking the optimizer step or evaluating the model.
+// Scope underflow handling to one factorization on the calling thread.
 struct LocalUnderflowMode {
     unsigned saved = _mm_getcsr();
     LocalUnderflowMode() { _mm_setcsr(saved | _MM_FLUSH_ZERO_ON | _MM_DENORMALS_ZERO_ON); }
@@ -428,15 +430,24 @@ bool factor(int m, int n, const double *jac, const double *penalty, const double
             double *singular, double *vt, double *uf, std::vector<double> &workspace) {
     LocalUnderflowMode fp;
     const int rows = m + n;
-    workspace.assign(rows * stride, 0.);
+    workspace.resize(rows * stride);
     double *design = workspace.data();
-    for (int j = 0; j < n; ++j) {
-        for (int i = 0; i < m; ++i)
-            design[i * stride + j] = jac[j * m + i];
-        design[(m + j) * stride + j] = std::sqrt(penalty[j]);
-    }
     double r[columns * columns] = {};
-    orthogonal(design, rows, n, r);
+    auto reduce = [&](bool check_pivot) {
+        std::fill(workspace.begin(), workspace.end(), 0.);
+        for (int j = 0; j < n; ++j) {
+            for (int i = 0; i < m; ++i)
+                design[i * stride + j] = jac[j * m + i];
+            design[(m + j) * stride + j] = std::sqrt(penalty[j]);
+        }
+        return orthogonal(design, rows, n, r, check_pivot);
+    };
+    if (!reduce(true)) {
+        // Rebuild only this QR from the unchanged Jacobian in the
+        // original mode before fitting a sensitive nonlinear background.
+        _mm_setcsr(fp.saved);
+        reduce(false);
+    }
 
     double triangle[columns * stride] = {}, e[columns], tauq[columns], taup[columns];
     double u[columns * columns];

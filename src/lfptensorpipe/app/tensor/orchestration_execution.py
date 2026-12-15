@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import json
 import os
 from pathlib import Path
@@ -572,7 +572,9 @@ def _execute_device_plans(
     if connectivity:
         keys.append("connectivity")
     spare = max(0, slots - len(keys))
-    burst_extra = min(spare, 3) if "burst" in keys else 0
+    burst_extra = 0
+    if "burst" in keys:
+        burst_extra = min(spare, 3) if "periodic_aperiodic" in keys else spare
 
     plans = {
         key: accelerator.Execution(key, 1, raise_if_tensor_cancellation_requested)
@@ -583,7 +585,14 @@ def _execute_device_plans(
     fit = plans.get("periodic_aperiodic")
     if fit is not None:
         fit.threads += spare - burst_extra
-        fit.qc_threshold = independent[fit.plan].runner_kwargs["fit_qc_threshold"]
+        plan = independent[fit.plan]
+        fit.qc_threshold = plan.runner_kwargs["fit_qc_threshold"]
+        if len(keys) > 1:
+            # SpecParam prints the peak limits verbatim. The CPU path sends
+            # them through JSON only when it dispatches multiple plans.
+            options = dict(plan.runner_kwargs)
+            options["peak_width_limits_hz"] = list(options["peak_width_limits_hz"])
+            independent[fit.plan] = replace(plan, runner_kwargs=options)
 
     def run(execution):
         raise_if_tensor_cancellation_requested()
@@ -672,10 +681,6 @@ def execute_runtime_plans(
             runtime_plans
             and accelerator.requested()
             and _connectivity_fast_path_eligible(runtime_plans)
-            and all(
-                plan.runner_kwargs.get("method", "morlet") == "morlet"
-                for plan in connectivity_plans.values()
-            )
         ):
             return _execute_device_plans(
                 svc,

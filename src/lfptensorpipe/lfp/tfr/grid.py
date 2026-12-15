@@ -260,18 +260,26 @@ def grid(
 
     else:
         X = data.get_data(picks=pick_names)[None, :, :]  # (1, n_channels, n_times)
-        if method_l == "morlet":
-            execution = current.get()
-            power = None
-            if execution is not None and execution.plan in {
-                "raw_power",
-                "periodic_aperiodic",
-            }:
-                from ..accelerator.morlet import power as morlet_power
+        execution = current.get()
+        power = None
+        if execution is not None and execution.plan in {
+            "raw_power",
+            "periodic_aperiodic",
+        }:
+            from ..accelerator.morlet import power as batched_power
 
-                power = morlet_power(
-                    execution, X[0], sfreq, freqs_use, n_cycles_vec, decim_eff
-                )
+            power = batched_power(
+                execution,
+                X[0],
+                sfreq,
+                freqs_use,
+                n_cycles_vec,
+                decim_eff,
+                bandwidth=float(mt_time_bandwidth_product)
+                if method_l == "multitaper"
+                else None,
+            )
+        if method_l == "morlet":
             if power is None:
                 power = tfr_array_morlet(
                     X,
@@ -290,17 +298,18 @@ def grid(
             bandwidth_hz_est = None
             time_window_s = None
         else:
-            power = tfr_array_multitaper(
-                X,
-                sfreq=sfreq,
-                freqs=freqs_use,
-                n_cycles=n_cycles_vec,
-                time_bandwidth=float(mt_time_bandwidth_product),
-                output="power",
-                decim=decim_eff,
-                n_jobs=n_jobs,
-                use_fft=True,
-            )
+            if power is None:
+                power = tfr_array_multitaper(
+                    X,
+                    sfreq=sfreq,
+                    freqs=freqs_use,
+                    n_cycles=n_cycles_vec,
+                    time_bandwidth=float(mt_time_bandwidth_product),
+                    output="power",
+                    decim=decim_eff,
+                    n_jobs=n_jobs,
+                    use_fft=True,
+                )
             T = n_cycles_vec / freqs_use
             time_window_s = T
             bandwidth_hz_est = float(mt_time_bandwidth_product) / T

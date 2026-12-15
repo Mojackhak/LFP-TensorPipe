@@ -1,4 +1,4 @@
-// FP64 Morlet convolution and fully supported centered estimates.
+// FP64 Morlet and periodic DPSS convolution and fully supported centered estimates.
 #include <cuda_runtime.h>
 #include <cufft.h>
 #include <cfloat>
@@ -77,11 +77,14 @@ __device__ double square(Complex z) {
 }
 
 __global__ void sampled_power(const Complex *coeff, const int *centers, double *out, int fft,
-                              int offset, int times, int count) {
+                              int offset, int times, int count, int tapers) {
     int i = blockDim.x * blockIdx.x + threadIdx.x;
     if (i < count) {
-        Complex z = coeff[(i / times) * fft + offset + centers[i % times]];
-        out[i] = square(z) / (double(fft) * fft);
+        int first = (i / times) * tapers * fft + offset + centers[i % times];
+        double power = 0.;
+        for (int k = 0; k < tapers; ++k)
+            power += square(coeff[first + k * fft]);
+        out[i] = power / (double(fft) * fft);
     }
 }
 
@@ -96,7 +99,7 @@ __device__ double sum_warp(double value) {
 template <bool phase, bool gc>
 __global__ void statistics(const Complex *coeff, const int *centers, const int2 *pairs, double *out,
                            int *recheck, int fft, int offset, int radius, int frequencies,
-                           int pair_count, int rows) {
+                           int pair_count, int rows, int tapers) {
     int job = (blockDim.x * blockIdx.x + threadIdx.x) / 32;
     if (job >= rows)
         return;
@@ -104,17 +107,24 @@ __global__ void statistics(const Complex *coeff, const int *centers, const int2 
     int series = job / frequencies, time = series / pair_count, bin = job % frequencies;
     int2 ij = pairs[series % pair_count];
     int start = offset + centers[time] - radius;
-    const Complex *x = coeff + (ij.x * frequencies + bin) * fft + start;
-    const Complex *y = coeff + (ij.y * frequencies + bin) * fft + start;
+    const Complex *x = coeff + (ij.x * frequencies + bin) * tapers * fft + start;
+    const Complex *y = coeff + (ij.y * frequencies + bin) * tapers * fft + start;
     double xx = 0, yy = 0, re = 0, im = 0, pr = 0, pi = 0, sign = 0, ab = 0;
     int length = 2 * radius + 1;
     bool uncertain = false;
     for (int i = lane; i < length; i += 32) {
-        Complex a = x[i], b = y[i];
-        double u = a.x * b.x + a.y * b.y;
-        double v = a.y * b.x - a.x * b.y;
-        xx += square(a);
-        yy += square(b);
+        // Each kernel carries the concentration weight. Combine the
+        // cross-products at each sample before taking its phase.
+        double u = 0., v = 0., ax = 0., ay = 0.;
+        for (int k = 0; k < tapers; ++k) {
+            Complex a = x[k * fft + i], b = y[k * fft + i];
+            u += a.x * b.x + a.y * b.y;
+            v += a.y * b.x - a.x * b.y;
+            ax += square(a);
+            ay += square(b);
+        }
+        xx += ax;
+        yy += ay;
         re += u;
         im += v;
         if (phase) {
@@ -125,7 +135,7 @@ __global__ void statistics(const Complex *coeff, const int *centers, const int2 
             ab += fabs(v);
             // Recompute on the original epochs if the imaginary sign
             // is within the accumulated roundoff of a transform.
-            uncertain |= fabs(v) <= DBL_EPSILON * fft * mag;
+            uncertain |= fabs(v) <= DBL_EPSILON * fft * sqrt(ax * ay);
         }
     }
     xx = sum_warp(xx);
@@ -157,7 +167,10 @@ __global__ void statistics(const Complex *coeff, const int *centers, const int2 
             values[3] = fabs(s) / sqrt(1. - r * r);
             values[4] = fabs(sign / length);
             values[5] = fabs(im) / ab;
-            uncertain |= !(1. - r * r > sqrt(DBL_EPSILON)) || !isfinite(values[5]);
+            // Relative ciPLV error amplifies rounding of the two sums
+            // of unit phasors by up to 1 / (1 - r^2) near phase locking.
+            double precision = 2. * length * DBL_EPSILON / 1e-8;
+            uncertain |= !(1. - r * r > precision) || !isfinite(values[5]);
         }
         if (uncertain || !(denom > 0))
             atomicExch(recheck + time, 1);
@@ -224,14 +237,14 @@ __global__ void autocov(const double4 *spectra, const Complex *z, Mat *cov, int 
 }
 
 __global__ void whittle(const Mat *cov, Mat *forward, Mat *backward, Mat *residual, int order,
-                        int models, int pairs, int *recheck) {
+                        int models, int *recheck) {
     int group = blockIdx.x * blockDim.x + threadIdx.x;
     if (group >= models)
         return;
     const Mat *r = cov + group;
     Mat *f = forward + group, *b = backward + group;
     if (!r[0].resolved())
-        atomicExch(recheck + group / pairs, 1);
+        atomicExch(recheck + group, 1);
     for (int k = 1; k <= order; ++k) {
         Mat u = r[k * models], v = u.transpose(), cf = r[0], cb = r[0];
         for (int j = 1; j < k; ++j) {
@@ -258,7 +271,7 @@ __global__ void whittle(const Mat *cov, Mat *forward, Mat *backward, Mat *residu
     residual[group] = noise;
     if (!noise.resolved() || noise.a < sqrt(DBL_EPSILON / 1e-10) * r[0].a ||
         noise.d < sqrt(DBL_EPSILON / 1e-10) * r[0].d)
-        atomicExch(recheck + group / pairs, 1);
+        atomicExch(recheck + group, 1);
 }
 
 __device__ double cross(Complex a, Complex b) {
@@ -266,7 +279,7 @@ __device__ double cross(Complex a, Complex b) {
 }
 
 __global__ void granger(const Mat *forward, const Mat *residual, const Complex *z, Complex *scores,
-                        int bins, int models, int order, int pairs, int *recheck) {
+                        int bins, int models, int order, int *recheck) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= bins * models)
         return;
@@ -294,7 +307,7 @@ __global__ void granger(const Mat *forward, const Mat *residual, const Complex *
     scores[i] = {-log1p(-xy), -log1p(-yx)};
     if (!(xy >= 0 && yx >= 0 && 1. - xy > sqrt(DBL_EPSILON / 1e-10) &&
           1. - yx > sqrt(DBL_EPSILON / 1e-10)))
-        atomicExch(recheck + model / pairs, 1);
+        atomicExch(recheck + model, 1);
 }
 
 int blocks(int count) {
@@ -305,46 +318,46 @@ int blocks(int count) {
 
 // No CUDA pointers escape this call. Host arrays have already been
 // converted to contiguous dtype-specific buffers at the Python boundary.
-extern "C" __declspec(dllexport) int morlet_batch(const double *input, const Complex *waves,
-                                                  const int *positions, const int2 *pairs,
-                                                  int channels, int samples, int bins, int width,
-                                                  int fft, int times, int pair_count, int radius,
-                                                  int mode, int order, double *result,
-                                                  int *ambiguous, float *timing, char *error) {
+extern "C" __declspec(dllexport) int spectral_blocks(
+    const double *input, const Complex *waves, const int *positions, const int2 *pairs,
+    int channels, int samples, int bins, int width, int fft, int times, int pair_count, int radius,
+    int mode, int order, int tapers, double *result, int *ambiguous, float *timing, char *error) {
     try {
         int models = pair_count * times;
         int rows = models * bins;
-        int elements = channels * bins * fft;
-        int size = mode == 0 ? channels * bins * times : rows * (mode == 2 ? 6 : 2);
-        Buffer<Complex> packed((channels + bins) * fft), transformed(elements);
-        Buffer<int> centers(times), recheck(times);
+        int filters = bins * tapers;
+        int elements = channels * filters * fft;
+        int size = mode == 0 ? channels * bins * times : rows * (mode == 2 ? 6 : mode == 4 ? 4 : 2);
+        Buffer<Complex> packed((channels + filters) * fft), transformed(elements);
+        int flags = mode == 3 ? models : times;
+        Buffer<int> centers(times), recheck(flags);
         Buffer<int2> links(pair_count);
         Buffer<double> output(size);
-        Plan spec(fft, channels + bins), inverse(fft, channels * bins);
+        Plan spec(fft, channels + filters), inverse(fft, channels * filters);
         Event start, uploaded, convolved, reduced, done;
         start.mark();
         centers.upload(positions, times);
         if (mode != 0)
             links.upload(pairs, pair_count);
-        check(cudaMemset(recheck.data, 0, times * sizeof(int)));
+        check(cudaMemset(recheck.data, 0, flags * sizeof(int)));
         check(cudaMemcpy(transformed.data, input, channels * samples * sizeof(double),
                          cudaMemcpyHostToDevice));
-        check(cudaMemset(packed.data + channels * fft, 0, size_t(bins) * fft * sizeof(Complex)));
+        check(cudaMemset(packed.data + channels * fft, 0, size_t(filters) * fft * sizeof(Complex)));
         check(cudaMemcpy2D(packed.data + channels * fft, fft * sizeof(Complex), waves,
-                           width * sizeof(Complex), width * sizeof(Complex), bins,
+                           width * sizeof(Complex), width * sizeof(Complex), filters,
                            cudaMemcpyHostToDevice));
         uploaded.mark();
         pad_signal<<<blocks(channels * fft), 256>>>(reinterpret_cast<double *>(transformed.data),
                                                     packed.data, samples, fft, channels * fft);
         spec.exec(packed.data, CUFFT_FORWARD);
-        multiply<<<blocks(elements), 256>>>(packed.data, transformed.data, fft, channels, bins,
+        multiply<<<blocks(elements), 256>>>(packed.data, transformed.data, fft, channels, filters,
                                             elements);
         inverse.exec(transformed.data, CUFFT_INVERSE);
         convolved.mark();
-        int middle = width / 2;
+        int middle = (width - 1) / 2;
         if (mode == 0) {
             sampled_power<<<blocks(size), 256>>>(transformed.data, centers.data, output.data, fft,
-                                                 middle, times, size);
+                                                 middle, times, size, tapers);
         } else if (mode == 3) {
             Buffer<double4> spectra(rows);
             Buffer<Complex> z((order + 1) * bins);
@@ -353,28 +366,33 @@ extern "C" __declspec(dllexport) int morlet_batch(const double *input, const Com
             statistics<false, true>
                 <<<blocks(rows * 32), 256>>>(transformed.data, centers.data, links.data,
                                              reinterpret_cast<double *>(spectra.data), recheck.data,
-                                             fft, middle, radius, bins, pair_count, rows);
+                                             fft, middle, radius, bins, pair_count, rows, tapers);
             roots<<<blocks((order + 1) * bins), 256>>>(z.data, bins, (order + 1) * bins);
             autocov<<<blocks(models * (order + 1) * 32), 256>>>(spectra.data, z.data, cov.data,
                                                                 bins, models, order);
             whittle<<<blocks(models), 256>>>(cov.data, f.data, b.data, noise.data, order, models,
-                                             pair_count, recheck.data);
+                                             recheck.data);
             granger<<<blocks(rows), 256>>>(f.data, noise.data, z.data,
                                            reinterpret_cast<Complex *>(output.data), bins, models,
-                                           order, pair_count, recheck.data);
+                                           order, recheck.data);
+        } else if (mode == 4) {
+            // The host reconstructs missing HPD matrices on the complete grid.
+            statistics<false, true><<<blocks(rows * 32), 256>>>(
+                transformed.data, centers.data, links.data, output.data, recheck.data, fft, middle,
+                radius, bins, pair_count, rows, tapers);
         } else if (mode == 2) {
             statistics<true, false><<<blocks(rows * 32), 256>>>(
                 transformed.data, centers.data, links.data, output.data, recheck.data, fft, middle,
-                radius, bins, pair_count, rows);
+                radius, bins, pair_count, rows, tapers);
         } else {
             statistics<false, false><<<blocks(rows * 32), 256>>>(
                 transformed.data, centers.data, links.data, output.data, recheck.data, fft, middle,
-                radius, bins, pair_count, rows);
+                radius, bins, pair_count, rows, tapers);
         }
         check(cudaGetLastError());
         reduced.mark();
         output.download(result, size);
-        recheck.download(ambiguous, times);
+        recheck.download(ambiguous, flags);
         done.mark();
         check(cudaEventSynchronize(done.id));
         timing[0] = uploaded.elapsed(start);

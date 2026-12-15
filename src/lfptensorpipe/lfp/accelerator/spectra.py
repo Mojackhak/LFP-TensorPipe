@@ -1,4 +1,4 @@
-"""Fixed-mode parallel fitting with the original SpecParam inputs and result model."""
+"""Parallel fitting with the original SpecParam inputs, bounds and result model."""
 
 from __future__ import annotations
 
@@ -9,25 +9,37 @@ import numpy as np
 
 def fit_batch(execution, model, freq_range, freqs, spectra, *, jobs):
     """Compute a channel's independent fits and return the reconstructed power."""
+    model.add_data(freqs, spectra, freq_range=freq_range)
+    ap, periodic = fit_prepared(execution, model, jobs=jobs)
+    model.results.convert_results()
+    # When fitting and output grids differ, evaluate the output on the
+    # original full grid using the same model functions as the CPU path.
+    if np.array_equal(model.data.freqs, freqs):
+        return (10.0**ap).T, (10.0**periodic).T
+    return None
+
+
+def fit_prepared(execution, model, *, jobs):
+    """Fit the entered log spectra, including median-scaled floor spectra."""
     from specparam.data.stores import FitResults
     from specparam.models import SpectralModel
 
-    from .native import fit_fixed
+    from .native import fit_spectra
 
-    model.add_data(freqs, spectra, freq_range=freq_range)
     alg = model.algorithm
     alg._fit_prechecks(model.verbose)
     hz = np.ascontiguousarray(model.data.freqs, dtype=float)
-    if not np.array_equal(hz, freqs):
-        # rc6 can trim the requested fit range while retaining an
-        # independent output grid. The fused renderer needs matching axes.
-        model.fit()
-        return None
+    mode = {"fixed": 0, "knee": 1, "fixed_floor": 2}[model.modes.aperiodic.name]
     power = np.ascontiguousarray(model.data.power_spectra, dtype=float)
     windows, bins = power.shape
     settings = alg.settings
     internal = alg._settings
-    cap = int(settings.max_n_peaks)
+    # Each positive maximum is zeroed at its center. Later subtractions
+    # cannot select that bin again, even with an unlimited search.
+    search_limit = int(min(settings.max_n_peaks, bins))
+    # A joint fit has three parameters per retained peak. Excess peaks
+    # use the original FitError path after edge and overlap rejection.
+    cap = min(search_limit, bins // 3)
     options = np.array(
         [
             settings.peak_width_limits[0] / 2.0,
@@ -40,35 +52,42 @@ def fit_batch(execution, model, freq_range, freqs, spectra, *, jobs):
             internal.cf_bound,
             alg._cf_settings.tol,
             model.data.freq_res,
+            search_limit,
         ],
         dtype=float,
     )
-    background = np.empty((windows, 2))
+    background = np.empty((windows, 2 if mode == 0 else 3))
     peaks = np.zeros((windows, cap, 3))
     counts = np.empty(windows, dtype=np.int32)
     ap = np.empty_like(power)
     periodic = np.zeros_like(power)
     error = ct.create_string_buffer(512)
-    if fit_fixed(
-        hz,
-        power,
-        bins,
-        windows,
-        jobs,
-        cap,
-        alg._cf_settings.maxfev,
-        options,
-        background,
-        peaks,
-        counts,
-        ap,
-        periodic,
-        error,
-    ):
-        raise RuntimeError(f"Fixed model fit failed: {error.value.decode()}")
+    # Bound time between Stop checks, even for a long single channel.
+    batch = 96 * jobs
+    for start in range(0, windows, batch):
+        execution.check_cancel()
+        part = slice(start, start + batch)
+        if fit_spectra(
+            hz,
+            power[part],
+            bins,
+            len(power[part]),
+            jobs,
+            cap,
+            alg._cf_settings.maxfev,
+            mode,
+            options,
+            background[part],
+            peaks[part],
+            counts[part],
+            ap[part],
+            periodic[part],
+            error,
+        ):
+            raise RuntimeError(f"Spectral fit failed: {error.value.decode()}")
     execution.check_cancel()
 
-    # Preserve rc6's decisions for sensitive slopes, rank loss and ties.
+    # Preserve rc6's decisions for sensitive backgrounds, rank loss and ties.
     rejected = {}
 
     def reference_fit(i):
@@ -124,5 +143,4 @@ def fit_batch(execution, model, freq_range, freqs, spectra, *, jobs):
         for i, p in enumerate(counts)
     ]
     model.results.add_results(records)
-    model.results.convert_results()
-    return (10.0**ap).T, (10.0**periodic).T
+    return ap, periodic

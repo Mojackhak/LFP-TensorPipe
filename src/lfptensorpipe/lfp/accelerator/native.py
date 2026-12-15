@@ -16,7 +16,9 @@ if os.name != "nt":
 try:
     with os.add_dll_directory(str(Path(os.environ["CUDA_PATH"]) / "bin")):
         lib = ct.CDLL(str(Path(__file__).with_name("tensor_cuda.dll")))
-except (KeyError, OSError) as exc:
+    spectral_batch = lib.spectral_blocks
+    fit_spectra = lib.fit_spectra
+except (KeyError, OSError, AttributeError) as exc:
     raise RuntimeError(
         "CUDA acceleration requires CUDA_PATH and tensor_cuda.dll. "
         "Run lfp/accelerator/build.cmd in an x64 MSVC shell with lfptp activated "
@@ -26,25 +28,23 @@ except (KeyError, OSError) as exc:
 
 real = ndpointer("float64", flags="C_CONTIGUOUS")
 indices = ndpointer("int32", flags="C_CONTIGUOUS")
-morlet_batch = lib.morlet_batch
-morlet_batch.argtypes = [
+spectral_batch.argtypes = [
     real,
     ndpointer("complex128", flags="C_CONTIGUOUS"),
     indices,
     indices,
-    *([ct.c_int] * 10),
+    *([ct.c_int] * 11),
     real,
     indices,
     ndpointer("float32", flags="C_CONTIGUOUS"),
     ct.c_char_p,
 ]
-morlet_batch.restype = ct.c_int
+spectral_batch.restype = ct.c_int
 
-fit_fixed = lib.fit_fixed
-fit_fixed.argtypes = [
+fit_spectra.argtypes = [
     real,
     real,
-    *([ct.c_int] * 5),
+    *([ct.c_int] * 6),
     real,
     real,
     real,
@@ -53,4 +53,4 @@ fit_fixed.argtypes = [
     real,
     ct.c_char_p,
 ]
-fit_fixed.restype = ct.c_int
+fit_spectra.restype = ct.c_int

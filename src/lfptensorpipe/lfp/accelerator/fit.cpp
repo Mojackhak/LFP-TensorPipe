@@ -1,4 +1,4 @@
-// Fixed-mode batched fitting. The trust-region algorithm follows the
+// Batched spectral fitting. The trust-region algorithm follows the
 // dense Coleman-Li implementation in SciPy optimize._lsq (BSD-3-Clause).
 /*
 Copyright (c) 2001-2002 Enthought, Inc. 2003, SciPy Developers.
@@ -69,8 +69,8 @@ double power_law(double f, double offset, double exponent) {
 
 // Full-rank, undamped MINPACK step for the two unbounded parameters.
 // Use the reference for rejected trust steps or rank deficient data.
-bool fit_background(const double *hz, const double *y, int n, double *p, double tol,
-                    bool use_guess) {
+bool fit_fixed_background(const double *hz, const double *y, int n, double *p, double tol,
+                          bool use_guess) {
     if (!use_guess) {
         p[0] = y[0];
         p[1] = std::abs((y[n - 1] - y[0]) / (std::log10(hz[n - 1]) - std::log10(hz[0])));
@@ -168,20 +168,37 @@ bool fit_background(const double *hz, const double *y, int n, double *p, double 
 struct Candidate {
     double center, height, width;
 };
+enum class Background { Fixed, Knee, FixedFloor };
 struct Settings {
     int max_peaks, evaluations;
     double min_width, max_width, min_height, threshold;
     double percentile, edge, overlap, bound, tolerance, freq_res;
+    Background mode;
 };
+
+int parameter_count(const Settings &cfg) {
+    return cfg.mode == Background::Fixed ? 2 : 3;
+}
+
+double background_value(Background mode, double hz, const double *p) {
+    if (mode == Background::Knee)
+        return p[0] - std::log10(p[1] + std::pow(hz, p[2]));
+    if (mode == Background::FixedFloor)
+        return std::log10(std::pow(10., p[0]) * std::pow(hz, -p[1]) + p[2]);
+    return power_law(hz, p[0], p[1]);
+}
+
+bool fit_background(const double *hz, const double *y, int n, double *p, const Settings &cfg,
+                    bool use_guess);
 
 // Use the same percentile mask including ties at the minimum sample count.
 bool flatten(const double *hz, const double *y, int n, const Settings &settings, Vec &flat) {
-    double p[2];
-    if (!fit_background(hz, y, n, p, settings.tolerance, false))
+    double p[3];
+    if (!fit_background(hz, y, n, p, settings, false))
         return false;
     Vec x(n), values(n);
     for (int i = 0; i < n; ++i)
-        flat[i] = max(0., y[i] - power_law(hz[i], p[0], p[1]));
+        flat[i] = max(0., y[i] - background_value(settings.mode, hz[i], p));
     x = flat;
     double position = (n - 1) * (settings.percentile / 100.);
     int k = int(position);
@@ -197,10 +214,11 @@ bool flatten(const double *hz, const double *y, int n, const Settings &settings,
             x[count] = hz[i];
             values[count++] = y[i];
         }
-    if (count < 2 || !fit_background(x.data(), values.data(), count, p, settings.tolerance, true))
+    if (count < parameter_count(settings) ||
+        !fit_background(x.data(), values.data(), count, p, settings, true))
         return false;
     for (int i = 0; i < n; ++i)
-        flat[i] = y[i] - power_law(hz[i], p[0], p[1]);
+        flat[i] = y[i] - background_value(settings.mode, hz[i], p);
     return true;
 }
 
@@ -292,20 +310,27 @@ std::vector<Candidate> detect(const double *hz, const Vec &flat, const Settings 
     return selected;
 }
 
-// Joint Gaussian fit with box bounds. Workspaces are private to one
-// spectrum and are reused for each trust-region iteration.
-struct Gaussians {
+// Shared bounded least squares for Gaussian peaks and nonlinear backgrounds.
+// Workspaces belong to one spectrum and are reused across iterations.
+struct BoundedFit {
     const double *freq;
-    const Vec &flat;
+    const double *observed;
     const Settings &cfg;
+    bool background;
     int m, n, rows;
     Vec x, lb, ub, f, trial, J, d, gh, diag;
     Vec augmented, left, sv, vt, uf, work;
     std::vector<int> indices;
-    Gaussians(const double *hz, const Vec &signal, const Settings &settings,
-              const std::vector<Candidate> &peaks)
-        : freq(hz), flat(signal), cfg(settings), m(int(signal.size())), n(3 * int(peaks.size())),
-          rows(m + n), x(n), lb(n), ub(n), f(m), trial(m), J(m * n), d(n), gh(n), diag(n) {
+    BoundedFit(const double *hz, const double *signal, const Settings &settings, int samples,
+               int parameters, bool is_background)
+        : freq(hz), observed(signal), cfg(settings), background(is_background), m(samples),
+          n(parameters), rows(m + n), x(n), lb(n), ub(n), f(m), trial(m), J(m * n), d(n), gh(n),
+          diag(n) {}
+
+    BoundedFit(const double *hz, const Vec &signal, const Settings &settings,
+               const std::vector<Candidate> &peaks)
+        : BoundedFit(hz, signal.data(), settings, int(signal.size()), 3 * int(peaks.size()),
+                     false) {
         int j = 0;
         for (auto peak : peaks) {
             double side = 2 * cfg.bound * peak.width;
@@ -323,6 +348,18 @@ struct Gaussians {
             x[i] = interior(i, x[i], true);
     }
 
+    BoundedFit(const double *hz, const double *signal, const Settings &settings, int samples,
+               const double *initial)
+        : BoundedFit(hz, signal, settings, samples, 3, true) {
+        lb[0] = -INFINITY;
+        lb[1] = cfg.mode == Background::FixedFloor ? DBL_EPSILON : 0.;
+        lb[2] = cfg.mode == Background::FixedFloor ? 0. : -INFINITY;
+        for (int i = 0; i < n; ++i) {
+            ub[i] = INFINITY;
+            x[i] = interior(i, max(lb[i], initial[i]), true);
+        }
+    }
+
     double interior(int i, double value, bool initial = false) const {
         double l = lb[i], u = ub[i];
         if (!initial) {
@@ -334,13 +371,52 @@ struct Gaussians {
             double lo = 1e-10 * max(1., std::abs(l)), hi = 1e-10 * max(1., std::abs(u));
             if (std::isfinite(u) && u - value <= min(value - l, hi))
                 value = u - hi;
-            else if (value - l <= min(u - value, lo))
+            else if (std::isfinite(l) && value - l <= min(u - value, lo))
                 value = l + lo;
         }
         return (value < l || value > u) ? (l + u) * .5 : value;
     }
 
     void model(const Vec &p, Vec &residual, bool derivatives) {
+        if (background) {
+            // Match curve_fit's two-point Jacobian, including its representable
+            // displacement and subtraction of each trial residual. Only the
+            // exponent perturbation changes the frequency power.
+            const bool floor = cfg.mode == Background::FixedFloor;
+            const int slope = floor ? 1 : 2, additive = floor ? 2 : 1;
+            double shifted[3], dx[3];
+            if (derivatives) {
+                for (int j = 0; j < 3; ++j) {
+                    double h = std::sqrt(DBL_EPSILON) * max(1., std::abs(p[j]));
+                    shifted[j] = p[j] + (p[j] < 0. ? -h : h);
+                    dx[j] = shifted[j] - p[j];
+                }
+            }
+            auto amplitude = [floor](double offset) {
+                return floor ? std::pow(10., offset) : offset;
+            };
+            const double a = amplitude(p[0]);
+            const double next_a = derivatives ? amplitude(shifted[0]) : 0.;
+            for (int i = 0; i < m; ++i) {
+                auto law = [&](double exponent) {
+                    return std::pow(freq[i], floor ? -exponent : exponent);
+                };
+                auto value = [&](double offset, double z, double k) {
+                    return (floor ? std::log10(offset * z + k) : offset - std::log10(k + z)) -
+                           observed[i];
+                };
+                const double z = law(p[slope]);
+                const double f0 = value(a, z, p[additive]);
+                residual[i] = f0;
+                if (derivatives) {
+                    J[i] = (value(next_a, z, p[additive]) - f0) / dx[0];
+                    J[slope * m + i] =
+                        (value(a, law(shifted[slope]), p[additive]) - f0) / dx[slope];
+                    J[additive * m + i] = (value(a, z, shifted[additive]) - f0) / dx[additive];
+                }
+            }
+            return;
+        }
         std::fill(residual.begin(), residual.end(), 0.);
         for (int j = 0; j < n; j += 3) {
             double a = p[j], b = p[j + 1], c = p[j + 2], c2 = exact_power(c, 2.),
@@ -357,7 +433,7 @@ struct Gaussians {
             }
         }
         for (int i = 0; i < m; ++i)
-            residual[i] -= flat[i];
+            residual[i] -= observed[i];
     }
 
     double scale() {
@@ -370,7 +446,7 @@ struct Gaussians {
             if (grad < 0 && std::isfinite(ub[j])) {
                 v = ub[j] - x[j];
                 slope = -1.;
-            } else if (grad > 0) {
+            } else if (grad > 0 && std::isfinite(lb[j])) {
                 v = x[j] - lb[j];
                 slope = 1.;
             }
@@ -466,7 +542,7 @@ struct Gaussians {
         }
         for (int it = 0; it < 10; ++it) {
             if (alpha < lo || alpha > hi || (!rank && alpha == 0.))
-                alpha = max(.001 * hi, std::sqrt(lo * hi));
+                alpha = max(.001 * hi, exact_power(lo * hi, .5));
             double phi = secular(alpha, deriv);
             if (phi < 0)
                 hi = alpha;
@@ -560,7 +636,7 @@ struct Gaussians {
             p[i] *= stride;
         }
         double a = dot(reflected, reflected), b = dot(p, reflected),
-               c = dot(p, p) - radius * radius;
+               c = dot(p, p) - exact_power(radius, 2.);
         double q = -(b + std::copysign(std::sqrt(b * b - a * c), b));
         double to_sphere = max(q / a, c / q);
         double bound = to_bound(point, delta);
@@ -651,6 +727,31 @@ struct Gaussians {
     }
 };
 
+bool fit_background(const double *hz, const double *y, int n, double *p, const Settings &cfg,
+                    bool use_guess) {
+    if (cfg.mode == Background::Fixed)
+        return fit_fixed_background(hz, y, n, p, cfg.tolerance, use_guess);
+    if (!use_guess) {
+        p[0] = y[0];
+        p[1] = p[2] = 0.;
+        p[cfg.mode == Background::Knee ? 2 : 1] =
+            std::abs((y[n - 1] - y[0]) / (std::log10(hz[n - 1]) - std::log10(hz[0])));
+    }
+    BoundedFit fit(hz, y, cfg, n, p);
+    if (!fit.fit())
+        return false;
+    std::copy(fit.x.begin(), fit.x.end(), p);
+    if (cfg.mode == Background::FixedFloor) {
+        // A dominant floor suppresses both power-law Jacobian columns.
+        // Replay rc6 if even their largest scale is unresolved after
+        // squaring the condition number at the FP64 comparison budget.
+        double signal = std::pow(10., p[0]) * std::pow(hz[0], -p[1]);
+        if (!(signal > std::sqrt(DBL_EPSILON / 1e-8) * (signal + p[2])))
+            return false;
+    }
+    return true;
+}
+
 // A negative count returns the complete original spectrum to rc6.
 int fit_window(const double *hz, const double *y, int m, const Settings &cfg, double *background,
                double *peaks, double *ap_curve, double *peak_curve) {
@@ -663,7 +764,7 @@ int fit_window(const double *hz, const double *y, int m, const Settings &cfg, do
         return -1;
     Vec corrected(y, y + m);
     if (!guesses.empty()) {
-        Gaussians fit(hz, flat, cfg, guesses);
+        BoundedFit fit(hz, flat, cfg, guesses);
         if (!fit.fit())
             return -1;
         for (size_t j = 0; j < guesses.size(); ++j) {
@@ -684,8 +785,13 @@ int fit_window(const double *hz, const double *y, int m, const Settings &cfg, do
         for (int i = 0; i < m; ++i)
             corrected[i] -= peak_curve[i];
     }
-    if (!fit_background(hz, corrected.data(), m, background, cfg.tolerance, false))
+    if (!fit_background(hz, corrected.data(), m, background, cfg, false))
         return -1;
+    if (cfg.mode != Background::Fixed) {
+        for (int i = 0; i < m; ++i)
+            ap_curve[i] = background_value(cfg.mode, hz[i], background);
+        return int(guesses.size());
+    }
     // Small endpoint contrast shrinks MINPACK's finite-difference step.
     // Propagate the Jacobian rounding scale through the slope column of
     // the inverse normal matrix. Use rc6 if the fit is ill-conditioned.
@@ -709,21 +815,33 @@ int fit_window(const double *hz, const double *y, int m, const Settings &cfg, do
 }
 } // namespace
 
-extern "C" __declspec(dllexport) int fit_fixed(const double *hz, const double *spectra, int bins,
-                                               int windows, int jobs, int max_peaks,
-                                               int evaluations, const double *params,
-                                               double *background, double *peaks, int *counts,
-                                               double *ap_curve, double *peak_curve, char *error) {
-    Settings cfg{max_peaks, evaluations, params[0], params[1], params[2], params[3],
-                 params[4], params[5],   params[6], params[7], params[8], params[9]};
+extern "C" __declspec(dllexport) int fit_spectra(const double *hz, const double *spectra, int bins,
+                                                 int windows, int jobs, int peak_capacity,
+                                                 int evaluations, int mode, const double *params,
+                                                 double *background, double *peaks, int *counts,
+                                                 double *ap_curve, double *peak_curve,
+                                                 char *error) {
+    Settings cfg{int(params[10]),
+                 evaluations,
+                 params[0],
+                 params[1],
+                 params[2],
+                 params[3],
+                 params[4],
+                 params[5],
+                 params[6],
+                 params[7],
+                 params[8],
+                 params[9],
+                 static_cast<Background>(mode)};
     int failed = 0;
 #pragma omp parallel for schedule(dynamic, 8) num_threads(jobs) reduction(+ : failed)
     for (int t = 0; t < windows; ++t) {
         try {
             size_t offset = size_t(t) * bins;
-            counts[t] = fit_window(hz, spectra + offset, bins, cfg, background + 2 * t,
-                                   peaks + size_t(t) * 3 * max_peaks, ap_curve + offset,
-                                   peak_curve + offset);
+            counts[t] = fit_window(
+                hz, spectra + offset, bins, cfg, background + parameter_count(cfg) * t,
+                peaks + size_t(t) * 3 * peak_capacity, ap_curve + offset, peak_curve + offset);
         } catch (const std::exception &exc) {
 // Native exceptions cannot cross an OpenMP boundary.
 #pragma omp critical
