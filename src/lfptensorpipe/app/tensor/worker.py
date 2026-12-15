@@ -15,7 +15,7 @@ from typing import Any
 from uuid import uuid4
 
 from lfptensorpipe.app.path_resolver import PathResolver, RecordContext
-from lfptensorpipe.lfp.accelerator import requested
+from lfptensorpipe.lfp.accelerator import CUDA_ENV, requested
 from lfptensorpipe.desktop_runtime import (
     TENSOR_WORKER_FLAG,
     TENSOR_WORKER_MODULE,
@@ -155,14 +155,23 @@ def main(argv: list[str] | None = None) -> int:
     return 0 if ok else 1
 
 
-def tensor_worker_env() -> dict[str, str]:
-    if requested():
+def tensor_worker_env(*, use_gpu: bool | None = None) -> dict[str, str]:
+    """Apply the GUI choice only to the worker. CLI callers inherit the flag."""
+    if use_gpu is None:
+        use_gpu = requested()
+    if use_gpu:
         # The device worker also owns the numerical plans. Apply the
         # same nested thread limits used by the CPU plan processes.
         from .orchestration_execution import _runtime_plan_worker_env
 
-        return _runtime_plan_worker_env()
+        env = _runtime_plan_worker_env()
+        env[CUDA_ENV] = "1"
+        # MNE's float64 arange/divide avoids compiling a time-axis loop
+        # for every short-lived worker. Honor explicit runtime choices.
+        env.setdefault("MNE_USE_NUMBA", "false")
+        return env
     env = dict(os.environ)
+    env.pop(CUDA_ENV, None)
     pythonpath_entries: list[str] = []
     for entry in sys.path:
         token = str(entry).strip()

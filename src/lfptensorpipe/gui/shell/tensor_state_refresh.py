@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sys
+
 from lfptensorpipe.app.shared.runlog_store import run_log_read_snapshot
 from lfptensorpipe.gui.shell.common import (
     RecordContext,
@@ -151,6 +153,9 @@ class MainWindowTensorStateRefreshMixin:
             self._tensor_advance_button.setEnabled(editable and metric_supported)
         if self._tensor_mask_edge_checkbox is not None:
             self._tensor_mask_edge_checkbox.setEnabled(editable)
+        gpu = getattr(self, "_tensor_gpu_checkbox", None)
+        if gpu is not None:
+            gpu.setEnabled(editable and sys.platform == "win32")
         if self._tensor_import_button is not None:
             self._tensor_import_button.setEnabled(context is not None)
         if self._tensor_export_button is not None:

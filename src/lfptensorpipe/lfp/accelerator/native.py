@@ -22,7 +22,7 @@ except (KeyError, OSError, AttributeError) as exc:
     raise RuntimeError(
         "CUDA acceleration requires CUDA_PATH and tensor_cuda.dll. "
         "Run lfp/accelerator/build.cmd in an x64 MSVC shell with lfptp activated "
-        "or unset LFPTENSORPIPE_USE_CUDA to use the CPU. "
+        "or uncheck GPU (CLI: unset LFPTENSORPIPE_USE_CUDA) to use the CPU. "
         f"Loader error: {exc}"
     ) from exc
 

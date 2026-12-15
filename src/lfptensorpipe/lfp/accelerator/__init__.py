@@ -5,6 +5,8 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 import os
 
+CUDA_ENV = "LFPTENSORPIPE_USE_CUDA"
+
 
 @dataclass
 class Execution:
@@ -22,4 +24,4 @@ current: ContextVar[Execution | None] = ContextVar("tensor_execution", default=N
 
 def requested() -> bool:
     """Read the execution choice without loading a device library."""
-    return os.environ.get("LFPTENSORPIPE_USE_CUDA") == "1"
+    return os.environ.get(CUDA_ENV) == "1"

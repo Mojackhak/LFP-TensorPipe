@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import sys
 from typing import Any
+
+from lfptensorpipe.lfp.accelerator import requested
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -303,7 +306,20 @@ def _build_tensor_actions_block(self) -> QGroupBox:
     self._tensor_mask_edge_checkbox.setToolTip(
         "Mask BAD/EDGE annotations and extend both sides by each frequency's analysis-kernel time support."
     )
-    layout.addWidget(self._tensor_mask_edge_checkbox, alignment=Qt.AlignLeft)
+    self._tensor_gpu_checkbox = QCheckBox("GPU")
+    self._tensor_gpu_checkbox.setChecked(sys.platform == "win32" and requested())
+    self._tensor_gpu_checkbox.setToolTip(
+        "Use the NVIDIA GPU for supported power and connectivity calculations. "
+        "SpecParam and Burst use optimized CPU routines. CPU (%) still applies. "
+        "Requires the Windows CUDA accelerator. "
+        "Stop cancels both CPU and GPU work."
+    )
+    options = QHBoxLayout()
+    options.setSpacing(grid_spacing)
+    options.addWidget(self._tensor_mask_edge_checkbox)
+    options.addStretch(1)
+    options.addWidget(self._tensor_gpu_checkbox)
+    layout.addLayout(options)
 
     run_row = QWidget()
     run_row_layout = QHBoxLayout(run_row)

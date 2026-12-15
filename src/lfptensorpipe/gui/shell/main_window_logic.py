@@ -255,6 +255,7 @@ class MainWindow(
         self._tensor_metric_title_label: QLabel | None = None
         self._tensor_metric_notice_label: QLabel | None = None
         self._tensor_mask_edge_checkbox: QCheckBox | None = None
+        self._tensor_gpu_checkbox: QCheckBox | None = None
         self._tensor_cpu_percent_edit: QLineEdit | None = None
         self._tensor_import_button: QPushButton | None = None
         self._tensor_export_button: QPushButton | None = None

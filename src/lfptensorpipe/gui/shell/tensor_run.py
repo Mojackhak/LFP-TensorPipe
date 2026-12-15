@@ -245,6 +245,9 @@ class MainWindowTensorRunMixin:
             self._tensor_advance_button.setEnabled(False)
         if self._tensor_mask_edge_checkbox is not None:
             self._tensor_mask_edge_checkbox.setEnabled(False)
+        gpu = getattr(self, "_tensor_gpu_checkbox", None)
+        if gpu is not None:
+            gpu.setEnabled(False)
         if self._tensor_import_button is not None:
             self._tensor_import_button.setEnabled(False)
         if self._tensor_export_button is not None:
@@ -341,7 +344,7 @@ class MainWindowTensorRunMixin:
             progress_files = tempfile.TemporaryDirectory(
                 prefix="lfptensorpipe_tensor_progress_"
             )
-            env = self._tensor_worker_env()
+            env = self._tensor_worker_env(use_gpu=self._tensor_gpu_checkbox.isChecked())
             env[PROGRESS_DIR_ENV] = progress_files.name
             process = subprocess.Popen(
                 build_worker_command(
