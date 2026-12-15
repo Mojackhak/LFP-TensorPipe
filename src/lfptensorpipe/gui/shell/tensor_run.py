@@ -501,14 +501,19 @@ class MainWindowTensorRunMixin:
             return
         context = state["context"]
         tensor_root = PathResolver(context).tensor_root
+        process = state.get("process")
+        if process is not None:
+            # The Windows job can be empty just before its handle is signalled.
+            process.wait(
+                timeout=TENSOR_RUN_TERMINATE_TIMEOUT_S
+                if sys.platform == "win32"
+                else 0.0
+            )
         recover_tensor_run_transactions(
             tensor_root,
             validation_root=tensor_root,
             run_id=str(state["run_id"]),
         )
-        process = state.get("process")
-        if process is not None:
-            process.wait(timeout=0.0)
         state["transactions_recovered"] = True
 
     def _complete_stopped_tensor_run(self, state: dict[str, Any]) -> None:

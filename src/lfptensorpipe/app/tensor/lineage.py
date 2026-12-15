@@ -252,7 +252,10 @@ def tensor_input_generations_from_environment(*, signal_only: bool = False) -> d
 
 
 def require_tensor_input_generation_unchanged(*, signal_only: bool = False) -> None:
-    """Abort candidate promotion when the Build input changed during compute."""
+    """Do not promote a stopped build or a candidate with changed inputs."""
+    from .cancellation import raise_if_tensor_cancellation_requested
+
+    raise_if_tensor_cancellation_requested()
     if tensor_input_generation_changed_during_run(signal_only=signal_only):
         raise RuntimeError(
             "Preprocess Finish changed while Build Tensor was running; "

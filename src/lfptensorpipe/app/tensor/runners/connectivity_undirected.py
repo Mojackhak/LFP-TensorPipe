@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from lfptensorpipe.lfp.interp.registry import notch_method
 
+from ..cancellation import BuildTensorCancellationRequested
 from ..task_progress import publish_metric
 
 from typing import Any
@@ -462,6 +463,8 @@ def run_undirected_connectivity_metric(
                 else f"{metric_label} tensor computed."
             ),
         )
+    except BuildTensorCancellationRequested:
+        raise
     except Exception as exc:  # noqa: BLE001
         _write_metric_log(
             resolver,

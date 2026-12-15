@@ -5,6 +5,7 @@ from __future__ import annotations
 from lfptensorpipe.lfp.connectivity.gc_csd import TRGC_NOTCH_HANDLING
 from lfptensorpipe.lfp.interp.registry import notch_method
 
+from ..cancellation import BuildTensorCancellationRequested
 from ..task_progress import publish_metric
 
 from copy import deepcopy
@@ -817,6 +818,8 @@ def run_trgc_backend_metric(
             ]
         )
         return True, success_message
+    except BuildTensorCancellationRequested:
+        raise
     except Exception as exc:  # noqa: BLE001
         if prepared is None:
             resolver = PathResolver(context)
@@ -1269,6 +1272,8 @@ def run_trgc_finalize_metric(
                 else f"{metric_label} tensor computed."
             ),
         )
+    except BuildTensorCancellationRequested:
+        raise
     except Exception as exc:  # noqa: BLE001
         _write_metric_log(
             resolver,
