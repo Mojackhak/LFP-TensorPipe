@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-import sys
 from typing import Any
 
-from lfptensorpipe.lfp.accelerator import requested
+from lfptensorpipe.lfp.accelerator import APPLE_SILICON, GPU_SUPPORTED, gpu_requested
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -307,12 +306,20 @@ def _build_tensor_actions_block(self) -> QGroupBox:
         "Mask BAD/EDGE annotations and extend both sides by each frequency's analysis-kernel time support."
     )
     self._tensor_gpu_checkbox = QCheckBox("GPU")
-    self._tensor_gpu_checkbox.setChecked(sys.platform == "win32" and requested())
+    self._tensor_gpu_checkbox.setChecked(GPU_SUPPORTED and gpu_requested())
+    if APPLE_SILICON:
+        description = (
+            "Use Metal on the Apple GPU for Raw power and compatible connectivity work. "
+            "The native CPU handles fitting, Burst and workloads it runs faster. "
+            "Requires the macOS accelerator. "
+        )
+    else:
+        description = (
+            "Use the NVIDIA GPU for supported power and connectivity calculations. "
+            "SpecParam and Burst use optimized CPU routines. Requires the Windows CUDA accelerator. "
+        )
     self._tensor_gpu_checkbox.setToolTip(
-        "Use the NVIDIA GPU for supported power and connectivity calculations. "
-        "SpecParam and Burst use optimized CPU routines. CPU (%) still applies. "
-        "Requires the Windows CUDA accelerator. "
-        "Stop cancels both CPU and GPU work."
+        description + "CPU (%) still applies. Stop cancels both CPU and GPU work."
     )
     options = QHBoxLayout()
     options.setSpacing(grid_spacing)
