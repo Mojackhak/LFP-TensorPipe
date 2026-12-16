@@ -59,7 +59,11 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
+#ifdef __APPLE__
+#include "arm_qr.h"
+#else
 #include <immintrin.h>
+#endif
 #include <vector>
 
 extern "C" {
@@ -71,6 +75,9 @@ void dlasv2_(double *, double *, double *, double *, double *, double *, double 
 }
 
 namespace small_svd {
+#ifdef __APPLE__
+constexpr int columns = arm_factor::capacity;
+#else
 using Lane = __m256d;
 constexpr int columns = 24;
 constexpr int stride = columns + 4;
@@ -263,10 +270,24 @@ void back_transform(int n, const double *a, const double *tauq, const double *ta
             vt[i * n + j] = p[i * stride + 1 + j];
         }
 }
+#endif
+
 struct Rotation {
     double c, s;
 
     double make(double x, double y) {
+#ifdef __APPLE__
+        // Use the same fused squared norm as the arm64 LAPACK. Leave
+        // special values and cases needing rescaling to its full routine.
+        if (std::abs(x) > 0x1p-500 && std::abs(x) < 0x1p500 &&
+            std::abs(y) > 0x1p-500 && std::abs(y) < 0x1p500) {
+            double length = std::sqrt(std::fma(x, x, y * y));
+            c = std::abs(x) / length;
+            length = std::copysign(length, x);
+            s = y / length;
+            return length;
+        }
+#endif
         double norm;
         dlartg_(&x, &y, &c, &s, &norm);
         return norm;
@@ -276,7 +297,18 @@ struct Rotation {
 struct Basis {
     double a[columns][columns] = {};
 
-    void rotate(int i, int j, Rotation r, int n) {
+    void rotate(int i, int j, Rotation r, int n, bool final_pair = false) {
+#ifdef __APPLE__
+        // Preserve which product is fused in each LAPACK sweep direction.
+        const auto c = vdupq_n_f64(r.c), s = vdupq_n_f64(r.s);
+        for (int k = 0; k < n; k += 2) {
+            auto x = vld1q_f64(a[i] + k), y = vld1q_f64(a[j] + k);
+            auto nx = (final_pair || i < j) ? vfmaq_f64(c * x, s, y) : vfmaq_f64(s * y, c, x);
+            auto ny = (!final_pair && i < j) ? vfmaq_f64((-s) * x, c, y) : vfmsq_f64(c * y, s, x);
+            vst1q_f64(a[i] + k, nx);
+            vst1q_f64(a[j] + k, ny);
+        }
+#else
         Lane c = _mm256_set1_pd(r.c), s = _mm256_set1_pd(r.s);
         for (int k = 0; k < n; k += 4) {
             Lane x = _mm256_loadu_pd(a[i] + k);
@@ -284,6 +316,7 @@ struct Basis {
             _mm256_storeu_pd(a[i] + k, _mm256_add_pd(_mm256_mul_pd(c, x), _mm256_mul_pd(s, y)));
             _mm256_storeu_pd(a[j] + k, _mm256_sub_pd(_mm256_mul_pd(c, y), _mm256_mul_pd(s, x)));
         }
+#endif
     }
 };
 
@@ -321,8 +354,8 @@ bool diagonal_svd(int n, double *d, double *e, double *u, double *vt) {
             dlasv2_(&d[lo], &e[lo], &d[hi], &low, &high, &r.s, &r.c, &l.s, &l.c);
             d[lo] = high;
             d[hi] = low;
-            left.rotate(lo, hi, l, n);
-            right.rotate(lo, hi, r, n);
+            left.rotate(lo, hi, l, n, true);
+            right.rotate(lo, hi, r, n, true);
             hi -= 2;
             continue;
         }
@@ -380,13 +413,23 @@ bool diagonal_svd(int n, double *d, double *e, double *u, double *vt) {
             if (shift == 0.) {
                 d[i] = q.make(q.c * length, p.s * d[j]);
             } else {
+#ifdef __APPLE__
+                x = std::fma(p.c, d[i], p.s * (*edge));
+                double link = std::fma(p.c, *edge, -p.s * d[i]);
+#else
                 x = p.c * d[i] + p.s * (*edge);
                 double link = p.c * (*edge) - p.s * d[i];
+#endif
                 y = p.s * d[j];
                 d[j] *= p.c;
                 d[i] = q.make(x, y);
+#ifdef __APPLE__
+                x = std::fma(q.c, link, q.s * d[j]);
+                d[j] = std::fma(q.c, d[j], -q.s * link);
+#else
                 x = q.c * link + q.s * d[j];
                 d[j] = q.c * d[j] - q.s * link;
+#endif
                 if (j != last) {
                     y = q.s * edge[direction];
                     edge[direction] *= q.c;
@@ -419,6 +462,40 @@ bool diagonal_svd(int n, double *d, double *e, double *u, double *vt) {
     return true;
 }
 
+#ifdef __APPLE__
+// The left basis and residual have the same padding as SciPy's
+// augmented Jacobian. BLAS includes those zero rows in its reduction.
+bool factor(int m, int n, const double *jac, const double *penalty, const double *residual,
+            double *singular, double *vt, double *uf, std::vector<double> &workspace) {
+    int rows = m + n;
+    workspace.resize(rows * (2 * n + 1));
+    double *x = workspace.data(), *left = x + rows * n, *rhs = left + rows * n;
+    for (int j = 0; j < n; j++) {
+        std::copy_n(jac + j * m, m, x + j * rows);
+        std::fill_n(x + j * rows + m, n, 0.);
+        x[j * rows + m + j] = std::sqrt(penalty[j]);
+    }
+    double r[columns * columns], u[columns * columns], tau[columns], e[columns], tq[columns],
+        tp[columns];
+    arm_factor::thin(rows, n, x, tau);
+    for (int j = 0; j < n; j++) {
+        std::copy_n(x + j * rows, j + 1, r + j * n);
+        std::fill(r + j * n + j + 1, r + j * n + n, 0.);
+    }
+    arm_factor::expand(rows, n, x, tau);
+    arm_factor::bidiagonalize(n, r, singular, e, tq, tp);
+    if (!diagonal_svd(n, singular, e, u, vt))
+        return false;
+    arm_factor::restore(n, r, tq, tp, u, vt);
+    double one = 1., zero = 0.;
+    dgemm_("N", "N", &rows, &n, &n, &one, x, &rows, u, &n, &zero, left, &rows);
+    std::copy_n(residual, m, rhs);
+    std::fill_n(rhs + m, n, 0.);
+    int inc = 1;
+    dgemv_("T", &rows, &n, &one, left, &rows, rhs, &inc, &zero, uf, &inc);
+    return true;
+}
+#else
 // Scope underflow handling to one factorization on the calling thread.
 struct LocalUnderflowMode {
     unsigned saved = _mm_getcsr();
@@ -464,4 +541,5 @@ bool factor(int m, int n, const double *jac, const double *penalty, const double
     combine(design, u, residual, uf, m, n);
     return true;
 }
+#endif
 } // namespace small_svd

@@ -40,8 +40,16 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <numeric>
 #include <vector>
 #include "small_svd.h"
+#if defined(_WIN32)
+#define TENSOR_EXPORT __declspec(dllexport)
+#else
+#define TENSOR_EXPORT __attribute__((visibility("default")))
+#endif
 
 extern "C" {
+#ifdef __APPLE__
+double ddot_(const int *, const double *, const int *, const double *, const int *);
+#endif
 void dgesdd_(char *, int *, int *, double *, int *, double *, double *, int *, double *, int *,
              double *, int *, int *, int *);
 }
@@ -51,11 +59,31 @@ using Vec = std::vector<double>;
 using std::max;
 using std::min;
 
-double dot(const Vec &a, const Vec &b) {
+double serial_dot(const Vec &a, const Vec &b) {
+#ifdef __APPLE__
+#pragma clang fp contract(on)
+#endif
     double result = 0;
     for (size_t i = 0; i < a.size(); ++i)
         result += a[i] * b[i];
     return result;
+}
+
+#ifdef __APPLE__
+void matvec(char op, int rows, int cols, const double *a, const double *x, double *y) {
+    const int unit = 1;
+    const double alpha = 1., beta = 0.;
+    dgemv_(&op, &rows, &cols, &alpha, a, &rows, x, &unit, &beta, y, &unit);
+}
+#endif
+
+double dot(const Vec &a, const Vec &b) {
+#ifdef __APPLE__
+    const int size = int(a.size()), unit = 1;
+    return ddot_(&size, a.data(), &unit, b.data(), &unit);
+#else
+    return serial_dot(a, b);
+#endif
 }
 
 double norm(const Vec &x) {
@@ -71,6 +99,9 @@ double power_law(double f, double offset, double exponent) {
 // Use the reference for rejected trust steps or rank deficient data.
 bool fit_fixed_background(const double *hz, const double *y, int n, double *p, double tol,
                           bool use_guess) {
+#ifdef __APPLE__
+#pragma clang fp contract(on)
+#endif
     if (!use_guess) {
         p[0] = y[0];
         p[1] = std::abs((y[n - 1] - y[0]) / (std::log10(hz[n - 1]) - std::log10(hz[0])));
@@ -86,7 +117,8 @@ bool fit_fixed_background(const double *hz, const double *y, int n, double *p, d
             x[i] = (((p[0] + h0) - logf) - y[i] - f[i]) / h0;
             ycol[i] = (power_law(hz[i], p[0], p[1] + h1) - y[i] - f[i]) / h1;
         }
-        double fn = norm(f), nx = norm(x), ny = norm(ycol);
+        double fn = std::sqrt(serial_dot(f, f)), nx = std::sqrt(serial_dot(x, x)),
+               ny = std::sqrt(serial_dot(ycol, ycol));
         if (!(nx > 0 && ny > 0 && std::isfinite(fn)))
             return false;
         if (fn == 0)
@@ -109,7 +141,7 @@ bool fit_fixed_background(const double *hz, const double *y, int n, double *p, d
         for (double &xi : x)
             xi /= -r00;
         x[0] += 1;
-        double proj = dot(x, ycol) / x[0], qtf = dot(x, f) / x[0];
+        double proj = serial_dot(x, ycol) / x[0], qtf = serial_dot(x, f) / x[0];
         for (int i = 0; i < n; ++i) {
             ycol[i] -= x[i] * proj;
             f[i] -= x[i] * qtf;
@@ -436,12 +468,36 @@ struct BoundedFit {
             residual[i] -= observed[i];
     }
 
+#ifdef __APPLE__
+    Vec row_major, padded_f;
+
+    void transpose_jacobian() {
+        row_major.resize(m * n);
+        for (int j = 0; j < n; ++j)
+            for (int i = 0; i < m; ++i)
+                row_major[i * n + j] = J[j * m + i];
+    }
+#endif
+
     double scale() {
         double optimality = 0.;
+#ifdef __APPLE__
+        // Match the storage order of SciPy's numerical and analytic Jacobians.
+        if (background) {
+            matvec('T', m, n, J.data(), f.data(), gh.data());
+        } else {
+            transpose_jacobian();
+            matvec('N', n, m, row_major.data(), f.data(), gh.data());
+        }
+#endif
         for (int j = 0; j < n; ++j) {
+#ifdef __APPLE__
+            double grad = gh[j];
+#else
             double grad = 0;
             for (int i = 0; i < m; ++i)
                 grad += J[j * m + i] * f[i];
+#endif
             double v = 1., slope = 0.;
             if (grad < 0 && std::isfinite(ub[j])) {
                 v = ub[j] - x[j];
@@ -457,6 +513,9 @@ struct BoundedFit {
             for (int i = 0; i < m; ++i)
                 J[j * m + i] *= d[j];
         }
+#ifdef __APPLE__
+        transpose_jacobian();
+#endif
         return optimality;
     }
 
@@ -493,24 +552,36 @@ struct BoundedFit {
         svd(work.data(), int(work.size()));
         if (status != 0)
             return false;
+#ifdef __APPLE__
+        padded_f.resize(rows);
+        std::copy(f.begin(), f.end(), padded_f.begin());
+        matvec('T', rows, n, left.data(), padded_f.data(), uf.data());
+#else
         for (int j = 0; j < n; ++j) {
             double proj = 0.;
             for (int i = 0; i < m; ++i)
                 proj += left[j * rows + i] * f[i];
             uf[j] = proj;
         }
+#endif
         return true;
     }
 
     Vec step(double radius, double &alpha) const {
         Vec p(n), coeff(n), sfu(n);
         auto project = [&]() {
+#ifdef __APPLE__
+            matvec('T', n, n, vt.data(), coeff.data(), p.data());
+            for (double &v : p)
+                v = -v;
+#else
             for (int i = 0; i < n; ++i) {
                 double acc = 0.;
                 for (int j = 0; j < n; ++j)
                     acc += vt[i * n + j] * coeff[j];
                 p[i] = -acc;
             }
+#endif
         };
         bool rank = sv.back() > DBL_EPSILON * m * sv[0];
         if (rank) {
@@ -576,16 +647,27 @@ struct BoundedFit {
 
     Vec image(const Vec &s) const {
         Vec v(m);
+#ifdef __APPLE__
+        matvec('T', n, m, row_major.data(), s.data(), v.data());
+#else
         for (int j = 0; j < n; ++j)
             for (int i = 0; i < m; ++i)
                 v[i] += J[j * m + i] * s[j];
+#endif
         return v;
     }
 
     double curvature(const Vec &s, const Vec &v) const {
+#ifdef __APPLE__
+        Vec product(n);
+        for (int j = 0; j < n; ++j)
+            product[j] = s[j] * diag[j];
+        double q = dot(product, s);
+#else
         double q = 0;
         for (int j = 0; j < n; ++j)
             q += s[j] * diag[j] * s[j];
+#endif
         return .5 * (dot(v, v) + q);
     }
 
@@ -596,11 +678,20 @@ struct BoundedFit {
         if (base) {
             Vec u = image(*base);
             b += dot(u, v);
+#ifdef __APPLE__
+            Vec weighted(n);
+            for (int j = 0; j < n; ++j)
+                weighted[j] = (*base)[j] * diag[j];
+            b += dot(weighted, ray);
+            c = .5 * dot(u, u) + dot(gh, *base);
+            c += .5 * dot(weighted, *base);
+#else
             double slope = 0.;
             for (int j = 0; j < n; ++j)
                 slope += (*base)[j] * diag[j] * ray[j];
             b += slope;
             c = curvature(*base, u) + dot(gh, *base);
+#endif
         }
         auto score = [&](double t) { return t * (a * t + b) + c; };
         double t = score(lo) <= score(hi) ? lo : hi;
@@ -815,7 +906,7 @@ int fit_window(const double *hz, const double *y, int m, const Settings &cfg, do
 }
 } // namespace
 
-extern "C" __declspec(dllexport) int fit_spectra(const double *hz, const double *spectra, int bins,
+extern "C" TENSOR_EXPORT int fit_spectra(const double *hz, const double *spectra, int bins,
                                                  int windows, int jobs, int peak_capacity,
                                                  int evaluations, int mode, const double *params,
                                                  double *background, double *peaks, int *counts,
@@ -835,7 +926,12 @@ extern "C" __declspec(dllexport) int fit_spectra(const double *hz, const double 
                  params[9],
                  static_cast<Background>(mode)};
     int failed = 0;
+#ifdef __APPLE__
+    // Independent trust-region solves have very different iteration counts.
+#pragma omp parallel for schedule(dynamic, 1) num_threads(jobs) reduction(+ : failed)
+#else
 #pragma omp parallel for schedule(dynamic, 8) num_threads(jobs) reduction(+ : failed)
+#endif
     for (int t = 0; t < windows; ++t) {
         try {
             size_t offset = size_t(t) * bins;
