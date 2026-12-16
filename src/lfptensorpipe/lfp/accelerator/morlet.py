@@ -8,7 +8,7 @@ from collections.abc import Sequence
 import numpy as np
 from mne.time_frequency import morlet
 
-from . import Execution
+from . import APPLE_SILICON, Execution, gpu_requested
 
 _POWER, _COHERENCY, _PHASE, _GC, _CSD = range(5)
 _TIMES = ("upload", "convolution", "reduction", "download")
@@ -56,6 +56,82 @@ def _tiles(data, centers, radius, width, span):
         first = stop
 
 
+def _apple_windows(
+    execution,
+    x,
+    bank,
+    centers,
+    pairs,
+    length,
+    radius,
+    mode,
+    order,
+    use_metal,
+    out,
+    flags,
+    error,
+):
+    """Share the host normalization and pairwise Granger model across both paths."""
+    from .native import apple_connectivity, apple_model
+
+    recovery = None
+    target = out
+    if use_metal:
+        from .metal import window_spectra
+
+        moments = np.empty((*out.shape[:3], 4)) if mode == _GC else out
+        weak = window_spectra(
+            execution, x, bank, centers, pairs, length, radius, mode, moments
+        )
+        execution.check_cancel()
+        if not len(weak):
+            if mode == _GC:
+                return apple_model(
+                    moments,
+                    len(bank),
+                    len(centers) * len(pairs),
+                    order,
+                    execution.threads,
+                    out,
+                    flags,
+                    error,
+                )
+            flags.fill(0)
+            return 0
+        # A GC model consumes the entire covariance sequence. Other
+        # estimators can recover just the unresolved frequency rows.
+        if mode != _GC and len(weak) < len(bank):
+            recovery = weak
+            bank = bank[weak]
+            target = np.empty((*out.shape[:2], len(weak), out.shape[-1]))
+        elif mode == _GC:
+            execution.device_commands[-1]["host_filters"] = len(bank)
+
+    failed = apple_connectivity(
+        x,
+        bank,
+        centers,
+        pairs,
+        *x.shape,
+        len(bank),
+        bank.shape[-1],
+        length,
+        len(centers),
+        len(pairs),
+        radius,
+        mode,
+        order,
+        bank.shape[1],
+        execution.threads,
+        target,
+        flags,
+        error,
+    )
+    if not failed and recovery is not None:
+        out[:, :, recovery, :] = target
+    return failed
+
+
 def _evaluate(
     execution: Execution,
     data: np.ndarray,
@@ -69,7 +145,10 @@ def _evaluate(
     order: int = 0,
     reverse: bool = False,
 ):
-    from .native import spectral_batch
+    if APPLE_SILICON and mode == _POWER:
+        from .metal import sampled_power
+    elif not APPLE_SILICON:
+        from .native import spectral_batch
 
     width = max(w.shape[-1] for w in waves)
     tapers = waves[0].shape[0]
@@ -88,7 +167,13 @@ def _evaluate(
     # Add the actual support on both sides plus width - 1 zeros for
     # linear convolution. Even-length DPSS windows can use one more sample.
     extra = 2 * (radius + width // 2) + width - 1
-    limit = max(65536, 1 << (2 * extra).bit_length())
+    device_windows = (
+        APPLE_SILICON and mode != _POWER and gpu_requested() and execution.threads <= 4
+    )
+    # Shorter cache-local transforms benefit vDSP. Keep long dense
+    # batches resident on Metal and retain the existing CUDA tile size.
+    span = 8192 if APPLE_SILICON and mode != _POWER and not device_windows else 65536
+    limit = max(span, 1 << (2 * extra).bit_length())
     if mode == _GC:
         # All frequency bins of a covariance sequence must be in the same call.
         capacity = (1 << 26) // (channels * tapers * len(waves))
@@ -120,8 +205,22 @@ def _evaluate(
             (1 << 26) // (channels * length * tapers),
             (1 << 24) // (len(pairs) * len(offsets)),
         )
+        if APPLE_SILICON and mode == _POWER:
+            # Very long filters must still yield to Stop between commands.
+            work_per_bin = channels * len(offsets) * width * tapers
+            count = min(count, max(1, (1 << 35) // work_per_bin))
         if count < 1 or (mode == _GC and count < len(waves)):
             return None
+        # On M4 Max the complete Metal reduction wins when other
+        # estimators own most of the CPU budget. Larger pools use vDSP.
+        use_metal = device_windows and 256 <= length <= 65536
+        if use_metal:
+            # At most 256 MiB of shared window moments per command.
+            group_size = (1 << 22) // (len(pairs) * len(offsets))
+            if group_size < (len(waves) if mode == _GC else 1):
+                use_metal = False
+            else:
+                count = min(count, group_size)
         for start in range(0, len(waves), count):
             execution.check_cancel()
             group = slice(start, start + count)
@@ -132,34 +231,59 @@ def _evaluate(
                 else (len(offsets), len(pairs), len(w), features)
             )
             flags = np.empty(recheck[take].shape, dtype=np.int32)
-            if spectral_batch(
-                x,
-                w,
-                offsets,
-                pairs,
-                channels,
-                n,
-                len(w),
-                width,
-                length,
-                len(offsets),
-                len(pairs),
-                radius,
-                mode,
-                order,
-                tapers,
-                output,
-                flags,
-                elapsed,
-                error,
-            ):
+            if APPLE_SILICON and mode == _POWER:
+                sampled_power(execution, x, w, offsets, output)
+                execution.check_cancel()
+                values[:, group, take] = output
+                continue
+            if APPLE_SILICON:
+                failed = _apple_windows(
+                    execution,
+                    x,
+                    w,
+                    offsets,
+                    pairs,
+                    length,
+                    radius,
+                    mode,
+                    order,
+                    use_metal,
+                    output,
+                    flags,
+                    error,
+                )
+            else:
+                failed = spectral_batch(
+                    x,
+                    w,
+                    offsets,
+                    pairs,
+                    channels,
+                    n,
+                    len(w),
+                    width,
+                    length,
+                    len(offsets),
+                    len(pairs),
+                    radius,
+                    mode,
+                    order,
+                    tapers,
+                    output,
+                    flags,
+                    elapsed,
+                    error,
+                )
+            if failed:
+                backend = "Apple" if APPLE_SILICON else "CUDA"
                 raise RuntimeError(
-                    f"CUDA spectral computation failed: {error.value.decode()}"
+                    f"{backend} spectral computation failed: {error.value.decode()}"
                 )
             execution.check_cancel()
-            for label, ms in zip(_TIMES, elapsed):
-                timing = execution.timing_ms
-                timing[label] = timing.get(label, 0.0) + float(ms)
+            if not APPLE_SILICON:
+                for label, ms in zip(_TIMES, elapsed):
+                    timing = execution.timing_ms
+                    timing[label] = timing.get(label, 0.0) + float(ms)
             if mode == _POWER:
                 values[:, group, take] = output
             else:
@@ -201,17 +325,25 @@ def _cpu_power(execution, data, waves, decim, weights=None, bins=None):
     tapers = waves[0].shape[0]
     result = np.zeros((1, len(x), len(waves), len(range(0, n, decim))))
     # Only the inverse transforms need one full complex row per channel and bin.
-    batch = max(1, (1 << 22) // (len(x) * length * tapers))
-    for start in range(0, len(waves), batch):
+    work = len(x) * length * tapers
+    batch = max(1, (1 << 22) // work)
+    teams = 1
+    if APPLE_SILICON and len(waves) > batch:
+        # On arm64, parallelize the products as well as the transforms.
+        # Bound aggregate inverse rows to 256 MiB or one complete filter.
+        teams = min(execution.threads, max(1, (1 << 24) // work))
+        if teams > 1:
+            batch = min(2, (1 << 24) // (teams * work))
+    workers = 1 if teams > 1 else execution.threads
+
+    def transform(start):
         execution.check_cancel()
         kernels = waves[start : start + batch]
         padded = np.zeros((len(kernels), tapers, length), dtype=np.complex128)
         for j, wave in enumerate(kernels):
             padded[j, :, : wave.shape[-1]] = wave
-        w = fft(padded, overwrite_x=True, workers=execution.threads)
-        data_tf = ifft(
-            x[:, None, None] * w, overwrite_x=True, workers=execution.threads
-        )
+        w = fft(padded, overwrite_x=True, workers=workers)
+        data_tf = ifft(x[:, None, None] * w, overwrite_x=True, workers=workers)
         for j, wave in enumerate(kernels):
             left = (wave.shape[-1] - 1) // 2
             for taper in range(tapers):
@@ -219,6 +351,16 @@ def _cpu_power(execution, data, waves, decim, weights=None, bins=None):
                 if weights is not None:
                     z = weights[start + j, taper] * z
                 result[0, :, start + j] += (z * z.conj()).real
+
+    starts = range(0, len(waves), batch)
+    if teams == 1:
+        for start in starts:
+            transform(start)
+    else:
+        from concurrent.futures import ThreadPoolExecutor
+
+        with ThreadPoolExecutor(max_workers=teams) as pool:
+            list(pool.map(transform, starts))
     if tapers > 1:
         # Sum along the original taper-major axis to match NumPy's
         # reduction order even when eight or more tapers are requested.
@@ -232,9 +374,15 @@ def power(execution, data, sfreq, freqs, cycles, decim, bandwidth=None):
     width = max(w.shape[-1] for w in waves)
     if width > data.shape[-1]:
         return None
-    if execution.plan == "periodic_aperiodic":
+    if execution.plan == "periodic_aperiodic" or (
+        APPLE_SILICON and not gpu_requested()
+    ):
         return _cpu_power(execution, data, waves, decim, weights)
-    if not np.isfinite(data).all() or _silent_support(data, waves):
+    if not np.isfinite(data).all():
+        return None
+    if _silent_support(data, waves):
+        if APPLE_SILICON:
+            return _cpu_power(execution, data, waves, decim, weights)
         return None
     centers = np.arange(0, data.shape[-1], decim)
     result = _evaluate(execution, data, waves, centers, mode=_POWER, weights=weights)
@@ -255,8 +403,49 @@ def power(execution, data, sfreq, freqs, cycles, decim, bandwidth=None):
     return values[None]
 
 
+def replay_pair_gc(epochs, indices, pad, order):
+    """Use the original Granger estimator on independent epochs of one pair."""
+    from mne_connectivity.spectral.epochs_multivariate import _GCEst
+
+    class BatchedGC(_GCEst):
+        def _iss_to_tf(self, A, C, K, z):
+            # The same LU solve at independent frequencies and times.
+            # Limit each complex system stack to 8 MiB or one frequency.
+            events, dim, _ = A.shape
+            signals = C.shape[1]
+            eye = np.eye(dim)
+            output = np.empty((len(z), events, signals, signals), dtype=np.complex128)
+            batch = max(1, (1 << 19) // (events * dim * dim))
+            for first in range(0, len(z), batch):
+                pos = slice(first, first + batch)
+                systems = z[pos, None, None, None] * eye - A
+                output[pos] = np.eye(signals) + C @ np.linalg.solve(
+                    systems, K[None, ...]
+                )
+            return output
+
+    data = epochs.get_data(picks=np.arange(epochs.info["nchan"]))
+    if pad:
+        data = data[..., pad:-pad]
+    weights = epochs.weights[..., None]
+    events, channels, _, bins, _ = data.shape
+    count = len(indices[0])
+    rank = np.ones(count, dtype=int)
+    estimator = BatchedGC(channels, count, bins, events, order, n_jobs=1)
+    # The estimator's time axis holds independent rank-one pair models.
+    # Match the original weighted products and taper-then-time order.
+    norm = (weights * weights.conj()).real.sum(axis=0)
+    for x in range(channels):
+        for y in range(channels):
+            csd = (weights * data[:, x] * (weights * data[:, y]).conj()).sum(axis=1)
+            mean = (csd * 2 / norm).mean(axis=-1)
+            estimator.accumulate(x * channels + y, mean.T)
+    estimator.compute_con(tuple(np.ma.asarray(i) for i in indices), (rank, rank))
+    return estimator.con_scores.transpose(2, 0, 1)
+
+
 def _notched_gc(execution, entries, freqs, clean, method, order, recheck):
-    """Reconstruct clean-bin CUDA spectra with the same host HPD and VAR model."""
+    """Reconstruct clean-bin spectra with the same host HPD and VAR model."""
     from ..connectivity.gc_csd import reconstruct_csd_hpd, state_space_gc_from_csd
 
     rows = entries.reshape(-1, entries.shape[2], 4)

@@ -6,6 +6,8 @@ import ctypes as ct
 
 import numpy as np
 
+from . import APPLE_SILICON
+
 
 def fit_batch(execution, model, freq_range, freqs, spectra, *, jobs):
     """Compute a channel's independent fits and return the reconstructed power."""
@@ -63,16 +65,19 @@ def fit_prepared(execution, model, *, jobs):
     periodic = np.zeros_like(power)
     error = ct.create_string_buffer(512)
     # Bound time between Stop checks, even for a long single channel.
-    batch = 96 * jobs
-    for start in range(0, windows, batch):
+    start = 0
+    available = execution.threads
+    while start < windows:
         execution.check_cancel()
-        part = slice(start, start + batch)
+        # The coordinator may release slots while this channel is fitting.
+        threads = jobs + (execution.threads - available) if APPLE_SILICON else jobs
+        part = slice(start, start + 96 * threads)
         if fit_spectra(
             hz,
             power[part],
             bins,
             len(power[part]),
-            jobs,
+            threads,
             cap,
             alg._cf_settings.maxfev,
             mode,
@@ -85,6 +90,7 @@ def fit_prepared(execution, model, *, jobs):
             error,
         ):
             raise RuntimeError(f"Spectral fit failed: {error.value.decode()}")
+        start = part.stop
     execution.check_cancel()
 
     # Preserve rc6's decisions for sensitive backgrounds, rank loss and ties.

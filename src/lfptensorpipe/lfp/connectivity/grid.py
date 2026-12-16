@@ -42,7 +42,7 @@ from joblib import Parallel, delayed
 
 import mne
 
-from ..accelerator import current
+from ..accelerator import APPLE_SILICON, current
 from ..common.timefreq import (
     channel_names_after_picks,
     decimated_times_from_raw,
@@ -999,6 +999,12 @@ def grid(
                         verbose=False,
                     )
                     if is_gc_call:
+                        if APPLE_SILICON and epoch_channels == 2:
+                            from ..accelerator.morlet import replay_pair_gc
+
+                            pad = int(np.floor(conn_kwargs["padding"] * sfreq))
+                            values = replay_pair_gc(epochs, epoch_indices, pad, gc_order)
+                            return {method_inputs[0]: values[:, :, keep_pos_i]}, None
                         # Each side of a pair has one channel. Preserve its
                         # time-domain rank instead of ranking the taper axis.
                         rank = np.ones(len(epoch_indices[0]), dtype=int)

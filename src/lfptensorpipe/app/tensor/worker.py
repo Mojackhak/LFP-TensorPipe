@@ -15,7 +15,12 @@ from typing import Any
 from uuid import uuid4
 
 from lfptensorpipe.app.path_resolver import PathResolver, RecordContext
-from lfptensorpipe.lfp.accelerator import CUDA_ENV, requested
+from lfptensorpipe.lfp.accelerator import (
+    APPLE_SILICON,
+    GPU_ENV,
+    gpu_requested,
+    native_cpu,
+)
 from lfptensorpipe.desktop_runtime import (
     TENSOR_WORKER_FLAG,
     TENSOR_WORKER_MODULE,
@@ -158,20 +163,26 @@ def main(argv: list[str] | None = None) -> int:
 def tensor_worker_env(*, use_gpu: bool | None = None) -> dict[str, str]:
     """Apply the GUI choice only to the worker. CLI callers inherit the flag."""
     if use_gpu is None:
-        use_gpu = requested()
-    if use_gpu:
+        use_gpu = gpu_requested()
+    if use_gpu or native_cpu():
         # The device worker also owns the numerical plans. Apply the
         # same nested thread limits used by the CPU plan processes.
         from .orchestration_execution import _runtime_plan_worker_env
 
         env = _runtime_plan_worker_env()
-        env[CUDA_ENV] = "1"
+        if APPLE_SILICON:
+            env["VECLIB_MAXIMUM_THREADS"] = "1"
+            env.setdefault("KMP_BLOCKTIME", "0")
+        if use_gpu:
+            env[GPU_ENV] = "1"
+        else:
+            env.pop(GPU_ENV, None)
         # MNE's float64 arange/divide avoids compiling a time-axis loop
         # for every short-lived worker. Honor explicit runtime choices.
         env.setdefault("MNE_USE_NUMBA", "false")
         return env
     env = dict(os.environ)
-    env.pop(CUDA_ENV, None)
+    env.pop(GPU_ENV, None)
     pythonpath_entries: list[str] = []
     for entry in sys.path:
         token = str(entry).strip()

@@ -38,7 +38,7 @@ from lfptensorpipe.utils.freqs import (
 from lfptensorpipe.lfp.interp.freq import fill_fixed_frequency_gaps
 from lfptensorpipe.lfp.interp.registry import notch_method
 
-from ..accelerator import current
+from ..accelerator import APPLE_SILICON, current
 from ..common import (
     morlet_mask_radius_time_s_from_freqs_n_cycles,
     multitaper_mask_radius_time_s_from_freqs_n_cycles,
@@ -361,6 +361,19 @@ def _filter_hilbert_rows(data, execution, **design):
         from scipy.signal import sosfiltfilt
 
         pad = min(samples - 1, kernel["padlen"])
+        if APPLE_SILICON and len(data) >= 6:
+            from scipy.signal import sosfilt_zi
+
+            from ..accelerator.native import apple_sos
+
+            sos = np.ascontiguousarray(kernel["sos"])
+            state = sosfilt_zi(sos)
+            out = np.empty(data.shape, dtype=np.float64)
+            if apple_sos(
+                np.ascontiguousarray(data), *data.shape, sos, len(sos), state, pad, out
+            ):
+                raise MemoryError("Could not allocate the native Hilbert filter buffer.")
+            return out
         return sosfiltfilt(kernel["sos"], data, padtype="odd", padlen=pad)
 
     from scipy.fft import irfft, rfft

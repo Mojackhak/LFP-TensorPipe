@@ -565,7 +565,7 @@ def _execute_runtime_plan_phase_in_subprocesses(
 def _execute_device_plans(
     svc, resolver, context, independent, connectivity, params, slots
 ) -> dict[str, RuntimeResult]:
-    """Use one worker process and one CUDA context for all compatible plans."""
+    """Run compatible plans within a single job-owned native worker."""
     from .connectivity_coordinator import _append_trace, run_connectivity_coordinator
 
     keys = list(independent)
@@ -574,12 +574,25 @@ def _execute_device_plans(
     spare = max(0, slots - len(keys))
     burst_extra = 0
     if "burst" in keys:
-        burst_extra = min(spare, 3) if "periodic_aperiodic" in keys else spare
+        if accelerator.APPLE_SILICON and ("periodic_aperiodic" in keys or connectivity):
+            burst_extra = min(spare, 1)
+        else:
+            burst_extra = min(spare, 3) if "periodic_aperiodic" in keys else spare
 
     plans = {
         key: accelerator.Execution(key, 1, raise_if_tensor_cancellation_requested)
         for key in keys
     }
+    if accelerator.APPLE_SILICON:
+        if len(keys) == 1 and keys[0] == "raw_power":
+            plans["raw_power"].threads = slots
+        if connectivity:
+            available = spare - burst_extra
+            extra = available
+            if "periodic_aperiodic" in keys:
+                extra = 0 if accelerator.gpu_requested() else min(available, 1)
+            plans["connectivity"].threads += extra
+            spare -= extra
     if burst_extra:
         plans["burst"].threads += burst_extra
     fit = plans.get("periodic_aperiodic")
@@ -630,10 +643,30 @@ def _execute_device_plans(
                     elapsed_s=(end - start) / 1e9,
                     threads=execution.threads,
                     device_ms=execution.timing_ms,
+                    device_commands=execution.device_commands,
                     run_id=os.environ.get(TENSOR_RUN_ID_ENV, ""),
                     pid=os.getpid(),
                 )
             )
+
+    if (
+        accelerator.APPLE_SILICON
+        and keys == ["raw_power"]
+        and slots > 1
+        and accelerator.gpu_requested()
+    ):
+        # Compile the selected kernel while the runner opens its input.
+        # The worker owns both activities through completion or Stop.
+        def prepare_power():
+            from lfptensorpipe.lfp.accelerator import metal
+
+            metal.prepare_power()
+
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            ready = executor.submit(prepare_power)
+            result = run(plans["raw_power"])
+            ready.result()
+            return result
 
     results = {}
     with ThreadPoolExecutor(max_workers=min(slots, len(keys))) as executor:

@@ -1,11 +1,16 @@
-"""Opt-in native Windows acceleration for Build Tensor."""
+"""Build Tensor scheduling and worker-local device selection."""
 
 from collections.abc import Callable
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 import os
+from pathlib import Path
+import sys
 
 CUDA_ENV = "LFPTENSORPIPE_USE_CUDA"
+APPLE_SILICON = sys.platform == "darwin" and os.uname().machine == "arm64"
+GPU_ENV = "LFPTENSORPIPE_USE_METAL" if APPLE_SILICON else CUDA_ENV
+GPU_SUPPORTED = APPLE_SILICON or sys.platform == "win32"
 
 
 @dataclass
@@ -17,11 +22,22 @@ class Execution:
     check_cancel: Callable[[], None]
     timing_ms: dict[str, float] = field(default_factory=dict)
     qc_threshold: float | None = None
+    device_commands: list[dict[str, float | str]] = field(default_factory=list)
 
 
 current: ContextVar[Execution | None] = ContextVar("tensor_execution", default=None)
 
 
-def requested() -> bool:
+def gpu_requested() -> bool:
     """Read the execution choice without loading a device library."""
-    return os.environ.get(CUDA_ENV) == "1"
+    return os.environ.get(GPU_ENV) == "1"
+
+
+def native_cpu() -> bool:
+    """An ARM64 package can use native plans with the GPU turned off."""
+    return APPLE_SILICON and Path(__file__).with_name("tensor_cpu.dylib").is_file()
+
+
+def requested() -> bool:
+    """Select the shared native scheduler independently of the GPU switch."""
+    return gpu_requested() or native_cpu()
