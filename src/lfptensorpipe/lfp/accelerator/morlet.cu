@@ -179,26 +179,7 @@ __global__ void statistics(const Complex *coeff, const int *centers, const int2 
 
 // Time-domain matrices are 2x2, ordered by (source, target). Entries
 // at each lag are contiguous across models for the recursion below.
-struct Mat {
-    double a, b, c, d;
-
-    // Two covariance solves can amplify first-order roundoff quadratically.
-    // Use a scale-free determinant to detect nearly dependent observations.
-    __device__ bool resolved() const {
-        return a > 0 && d > 0 && a * d - c * c > sqrt(DBL_EPSILON / 1e-10) * a * d;
-    }
-
-    __device__ Mat transpose() const { return {a, c, b, d}; }
-    __device__ Mat operator-(Mat y) const { return {a - y.a, b - y.b, c - y.c, d - y.d}; }
-    __device__ Mat operator*(Mat y) const {
-        return {a * y.a + b * y.c, a * y.b + b * y.d, c * y.a + d * y.c, c * y.b + d * y.d};
-    }
-    __device__ Mat right_solve_t(Mat v) const {
-        double det = v.a * v.d - v.b * v.c;
-        return {(a * v.d - b * v.b) / det, (b * v.a - a * v.c) / det, (c * v.d - d * v.b) / det,
-                (d * v.a - c * v.c) / det};
-    }
-};
+#include "state_space.h"
 
 __global__ void roots(Complex *z, int bins, int count) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -241,41 +222,8 @@ __global__ void whittle(const Mat *cov, Mat *forward, Mat *backward, Mat *residu
     int group = blockIdx.x * blockDim.x + threadIdx.x;
     if (group >= models)
         return;
-    const Mat *r = cov + group;
-    Mat *f = forward + group, *b = backward + group;
-    if (!r[0].resolved())
+    if (!solve_model(cov + group, forward + group, backward + group, residual[group], order, models))
         atomicExch(recheck + group, 1);
-    for (int k = 1; k <= order; ++k) {
-        Mat u = r[k * models], v = u.transpose(), cf = r[0], cb = r[0];
-        for (int j = 1; j < k; ++j) {
-            Mat fj = f[(j - 1) * models], bj = b[(j - 1) * models];
-            Mat past = r[(k - j) * models];
-            u = u - fj * past;
-            v = v - bj * past.transpose();
-            cf = cf - fj * r[j * models].transpose();
-            cb = cb - bj * r[j * models];
-        }
-        Mat af = u.right_solve_t(cb), ab = v.right_solve_t(cf);
-        for (int j = 1; j < k; ++j) {
-            int i = (j - 1) * models, l = (k - j - 1) * models;
-            Mat fi = f[i], bl = b[l];
-            f[i] = fi - af * bl;
-            b[l] = bl - ab * fi;
-        }
-        f[(k - 1) * models] = af;
-        b[(k - 1) * models] = ab;
-    }
-    Mat noise = r[0];
-    for (int j = 1; j <= order; ++j)
-        noise = noise - f[(j - 1) * models] * r[j * models].transpose();
-    residual[group] = noise;
-    if (!noise.resolved() || noise.a < sqrt(DBL_EPSILON / 1e-10) * r[0].a ||
-        noise.d < sqrt(DBL_EPSILON / 1e-10) * r[0].d)
-        atomicExch(recheck + group, 1);
-}
-
-__device__ double cross(Complex a, Complex b) {
-    return a.x * b.x + a.y * b.y;
 }
 
 __global__ void granger(const Mat *forward, const Mat *residual, const Complex *z, Complex *scores,
@@ -284,29 +232,7 @@ __global__ void granger(const Mat *forward, const Mat *residual, const Complex *
     if (i >= bins * models)
         return;
     int model = i / bins, bin = i % bins;
-    Complex a{1., 0.}, b{0., 0.}, c{0., 0.}, d{1., 0.};
-    for (int k = 0; k < order; ++k) {
-        Complex w = z[(k + 1) * bins + bin];
-        Mat m = forward[k * models + model];
-        a.x -= m.a * w.x;
-        a.y -= m.a * w.y;
-        b.x -= m.b * w.x;
-        b.y -= m.b * w.y;
-        c.x -= m.c * w.x;
-        c.y -= m.c * w.y;
-        d.x -= m.d * w.x;
-        d.y -= m.d * w.y;
-    }
-    // H = adj(A)/det(A). The determinant factor is common to both
-    // spectra in each ratio and cancels before the logarithm.
-    Mat v = residual[model];
-    double s0 = square(d) * v.a + square(b) * v.d - 2 * v.c * cross(d, b);
-    double s1 = square(a) * v.d + square(c) * v.a - 2 * v.c * cross(a, c);
-    double xy = square(c) * (v.a - v.b * v.c / v.d) / s1;
-    double yx = square(b) * (v.d - v.b * v.c / v.a) / s0;
-    scores[i] = {-log1p(-xy), -log1p(-yx)};
-    if (!(xy >= 0 && yx >= 0 && 1. - xy > sqrt(DBL_EPSILON / 1e-10) &&
-          1. - yx > sqrt(DBL_EPSILON / 1e-10)))
+    if (!score_model(forward + model, residual[model], z, scores[i], bin, bins, models, order))
         atomicExch(recheck + model, 1);
 }
 
