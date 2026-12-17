@@ -16,6 +16,7 @@ import json
 import os
 import warnings
 from collections.abc import Callable
+from copy import copy
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
@@ -26,11 +27,48 @@ from joblib import Parallel, delayed
 from ..accelerator import current
 
 
+def _fixed_function(freqs, offset, exponent):
+    """Evaluate the fixed model directly in log10 power."""
+    return offset - exponent * np.log10(freqs)
+
+
+def _fixed_jacobian(freqs, offset, exponent):
+    return np.column_stack((np.ones_like(freqs), -np.log10(freqs)))
+
+
+def _knee_jacobian(freqs, offset, knee, exponent):
+    """Columns for offset, knee and exponent in log10 power."""
+    z = freqs**exponent
+    inv = 1.0 / (knee + z)
+    return np.column_stack(
+        (np.ones_like(z), -inv / np.log(10.0), -np.log10(freqs) * z * inv)
+    )
+
+
+def _scaled_knee_function(freqs, offset, log_knee, exponent):
+    return offset - np.log10(np.expm1(log_knee) + freqs**exponent)
+
+
+def _scaled_knee_jacobian(freqs, offset, log_knee, exponent):
+    jac = _knee_jacobian(freqs, offset, np.expm1(log_knee), exponent)
+    jac[:, 1] *= np.exp(log_knee)
+    return jac
+
+
 def _fixed_floor_function(
     freqs: np.ndarray, offset: float, exponent: float, floor: float
 ) -> np.ndarray:
     """Power law plus a constant linear-power floor, expressed in log10 power."""
     return np.log10(10.0**offset * freqs ** (-exponent) + floor)
+
+
+def _fixed_floor_jacobian(freqs, offset, exponent, floor):
+    """Columns for offset, exponent and floor in median-scaled power."""
+    signal = 10.0**offset * freqs ** (-exponent)
+    inv = 1.0 / (signal + floor)
+    return np.column_stack(
+        (signal * inv, -np.log10(freqs) * signal * inv, inv / np.log(10.0))
+    )
 
 
 def _save_time_report(model: Any, report_path: str, page=None):
@@ -163,6 +201,7 @@ def _save_time_report(model: Any, report_path: str, page=None):
 
 def _make_time_model(settings):
     """Construct the rc6 time model with LFP-TensorPipe's local fit corrections."""
+    from scipy.linalg import lstsq
     from scipy.optimize import OptimizeWarning, curve_fit
     from specparam import SpectralTimeModel
     from specparam.algorithms.spectral_fit import SpectralFitAlgorithm
@@ -170,6 +209,7 @@ def _make_time_model(settings):
     from specparam.data.periodic import sort_peaks
     from specparam.measures.params import compute_gauss_std
     from specparam.metrics.gof import compute_r_squared
+    from specparam.modes.definitions import ap_fixed, ap_knee
     from specparam.modutils.errors import FitError
 
     class TimeData(Data2DT):
@@ -178,6 +218,61 @@ def _make_time_model(settings):
             return self.power_spectra is not None and self.power_spectra.size > 0
 
     class FitAlgorithm(SpectralFitAlgorithm):
+        def _get_pe_bounds(self, guess):
+            # The joint fit uses the original search intervals, in seed order.
+            self._peak_bounds = super()._get_pe_bounds(guess)
+            return self._peak_bounds
+
+        def _fit(self):
+            super()._fit()
+            params = self.results.params
+            peaks = params.periodic.get_params("fit")
+            if not peaks.size:
+                return
+            background = params.aperiodic.get_params("fit")
+            hz, data = self.data.freqs, self.data.power_spectrum
+            ap, periodic = self.modes.aperiodic, self.modes.periodic
+            count = background.size
+            p = np.concatenate((background, peaks.ravel()))
+            bounds = np.column_stack((self._settings.ap_bounds, self._peak_bounds))
+            additive = {"knee": 1, "fixed_floor": 2}.get(aperiodic_mode)
+            curves = self.results.model
+            residual = data - curves._ap_fit - curves._peak_fit
+            for _ in range(2 if p.size <= hz.size else 0):
+                columns = ap.jacobian(hz, *p[:count])
+                if additive is not None:
+                    # A log-coordinate step preserves a nonnegative knee or floor.
+                    columns[:, additive] *= np.log(10.0) * p[additive]
+                matrix = np.column_stack((columns, periodic.jacobian(hz, *p[count:])))
+                step, _, rank, _ = lstsq(
+                    matrix,
+                    residual,
+                    cond=np.sqrt(np.finfo(float).eps),
+                    lapack_driver="gelsy",
+                    check_finite=False,
+                )
+                if rank < p.size:
+                    break
+                with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+                    trial = p + step
+                    if additive is not None:
+                        trial[additive] = p[additive] * 10.0 ** step[additive]
+                    trial = np.clip(trial, *bounds)
+                    candidate = data - ap.func(hz, *trial[:count])
+                    candidate -= periodic.func(hz, *trial[count:])
+                if not candidate @ candidate < residual @ residual:
+                    break
+                p, residual = trial, candidate
+
+            peaks = sort_peaks(p[count:].reshape(-1, 3), "CF")
+            params.periodic.add_params("fit", peaks)
+            params.aperiodic.add_params("fit", p[:count])
+            curves._ap_fit = ap.func(hz, *p[:count])
+            curves._peak_fit = periodic.func(hz, *peaks.ravel())
+            curves._spectrum_flat = data - curves._ap_fit
+            curves._spectrum_peak_rm = data - curves._peak_fit
+            curves.modeled_spectrum = curves._ap_fit + curves._peak_fit
+
         def _fit_peaks(self, flatspec):
             residual = flatspec.copy()
             limits = np.asarray(self.settings.peak_width_limits) / 2.0
@@ -208,14 +303,11 @@ def _make_time_model(settings):
                     "Joint peak fit has more parameters than frequency bins."
                 )
             if len(candidates):
-                return sort_peaks(self._fit_peak_guess(flatspec, candidates), "CF")
+                return self._fit_peak_guess(flatspec, candidates)
             return np.empty((0, 3))
 
         def _simple_ap_fit(self, freqs, power_spectrum):
-            guess = self._get_ap_guess(freqs, power_spectrum)
-            return self._fit_ap(
-                freqs, power_spectrum, np.clip(guess, *self._settings.ap_bounds)
-            )
+            return self._fit_ap(freqs, power_spectrum)
 
         def _robust_ap_fit(self, freqs, power_spectrum):
             initial = self._simple_ap_fit(freqs, power_spectrum)
@@ -229,8 +321,29 @@ def _make_time_model(settings):
                 selected = residual <= np.partition(residual, last)[last]
             return self._fit_ap(freqs[selected], power_spectrum[selected], initial)
 
-        def _fit_ap(self, freqs, power_spectrum, guess):
-            # Preserve rc6's curve_fit settings. Only parameter estimates are used.
+        def _fit_ap(self, freqs, power_spectrum, guess=None):
+            if aperiodic_mode == "fixed":
+                # Center the log coordinates before solving for the negative slope.
+                x = np.log10(freqs)
+                y = power_spectrum - power_spectrum[0]
+                xm, ym = x.mean(), y.mean()
+                dx = x - xm
+                variance = dx @ dx
+                if variance == 0:
+                    raise FitError("Fixed background requires distinct frequencies.")
+                exponent = -(dx @ (y - ym)) / variance
+                return np.array([power_spectrum[0] + ym + exponent * xm, exponent])
+
+            if guess is None:
+                guess = np.clip(
+                    self._get_ap_guess(freqs, power_spectrum), *self._settings.ap_bounds
+                )
+            func = self.modes.aperiodic.func
+            jac = self.modes.aperiodic.jacobian
+            if aperiodic_mode == "knee":
+                # Optimize log1p(k) so the knee column stays resolved at large k.
+                guess = np.array([guess[0], np.log1p(guess[1]), guess[2]])
+                func, jac = _scaled_knee_function, _scaled_knee_jacobian
             try:
                 with (
                     warnings.catch_warnings(),
@@ -238,10 +351,11 @@ def _make_time_model(settings):
                 ):
                     warnings.simplefilter("ignore", OptimizeWarning)
                     params, _ = curve_fit(
-                        self.modes.aperiodic.func,
+                        func,
                         freqs,
                         power_spectrum,
                         p0=guess,
+                        jac=jac,
                         bounds=self._settings.ap_bounds,
                         check_finite=False,
                         maxfev=self._cf_settings.maxfev,
@@ -251,6 +365,8 @@ def _make_time_model(settings):
                     )
             except (ValueError, RuntimeError) as exc:
                 raise FitError("Aperiodic optimizer failed for this spectrum.") from exc
+            if aperiodic_mode == "knee":
+                params[1] = np.expm1(params[1])
             return params
 
     def squared_correlation(observed, modeled):
@@ -260,7 +376,12 @@ def _make_time_model(settings):
 
     aperiodic_mode = settings.get("aperiodic_mode", "fixed")
     model_kwargs: Dict[str, Any] = {"aperiodic_mode": aperiodic_mode}
-    if aperiodic_mode == "fixed_floor":
+    # Keep the installed package's shared mode definitions untouched.
+    if aperiodic_mode == "fixed":
+        model_kwargs["aperiodic_mode"] = copy(ap_fixed)
+        model_kwargs["aperiodic_mode"].func = _fixed_function
+        model_kwargs["aperiodic_mode"].jacobian = _fixed_jacobian
+    elif aperiodic_mode == "fixed_floor":
         from specparam.modes.mode import Mode
 
         model_kwargs["aperiodic_mode"] = Mode(
@@ -268,7 +389,7 @@ def _make_time_model(settings):
             component="aperiodic",
             description="Power law plus a non-negative constant linear-power floor.",
             func=_fixed_floor_function,
-            jacobian=None,
+            jacobian=_fixed_floor_jacobian,
             params={
                 "offset": "Log10 amplitude of the power-law component.",
                 "exponent": "Positive exponent of the power-law component.",
@@ -283,6 +404,8 @@ def _make_time_model(settings):
             (np.inf, np.inf, np.inf),
         )
     elif aperiodic_mode == "knee":
+        model_kwargs["aperiodic_mode"] = copy(ap_knee)
+        model_kwargs["aperiodic_mode"].jacobian = _knee_jacobian
         model_kwargs["ap_bounds"] = ((-np.inf, 0.0, -np.inf), (np.inf,) * 3)
 
     model = SpectralTimeModel(
@@ -333,7 +456,7 @@ def _fit_one_epoch_channel(
             or float(settings["max_n_peaks"]).is_integer()
         )
     )
-    if use_batch and aperiodic_mode != "fixed_floor":
+    if use_batch and aperiodic_mode == "fixed":
         from ..accelerator.spectra import fit_batch
 
         components = fit_batch(
@@ -344,9 +467,9 @@ def _fit_one_epoch_channel(
             psd_ft,
             jobs=execution.threads - int(submit_report is not None),
         )
-    elif aperiodic_mode == "fixed_floor":
-        # Parse once through SpecParam, then scale each log spectrum so the
-        # bounded linear floor is not optimized at voltage-power magnitudes.
+    elif aperiodic_mode in ("knee", "fixed_floor"):
+        # Center the bounded fit so that a change of power units does not
+        # change its trust region or the bins selected for the robust fit.
         model.add_data(freqs, psd_ft, freq_range=freq_range)
         log_scales = np.median(model.data.power_spectra, axis=1)
         model.data.power_spectra -= log_scales[:, None]
@@ -364,7 +487,8 @@ def _fit_one_epoch_channel(
         for result, log_scale in zip(model.results.group_results, log_scales):
             ap_params = np.asarray(result.aperiodic_fit, dtype=float).copy()
             ap_params[0] += log_scale
-            ap_params[2] *= 10.0**log_scale
+            if aperiodic_mode == "fixed_floor":
+                ap_params[2] *= 10.0**log_scale
             restored_results.append(result._replace(aperiodic_fit=ap_params))
         model.results.add_results(restored_results)
         model.data.power_spectra += log_scales[:, None]
@@ -372,7 +496,7 @@ def _fit_one_epoch_channel(
         if use_batch and np.array_equal(model.data.freqs, freqs):
             # Restoring the input scale changes only the background.
             params = np.asarray([r.aperiodic_fit for r in restored_results])
-            background_log = _fixed_floor_function(freqs, *params.T[:, :, None])
+            background_log = model.modes.aperiodic.func(freqs, *params.T[:, :, None])
             components = (10.0**background_log).T, (10.0**periodic_log).T
     else:
         model.fit(freqs, psd_ft, freq_range=freq_range)

@@ -54,6 +54,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 // DGESDD uses LP64, including when both wheels distribute OpenBLAS.
 #ifdef __linux__
 using BlasInt = long long;
+#define dgelsy_ scipy_dgelsy_
 extern "C" void dgemv_(const char *, const BlasInt *, const BlasInt *, const double *,
                        const double *, const BlasInt *, const double *, const BlasInt *,
                        const double *, double *, const BlasInt *);
@@ -67,22 +68,14 @@ double ddot_(const BlasInt *, const double *, const BlasInt *, const double *, c
 #endif
 void dgesdd_(char *, int *, int *, double *, int *, double *, double *, int *, double *, int *,
              double *, int *, int *, int *);
+void dgelsy_(int *, int *, int *, double *, int *, double *, int *, int *, double *, int *,
+             double *, int *, int *);
 }
 
 namespace {
 using Vec = std::vector<double>;
 using std::max;
 using std::min;
-
-double serial_dot(const Vec &a, const Vec &b) {
-#ifdef __APPLE__
-#pragma clang fp contract(on)
-#endif
-    double result = 0;
-    for (size_t i = 0; i < a.size(); ++i)
-        result += a[i] * b[i];
-    return result;
-}
 
 #if defined(__APPLE__) || defined(__linux__)
 void matvec(char op, BlasInt rows, BlasInt cols, const double *a, const double *x, double *y) {
@@ -97,7 +90,10 @@ double dot(const Vec &a, const Vec &b) {
     const BlasInt size = int(a.size()), unit = 1;
     return ddot_(&size, a.data(), &unit, b.data(), &unit);
 #else
-    return serial_dot(a, b);
+    double result = 0.;
+    for (size_t i = 0; i < a.size(); ++i)
+        result += a[i] * b[i];
+    return result;
 #endif
 }
 
@@ -105,111 +101,29 @@ double norm(const Vec &x) {
     return std::sqrt(dot(x, x));
 }
 
-double power_law(double f, double offset, double exponent) {
-    // Preserve the evaluation order in the model used for finite differences.
-    return offset - std::log10(std::pow(f, exponent));
-}
-
-// Full-rank, undamped MINPACK step for the two unbounded parameters.
-// Use the reference for rejected trust steps or rank deficient data.
-bool fit_fixed_background(const double *hz, const double *y, int n, double *p, double tol,
-                          bool use_guess) {
-#ifdef __APPLE__
-#pragma clang fp contract(on)
-#endif
-    if (!use_guess) {
-        p[0] = y[0];
-        p[1] = std::abs((y[n - 1] - y[0]) / (std::log10(hz[n - 1]) - std::log10(hz[0])));
+// Center both log coordinates. Subtracting the first level keeps flat
+// spectra exactly flat, even when the input power is many orders below one.
+bool fit_fixed_background(const double *hz, const double *y, int n, double *p) {
+    Vec x(n);
+    double xm = 0., ym = 0.;
+    for (int i = 0; i < n; ++i) {
+        x[i] = std::log10(hz[i]);
+        xm += x[i];
+        ym += y[i] - y[0];
     }
-    Vec f(n), x(n), ycol(n);
-    double scale[2] = {}, radius = 0;
-    for (int pass = 0; pass < 4; ++pass) {
-        double h0 = std::sqrt(DBL_EPSILON) * (p[0] == 0 ? 1 : std::abs(p[0]));
-        double h1 = std::sqrt(DBL_EPSILON) * (p[1] == 0 ? 1 : std::abs(p[1]));
-        for (int i = 0; i < n; ++i) {
-            double logf = std::log10(std::pow(hz[i], p[1]));
-            f[i] = (p[0] - logf) - y[i];
-            x[i] = (((p[0] + h0) - logf) - y[i] - f[i]) / h0;
-            ycol[i] = (power_law(hz[i], p[0], p[1] + h1) - y[i] - f[i]) / h1;
-        }
-        double fn = std::sqrt(serial_dot(f, f)), nx = std::sqrt(serial_dot(x, x)),
-               ny = std::sqrt(serial_dot(ycol, ycol));
-        if (!(nx > 0 && ny > 0 && std::isfinite(fn)))
-            return false;
-        if (fn == 0)
-            return true;
-        scale[0] = max(scale[0], nx);
-        scale[1] = max(scale[1], ny);
-        if (pass == 0) {
-            double a = p[0] * nx, b = p[1] * ny;
-            radius = 100 * std::sqrt(a * a + b * b);
-            if (radius == 0)
-                radius = 100;
-        }
-        int pivot = ny > nx;
-        if (pivot) {
-            x.swap(ycol);
-            std::swap(nx, ny);
-        }
-        // QR with column pivoting, followed by the two triangular solves.
-        double r00 = x[0] < 0 ? nx : -nx;
-        for (double &xi : x)
-            xi /= -r00;
-        x[0] += 1;
-        double proj = serial_dot(x, ycol) / x[0], qtf = serial_dot(x, f) / x[0];
-        for (int i = 0; i < n; ++i) {
-            ycol[i] -= x[i] * proj;
-            f[i] -= x[i] * qtf;
-        }
-        double r01 = ycol[0], sum = 0;
-        for (int i = 1; i < n; ++i)
-            sum += ycol[i] * ycol[i];
-        double r11 = ycol[1] < 0 ? std::sqrt(sum) : -std::sqrt(sum);
-        if (r11 == 0)
-            return false;
-        for (int i = 1; i < n; ++i)
-            ycol[i] /= -r11;
-        ycol[1] += 1;
-        sum = 0;
-        for (int i = 1; i < n; ++i)
-            sum += ycol[i] * f[i];
-        f[1] -= ycol[1] * (sum / ycol[1]);
-        double g0 = std::abs(r00 * (f[0] / fn) / nx);
-        double g1 = std::abs((r01 * (f[0] / fn) + r11 * (f[1] / fn)) / ny);
-        if (max(g0, g1) <= tol)
-            return true;
-        double step[2];
-        step[1 - pivot] = -(f[1] / r11);
-        step[pivot] = -((f[0] + r01 * step[1 - pivot]) / r00);
-        double a = step[0] * scale[0], b = step[1] * scale[1];
-        double pn = std::sqrt(a * a + b * b);
-        if (pn > 1.1 * radius)
-            return false;
-        double next0 = p[0] + step[0], next1 = p[1] + step[1];
-        sum = 0;
-        for (int i = 0; i < n; ++i) {
-            double residual = power_law(hz[i], next0, next1) - y[i];
-            sum += residual * residual;
-        }
-        double ratio = std::sqrt(sum) / fn;
-        double reduction = 0.1 * ratio < 1 ? 1 - ratio * ratio : -1;
-        double linear = std::sqrt(f[0] * f[0] + f[1] * f[1]) / fn;
-        double predicted = linear * linear;
-        if (reduction >= 0.0001 * predicted) {
-            p[0] = next0;
-            p[1] = next1;
-        }
-        if (std::abs(reduction) <= tol && predicted <= tol && reduction <= 2 * predicted)
-            return true;
-        if (reduction < 0.0001 * predicted)
-            return false;
-        radius = 2 * pn;
-        a = scale[0] * p[0];
-        b = scale[1] * p[1];
-        if (radius <= tol * std::sqrt(a * a + b * b))
-            return true;
+    xm /= n;
+    ym /= n;
+    double variance = 0., covariance = 0.;
+    for (int i = 0; i < n; ++i) {
+        double dx = x[i] - xm;
+        variance += dx * dx;
+        covariance += dx * ((y[i] - y[0]) - ym);
     }
-    return false;
+    if (variance == 0.)
+        return false;
+    p[1] = -covariance / variance;
+    p[0] = y[0] + ym + p[1] * xm;
+    return true;
 }
 
 struct Candidate {
@@ -227,12 +141,35 @@ int parameter_count(const Settings &cfg) {
     return cfg.mode == Background::Fixed ? 2 : 3;
 }
 
-double background_value(Background mode, double hz, const double *p) {
-    if (mode == Background::Knee)
-        return p[0] - std::log10(p[1] + std::pow(hz, p[2]));
-    if (mode == Background::FixedFloor)
-        return std::log10(std::pow(10., p[0]) * std::pow(hz, -p[1]) + p[2]);
-    return power_law(hz, p[0], p[1]);
+void background_model(Background mode, const double *freq, int m, const double *p, double *out,
+                      double *jac = nullptr) {
+    if (mode == Background::Fixed) {
+        for (int i = 0; i < m; ++i) {
+            double log_f = std::log10(freq[i]);
+            out[i] = p[0] - p[1] * log_f;
+            if (jac) {
+                jac[i] = 1.;
+                jac[m + i] = -log_f;
+            }
+        }
+        return;
+    }
+    const bool floor = mode == Background::FixedFloor;
+    const int slope = floor ? 1 : 2, additive = floor ? 2 : 1;
+    const double scale = floor ? std::pow(10., p[0]) : 1.;
+    const double exponent = floor ? -p[slope] : p[slope];
+    for (int i = 0; i < m; ++i) {
+        const double signal = scale * std::pow(freq[i], exponent);
+        const double total = signal + p[additive];
+        const double level = std::log10(total);
+        out[i] = floor ? level : p[0] - level;
+        if (jac) {
+            const double inv = 1. / total;
+            jac[i] = floor ? signal * inv : 1.;
+            jac[slope * m + i] = -std::log10(freq[i]) * signal * inv;
+            jac[additive * m + i] = (floor ? 1. : -1.) * inv / std::log(10.);
+        }
+    }
 }
 
 bool fit_background(const double *hz, const double *y, int n, double *p, const Settings &cfg,
@@ -244,8 +181,9 @@ bool flatten(const double *hz, const double *y, int n, const Settings &settings,
     if (!fit_background(hz, y, n, p, settings, false))
         return false;
     Vec x(n), values(n);
+    background_model(settings.mode, hz, n, p, flat.data());
     for (int i = 0; i < n; ++i)
-        flat[i] = max(0., y[i] - background_value(settings.mode, hz[i], p));
+        flat[i] = max(0., y[i] - flat[i]);
     x = flat;
     double position = (n - 1) * (settings.percentile / 100.);
     int k = int(position);
@@ -264,8 +202,9 @@ bool flatten(const double *hz, const double *y, int n, const Settings &settings,
     if (count < parameter_count(settings) ||
         !fit_background(x.data(), values.data(), count, p, settings, true))
         return false;
+    background_model(settings.mode, hz, n, p, flat.data());
     for (int i = 0; i < n; ++i)
-        flat[i] = y[i] - background_value(settings.mode, hz[i], p);
+        flat[i] = y[i] - flat[i];
     return true;
 }
 
@@ -357,6 +296,34 @@ std::vector<Candidate> detect(const double *hz, const Vec &flat, const Settings 
     return selected;
 }
 
+void peak_model(const double *freq, int m, const double *p, int n, double *out,
+                double *jac = nullptr, double *scratch = nullptr, bool accepted = false) {
+    std::fill_n(out, m, 0.);
+    for (int j = 0; j < n; j += 3) {
+        const double center = p[j], height = p[j + 1], width = p[j + 2];
+        const double c2 = exact_power(width, 2.), c3 = exact_power(width, 3.);
+        for (int i = 0; i < m; ++i) {
+            const double dx = freq[i] - center, dx2 = dx * dx;
+#ifndef __APPLE__
+            // Only an accepted trust-region step can reuse its trial exponentials.
+            const size_t index = size_t(j / 3) * m + i;
+            const double curve = accepted ? scratch[index] : std::exp(-dx2 / (2 * c2));
+            if (scratch && !jac)
+                scratch[index] = curve;
+#else
+            const double curve = std::exp(-dx2 / (2 * c2));
+#endif
+            const double weighted = curve * height;
+            out[i] += weighted;
+            if (jac) {
+                jac[j * m + i] = weighted * dx / c2;
+                jac[(j + 1) * m + i] = curve;
+                jac[(j + 2) * m + i] = weighted * dx2 / c3;
+            }
+        }
+    }
+}
+
 // Shared bounded least squares for Gaussian peaks and nonlinear backgrounds.
 // Workspaces belong to one spectrum and are reused across iterations.
 struct BoundedFit {
@@ -425,70 +392,19 @@ struct BoundedFit {
     }
 
     void model(const Vec &p, Vec &residual, bool derivatives, bool accepted = false) {
-        if (background) {
-            // Match curve_fit's two-point Jacobian, including its representable
-            // displacement and subtraction of each trial residual. Only the
-            // exponent perturbation changes the frequency power.
-            const bool floor = cfg.mode == Background::FixedFloor;
-            const int slope = floor ? 1 : 2, additive = floor ? 2 : 1;
-            double shifted[3], dx[3];
-            if (derivatives) {
-                for (int j = 0; j < 3; ++j) {
-                    double h = std::sqrt(DBL_EPSILON) * max(1., std::abs(p[j]));
-                    shifted[j] = p[j] + (p[j] < 0. ? -h : h);
-                    dx[j] = shifted[j] - p[j];
-                }
+        double *jac = derivatives ? J.data() : nullptr;
+        if (background && cfg.mode == Background::Knee) {
+            const double params[] = {p[0], std::expm1(p[1]), p[2]};
+            background_model(cfg.mode, freq, m, params, residual.data(), jac);
+            if (jac) {
+                const double scale = std::exp(p[1]);
+                for (int i = 0; i < m; ++i)
+                    jac[m + i] *= scale;
             }
-            auto amplitude = [floor](double offset) {
-                return floor ? std::pow(10., offset) : offset;
-            };
-            const double a = amplitude(p[0]);
-            const double next_a = derivatives ? amplitude(shifted[0]) : 0.;
-            for (int i = 0; i < m; ++i) {
-                auto law = [&](double exponent) {
-                    return std::pow(freq[i], floor ? -exponent : exponent);
-                };
-                auto value = [&](double offset, double z, double k) {
-                    return (floor ? std::log10(offset * z + k) : offset - std::log10(k + z)) -
-                           observed[i];
-                };
-                const double z = law(p[slope]);
-                const double f0 = value(a, z, p[additive]);
-                residual[i] = f0;
-                if (derivatives) {
-                    J[i] = (value(next_a, z, p[additive]) - f0) / dx[0];
-                    J[slope * m + i] =
-                        (value(a, law(shifted[slope]), p[additive]) - f0) / dx[slope];
-                    J[additive * m + i] = (value(a, z, shifted[additive]) - f0) / dx[additive];
-                }
-            }
-            return;
-        }
-        std::fill(residual.begin(), residual.end(), 0.);
-        for (int j = 0; j < n; j += 3) {
-            double a = p[j], b = p[j + 1], c = p[j + 2], c2 = exact_power(c, 2.),
-                   c3 = exact_power(c, 3.);
-            for (int i = 0; i < m; ++i) {
-                double dx = freq[i] - a, dx2 = dx * dx;
-#ifndef __APPLE__
-                // After factorization the Jacobian scratch is free until the
-                // next factorization. Only an accepted trial has the same x.
-                size_t index = size_t(j / 3) * m + i;
-                double curve = accepted ? augmented[index] : std::exp(-dx2 / (2 * c2));
-                if (!derivatives)
-                    augmented[index] = curve;
-#else
-                double curve = std::exp(-dx2 / (2 * c2));
-#endif
-                double weighted = curve * b;
-                residual[i] += weighted;
-                if (derivatives) {
-                    J[j * m + i] = weighted * dx / c2;
-                    J[(j + 1) * m + i] = curve;
-                    J[(j + 2) * m + i] = weighted * dx2 / c3;
-                }
-            }
-        }
+        } else if (background)
+            background_model(cfg.mode, freq, m, p.data(), residual.data(), jac);
+        else
+            peak_model(freq, m, p.data(), n, residual.data(), jac, augmented.data(), accepted);
         for (int i = 0; i < m; ++i)
             residual[i] -= observed[i];
     }
@@ -613,6 +529,30 @@ struct BoundedFit {
         return true;
     }
 
+
+    // Recover a near-active component from its own stationarity equation.
+    // In the projected SVD step cancellation can destroy its relative
+    // precision and alter the reflection fraction for every parameter.
+    void refine_bounds(Vec &p, double shift) const {
+        if (background || shift < 0.)
+            return;
+        const double small = std::sqrt(DBL_EPSILON / 1e-8);
+        Vec v;
+        for (int j = 0; j < n; ++j) {
+            if (d[j] >= small)
+                continue;
+            if (v.empty())
+                v = image(p);
+            double partial = gh[j], scale = diag[j] + shift;
+            for (int i = 0; i < m; ++i) {
+                double a = J[j * m + i];
+                partial += a * (v[i] - a * p[j]);
+                scale += a * a;
+            }
+            p[j] = -partial / scale;
+        }
+    }
+
     Vec step(double radius, double &alpha) const {
         Vec p(n), coeff(n), sfu(n);
         auto project = [&]() {
@@ -634,6 +574,7 @@ struct BoundedFit {
             for (int i = 0; i < n; ++i)
                 coeff[i] = uf[i] / sv[i];
             project();
+            refine_bounds(p, 0.);
             if (norm(p) <= radius) {
                 alpha = 0.;
                 return p;
@@ -672,6 +613,8 @@ struct BoundedFit {
         for (int i = 0; i < n; ++i)
             coeff[i] = sfu[i] / (sv[i] * sv[i] + alpha);
         project();
+        if (rank)
+            refine_bounds(p, alpha);
         double factor = radius / norm(p);
         for (auto &v : p)
             v *= factor;
@@ -879,20 +822,24 @@ struct BoundedFit {
 bool fit_background(const double *hz, const double *y, int n, double *p, const Settings &cfg,
                     bool use_guess) {
     if (cfg.mode == Background::Fixed)
-        return fit_fixed_background(hz, y, n, p, cfg.tolerance, use_guess);
+        return fit_fixed_background(hz, y, n, p);
     if (!use_guess) {
         p[0] = y[0];
         p[1] = p[2] = 0.;
         p[cfg.mode == Background::Knee ? 2 : 1] =
             std::abs((y[n - 1] - y[0]) / (std::log10(hz[n - 1]) - std::log10(hz[0])));
     }
+    if (cfg.mode == Background::Knee)
+        p[1] = std::log1p(p[1]);
     BoundedFit fit(hz, y, cfg, n, p);
     if (!fit.fit())
         return false;
     std::copy(fit.x.begin(), fit.x.end(), p);
+    if (cfg.mode == Background::Knee)
+        p[1] = std::expm1(p[1]);
     if (cfg.mode == Background::FixedFloor) {
         // A dominant floor suppresses both power-law Jacobian columns.
-        // Replay rc6 if even their largest scale is unresolved after
+        // Use the Python fit if even their largest scale is unresolved after
         // squaring the condition number at the FP64 comparison budget.
         double signal = std::pow(10., p[0]) * std::pow(hz[0], -p[1]);
         if (!(signal > std::sqrt(DBL_EPSILON / 1e-8) * (signal + p[2])))
@@ -901,7 +848,91 @@ bool fit_background(const double *hz, const double *y, int n, double *p, const S
     return true;
 }
 
-// A negative count returns the complete original spectrum to rc6.
+// Correct the background and all detected peaks together. Keep the original
+// search bounds paired with each peak until the last accepted update.
+void refine_joint(const double *hz, const double *y, int m, const Settings &cfg,
+                  double *bg, double *peaks, int np, const double *lower, const double *upper) {
+    const int nb = parameter_count(cfg);
+    int n = nb + np;
+    if (n > m)
+        return;
+    const int additive = cfg.mode == Background::Knee ? 1 : 2;
+    Vec p(bg, bg + nb), trial(n), design(m * n), residual(m), ap(m), per(m);
+    p.insert(p.end(), peaks, peaks + np);
+    std::vector<int> pivot(n);
+    int size = 4 * n + 1;
+    Vec work(size);
+    auto evaluate = [&](const Vec &params, double *jac) {
+        background_model(cfg.mode, hz, m, params.data(), ap.data(), jac);
+        peak_model(hz, m, params.data() + nb, np, per.data(), jac ? jac + nb * m : nullptr);
+        for (int i = 0; i < m; ++i)
+            residual[i] = (y[i] - ap[i]) - per[i];
+        return dot(residual, residual);
+    };
+    for (int pass = 0; pass < 2; ++pass) {
+        const double cost = evaluate(p, design.data());
+        if (nb == 3) {
+            const double scale = std::log(10.) * p[additive];
+            for (int i = 0; i < m; ++i)
+                design[additive * m + i] *= scale;
+        }
+        // Pivoted QR on the unsquared Jacobian. An unresolved column cannot
+        // identify the joint parameters, so retain the last accepted model.
+        int one = 1, rank = 0, info = 0;
+        double cutoff = std::sqrt(DBL_EPSILON);
+        std::fill(pivot.begin(), pivot.end(), 0);
+        dgelsy_(&m, &n, &one, design.data(), &m, residual.data(), &m, pivot.data(), &cutoff,
+                &rank, work.data(), &size, &info);
+        if (info != 0 || rank < n)
+            break;
+        for (int j = 0; j < n; ++j)
+            trial[j] = p[j] + residual[j];
+        if (nb == 3)
+            trial[additive] = p[additive] * std::pow(10., residual[additive]);
+        if (cfg.mode == Background::FixedFloor)
+            trial[1] = max(DBL_EPSILON, trial[1]);
+        for (int j = 0; j < np; ++j)
+            trial[nb + j] = std::clamp(trial[nb + j], lower[j], upper[j]);
+        if (!(evaluate(trial, nullptr) < cost))
+            break;
+        p.swap(trial);
+    }
+    std::copy_n(p.data(), nb, bg);
+    std::copy_n(p.data() + nb, np, peaks);
+}
+
+int finish_window(const double *hz, const double *y, int m, const Settings &cfg,
+                  double *background, double *peaks, double *ap_curve, double *peak_curve,
+                  int n, const double *solution, const double *lower, const double *upper) {
+    Vec corrected(y, y + m);
+    if (n) {
+        peak_model(hz, m, solution, n, peak_curve);
+        for (int i = 0; i < m; ++i)
+            corrected[i] -= peak_curve[i];
+    }
+    if (!fit_background(hz, corrected.data(), m, background, cfg, false))
+        return -1;
+    if (n) {
+        std::copy_n(solution, n, peaks);
+        refine_joint(hz, y, m, cfg, background, peaks, n, lower, upper);
+        std::vector<Candidate> ordered;
+        for (int j = 0; j < n; j += 3)
+            ordered.push_back({peaks[j], peaks[j + 1], peaks[j + 2]});
+        std::stable_sort(ordered.begin(), ordered.end(),
+                         [](Candidate a, Candidate b) { return a.center < b.center; });
+        for (int j = 0; j < n; j += 3) {
+            const auto &p = ordered[j / 3];
+            peaks[j] = p.center;
+            peaks[j + 1] = p.height;
+            peaks[j + 2] = p.width;
+        }
+        peak_model(hz, m, peaks, n, peak_curve);
+    }
+    background_model(cfg.mode, hz, m, background, ap_curve);
+    return n / 3;
+}
+
+// A negative count returns the complete original spectrum to the Python fit.
 int fit_window(const double *hz, const double *y, int m, const Settings &cfg, double *background,
                double *peaks, double *ap_curve, double *peak_curve) {
     Vec flat(m);
@@ -911,56 +942,14 @@ int fit_window(const double *hz, const double *y, int m, const Settings &cfg, do
     auto guesses = detect(hz, flat, cfg, ambiguous);
     if (ambiguous || 3 * int(guesses.size()) > m)
         return -1;
-    Vec corrected(y, y + m);
-    if (!guesses.empty()) {
-        BoundedFit fit(hz, flat, cfg, guesses);
-        if (!fit.fit())
-            return -1;
-        for (size_t j = 0; j < guesses.size(); ++j) {
-            const double *p = fit.x.data() + 3 * j;
-            guesses[j] = {p[0], p[1], p[2]};
-        }
-        std::stable_sort(guesses.begin(), guesses.end(),
-                         [](Candidate a, Candidate b) { return a.center < b.center; });
-        for (size_t j = 0; j < guesses.size(); ++j) {
-            const auto &p = guesses[j];
-            peaks[3 * j] = p.center;
-            peaks[3 * j + 1] = p.height;
-            peaks[3 * j + 2] = p.width;
-            const double twice_variance = 2 * exact_power(p.width, 2.);
-            for (int i = 0; i < m; ++i)
-                peak_curve[i] += gaussian(hz[i], p.center, p.height, twice_variance);
-        }
-        for (int i = 0; i < m; ++i)
-            corrected[i] -= peak_curve[i];
-    }
-    if (!fit_background(hz, corrected.data(), m, background, cfg, false))
+    if (guesses.empty())
+        return finish_window(hz, y, m, cfg, background, peaks, ap_curve, peak_curve, 0,
+                             nullptr, nullptr, nullptr);
+    BoundedFit fit(hz, flat, cfg, guesses);
+    if (!fit.fit())
         return -1;
-    if (cfg.mode != Background::Fixed) {
-        for (int i = 0; i < m; ++i)
-            ap_curve[i] = background_value(cfg.mode, hz[i], background);
-        return int(guesses.size());
-    }
-    // Small endpoint contrast shrinks MINPACK's finite-difference step.
-    // Propagate the Jacobian rounding scale through the slope column of
-    // the inverse normal matrix. Use rc6 if the fit is ill-conditioned.
-    double initial = std::abs((corrected.back() - corrected.front()) /
-                              (std::log10(hz[m - 1]) - std::log10(hz[0])));
-    double sx = 0., sx2 = 0., energy = 0., scale = 0.;
-    for (int i = 0; i < m; ++i) {
-        double z = std::log10(hz[i]);
-        ap_curve[i] = power_law(hz[i], background[0], background[1]);
-        double residual = corrected[i] - (background[0] - background[1] * z);
-        sx += z;
-        sx2 += z * z;
-        energy += residual * residual;
-        scale = max(scale, std::abs(corrected[i]));
-    }
-    double variance = sx2 - sx * sx / m;
-    double risk = std::sqrt(DBL_EPSILON * energy) * scale * max(1., std::abs(sx / m));
-    if (initial == 0. || risk > 1e-7 * initial * variance)
-        return -1;
-    return int(guesses.size());
+    return finish_window(hz, y, m, cfg, background, peaks, ap_curve, peak_curve, fit.n,
+                         fit.x.data(), fit.lb.data(), fit.ub.data());
 }
 } // namespace
 

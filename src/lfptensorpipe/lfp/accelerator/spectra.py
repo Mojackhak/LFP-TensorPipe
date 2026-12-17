@@ -20,7 +20,7 @@ def fit_batch(execution, model, freq_range, freqs, spectra, *, jobs):
 
 
 def fit_prepared(execution, model, *, jobs):
-    """Fit the entered log spectra, including median-scaled floor spectra."""
+    """Fit log spectra, including centered knee and fixed_floor inputs."""
     from specparam.data.stores import FitResults
     from specparam.models import SpectralModel
 
@@ -91,7 +91,7 @@ def fit_prepared(execution, model, *, jobs):
         start = part.stop
     execution.check_cancel()
 
-    # Preserve rc6's decisions for sensitive backgrounds, rank loss and ties.
+    # Use the same local Python estimator for sensitive backgrounds and ties.
     rejected = {}
 
     def reference_fit(i):
@@ -119,8 +119,7 @@ def fit_prepared(execution, model, *, jobs):
         )
     r2[(np.ptp(predicted, axis=1) == 0) | (np.ptp(power, axis=1) == 0)] = np.nan
     if execution.qc_threshold is not None:
-        # Compare to the original cutoff on the original solver if the
-        # fitted score is within the validated R² error budget.
+        # Use the Python estimator within the validated R² error budget.
         for i in np.flatnonzero(np.abs(r2 - execution.qc_threshold) <= 1e-8):
             if i not in rejected:
                 reference_fit(i)
