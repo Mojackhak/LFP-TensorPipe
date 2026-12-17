@@ -504,14 +504,6 @@ class MainWindowTensorRunMixin:
             return
         context = state["context"]
         tensor_root = PathResolver(context).tensor_root
-        process = state.get("process")
-        if process is not None:
-            # The Windows job can be empty just before its handle is signalled.
-            process.wait(
-                timeout=TENSOR_RUN_TERMINATE_TIMEOUT_S
-                if sys.platform == "win32"
-                else 0.0
-            )
         recover_tensor_run_transactions(
             tensor_root,
             validation_root=tensor_root,
@@ -584,7 +576,8 @@ class MainWindowTensorRunMixin:
             return
 
         if bool(state.get("stop_requested")):
-            if process_tree.is_quiescent():
+            # Quiescence can precede the leader's exit status on Linux and Windows.
+            if process_tree.is_quiescent() and process.poll() is not None:
                 self._complete_stopped_tensor_run(state)
                 return
             deadline = state.get("stop_deadline_monotonic")
@@ -706,7 +699,7 @@ class MainWindowTensorRunMixin:
                     process_tree.terminate()
                 if not process_tree.wait_for_quiescence(TENSOR_RUN_TERMINATE_TIMEOUT_S):
                     process_tree.force_kill()
-                if not process_tree.wait_for_quiescence(1.0):
+                if not process_tree.wait_for_quiescence(1.0) or process.poll() is None:
                     state["stop_requested"] = True
                     state["cancelled_by_user"] = True
                     state["stop_phase"] = "force_killed"
