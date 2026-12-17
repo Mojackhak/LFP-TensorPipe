@@ -42,7 +42,7 @@ from joblib import Parallel, delayed
 
 import mne
 
-from ..accelerator import APPLE_SILICON, current
+from ..accelerator import current
 from ..common.timefreq import (
     channel_names_after_picks,
     decimated_times_from_raw,
@@ -834,7 +834,11 @@ def grid(
                 valid_mask,
             )
 
-        execution = current.get()
+        execution = (
+            current.get()
+            if return_task_blocks or (is_gc_call and not return_connectivity_objects)
+            else None
+        )
         accelerated = None
         reference_mask = valid_mask
         epoch_picks = picks
@@ -843,7 +847,6 @@ def grid(
         if (
             execution is not None
             and not raw.info["projs"]
-            and return_task_blocks
             and decim_internal == 1
             and sm_times == 0
             and sm_freqs == 1
@@ -999,12 +1002,23 @@ def grid(
                         verbose=False,
                     )
                     if is_gc_call:
-                        if APPLE_SILICON and epoch_channels == 2:
+                        if epoch_channels == 2:
                             from ..accelerator.morlet import replay_pair_gc
 
                             pad = int(np.floor(conn_kwargs["padding"] * sfreq))
-                            values = replay_pair_gc(epochs, epoch_indices, pad, gc_order)
-                            return {method_inputs[0]: values[:, :, keep_pos_i]}, None
+                            try:
+                                values = replay_pair_gc(
+                                    epochs, epoch_indices, pad, gc_order
+                                )
+                            except RuntimeError as exc:
+                                # A singular later epoch can mask an earlier residual
+                                # error in a batch. Use MNE's epoch order below.
+                                if not str(exc).startswith(
+                                    "the autocovariance matrix is singular"
+                                ):
+                                    raise
+                            else:
+                                return {method_inputs[0]: values[:, :, keep_pos_i]}, None
                         # Each side of a pair has one channel. Preserve its
                         # time-domain rank instead of ranking the taper axis.
                         rank = np.ones(len(epoch_indices[0]), dtype=int)
@@ -1027,7 +1041,7 @@ def grid(
             return data_keep, con
 
         batch = len(events)
-        if execution is not None and return_task_blocks:
+        if execution is not None:
             # A device task can hold all centers at once. The original
             # epoch transform needs one complex row per channel, taper and
             # frequency for every center. Limit that stack to 128 MiB.

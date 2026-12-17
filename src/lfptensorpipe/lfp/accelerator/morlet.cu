@@ -94,86 +94,117 @@ __device__ double sum_warp(double value) {
     return value;
 }
 
-// One warp owns one (time, pair, frequency). The input centers are
-// the CPU planner's retained samples, including gaps and boundary crops.
+// One warp keeps the moments of a short run of retained centers. Reset
+// periodically and on a gap where both edges would cost a full window.
 template <bool phase, bool gc>
 __global__ void statistics(const Complex *coeff, const int *centers, const int2 *pairs, double *out,
                            int *recheck, int fft, int offset, int radius, int frequencies,
-                           int pair_count, int rows, int tapers) {
+                           int pair_count, int times, int tapers, int batch) {
     int job = (blockDim.x * blockIdx.x + threadIdx.x) / 32;
-    if (job >= rows)
+    int groups = (times + batch - 1) / batch;
+    int first = (job % groups) * batch;
+    int pair = (job / groups) % pair_count, bin = job / (groups * pair_count);
+    if (bin >= frequencies)
         return;
     int lane = threadIdx.x % 32;
-    int series = job / frequencies, time = series / pair_count, bin = job % frequencies;
-    int2 ij = pairs[series % pair_count];
-    int start = offset + centers[time] - radius;
-    const Complex *x = coeff + (ij.x * frequencies + bin) * tapers * fft + start;
-    const Complex *y = coeff + (ij.y * frequencies + bin) * tapers * fft + start;
-    double xx = 0, yy = 0, re = 0, im = 0, pr = 0, pi = 0, sign = 0, ab = 0;
+    int2 ij = pairs[pair];
+    const Complex *x = coeff + (ij.x * frequencies + bin) * tapers * fft;
+    const Complex *y = coeff + (ij.y * frequencies + bin) * tapers * fft;
     int length = 2 * radius + 1;
-    bool uncertain = false;
-    for (int i = lane; i < length; i += 32) {
-        // Each kernel carries the concentration weight. Combine the
-        // cross-products at each sample before taking its phase.
-        double u = 0., v = 0., ax = 0., ay = 0.;
-        for (int k = 0; k < tapers; ++k) {
-            Complex a = x[k * fft + i], b = y[k * fft + i];
-            u += a.x * b.x + a.y * b.y;
-            v += a.y * b.x - a.x * b.y;
-            ax += square(a);
-            ay += square(b);
+    int previous = offset + centers[first] - radius;
+    double xx = 0., yy = 0., re = 0., im = 0., pr = 0., pi = 0., sign = 0., ab = 0.;
+    // Bound the lane additions and five shuffle stages at the previous
+    // energy scale. An abrupt level drop can expose subtraction roundoff.
+    double risk = 2. * DBL_EPSILON * (batch * ((length + 31) / 32) + 5) / 1e-10;
+    double peak_x = 0., peak_y = 0., peak_weight = 0.;
+    int ambiguous = 0;
+    bool rebuild = true;
+    for (int t = first; t < min(first + batch, times);) {
+        int start = offset + centers[t] - radius;
+        int step = abs(start - previous);
+        bool reset = rebuild || 2 * step >= length;
+        if (reset) {
+            xx = yy = re = im = pr = pi = sign = ab = 0.;
+            ambiguous = 0;
         }
-        xx += ax;
-        yy += ay;
-        re += u;
-        im += v;
+        int left = min(start, previous);
+        int work = reset ? length : 2 * step;
+        for (int j = lane; j < work; j += 32) {
+            // A reversed pass adds the left edge and removes the right.
+            bool right = j >= step;
+            int sample = reset ? start + j : left + j + (right ? length - step : 0);
+            int delta = reset || (right == (start >= previous)) ? 1 : -1;
+            double u = 0., v = 0., ax = 0., ay = 0.;
+            for (int k = 0; k < tapers; ++k) {
+                Complex a = x[k * fft + sample], b = y[k * fft + sample];
+                u += a.x * b.x + a.y * b.y;
+                v += a.y * b.x - a.x * b.y;
+                ax += square(a);
+                ay += square(b);
+            }
+            xx += delta * ax;
+            yy += delta * ay;
+            re += delta * u;
+            im += delta * v;
+            if (phase) {
+                double mag = sqrt(u * u + v * v);
+                if (mag > 0.) {
+                    pr += delta * (u / mag);
+                    pi += delta * (v / mag);
+                }
+                sign += delta * ((v > 0) - (v < 0));
+                ab += delta * fabs(v);
+                if (!(mag > 0.) || fabs(v) <= DBL_EPSILON * fft * sqrt(ax * ay))
+                    ambiguous += delta;
+            }
+        }
+        previous = start;
+        // Do not feed shuffle results back into the rolling lane sums.
+        double a = sum_warp(xx), b = sum_warp(yy), u = sum_warp(re), v = sum_warp(im);
+        double r, s, votes, weight = 0.;
+        bool uncertain = false;
         if (phase) {
-            double mag = sqrt(u * u + v * v);
-            pr += u / mag;
-            pi += v / mag;
-            sign += (v > 0) - (v < 0);
-            ab += fabs(v);
-            // Recompute on the original epochs if the imaginary sign
-            // is within the accumulated roundoff of a transform.
-            uncertain |= fabs(v) <= DBL_EPSILON * fft * sqrt(ax * ay);
+            r = sum_warp(pr) / length;
+            s = sum_warp(pi) / length;
+            votes = sum_warp(sign);
+            weight = sum_warp(ab);
+            uncertain = sum_warp(ambiguous) != 0.;
         }
-    }
-    xx = sum_warp(xx);
-    yy = sum_warp(yy);
-    re = sum_warp(re);
-    im = sum_warp(im);
-    if (phase) {
-        pr = sum_warp(pr);
-        pi = sum_warp(pi);
-        sign = sum_warp(sign);
-        ab = sum_warp(ab);
-        uncertain = __any_sync(0xffffffff, uncertain);
-    }
-    if (lane != 0)
-        return;
-    if (gc) {
-        double scale = 1. / (double(fft) * fft * length);
-        reinterpret_cast<double4 *>(out)[job] = {xx * scale, yy * scale, re * scale, im * scale};
-    } else {
-        double denom = sqrt(xx * yy);
-        double *values = out + job * (phase ? 6 : 2);
-        values[0] = re / denom;
-        values[1] = im / denom;
-        if (!phase)
-            uncertain = fabs(im) <= DBL_EPSILON * fft * denom;
-        if (phase) {
-            double r = pr / length, s = pi / length;
-            values[2] = sqrt(r * r + s * s);
-            values[3] = fabs(s) / sqrt(1. - r * r);
-            values[4] = fabs(sign / length);
-            values[5] = fabs(im) / ab;
-            // Relative ciPLV error amplifies rounding of the two sums
-            // of unit phasors by up to 1 / (1 - r^2) near phase locking.
-            double precision = 2. * length * DBL_EPSILON / 1e-8;
-            uncertain |= !(1. - r * r > precision) || !isfinite(values[5]);
+        int lost = a < risk * peak_x || b < risk * peak_y ||
+                   (phase && weight < risk * peak_weight);
+        rebuild = !reset && __shfl_sync(0xffffffff, lost, 0);
+        if (rebuild)
+            continue;
+        int time = t++;
+        if (lane != 0)
+            continue;
+        peak_x = reset ? a : fmax(peak_x, a);
+        peak_y = reset ? b : fmax(peak_y, b);
+        if (phase)
+            peak_weight = reset ? weight : fmax(peak_weight, weight);
+        int index = (time * pair_count + pair) * frequencies + bin;
+        if (gc) {
+            double scale = 1. / (double(fft) * fft * length);
+            reinterpret_cast<double4 *>(out)[index] = {a * scale, b * scale, u * scale, v * scale};
+        } else {
+            double denom = sqrt(a * b);
+            double *values = out + index * (phase ? 6 : 2);
+            values[0] = u / denom;
+            values[1] = v / denom;
+            if (phase) {
+                values[2] = sqrt(r * r + s * s);
+                values[3] = fabs(s) / sqrt(1. - r * r);
+                values[4] = fabs(votes / length);
+                values[5] = fabs(v) / weight;
+                // Relative ciPLV error grows as 1 / (1 - r^2) near locking.
+                double precision = 2. * length * DBL_EPSILON / 1e-8;
+                uncertain |= !(1. - r * r > precision) || !(weight > 0.) || !isfinite(values[5]);
+            } else {
+                uncertain = fabs(v) <= DBL_EPSILON * fft * denom;
+            }
+            if (uncertain || !(denom > 0.))
+                atomicExch(recheck + time, 1);
         }
-        if (uncertain || !(denom > 0))
-            atomicExch(recheck + time, 1);
     }
 }
 
@@ -232,7 +263,8 @@ __global__ void granger(const Mat *forward, const Mat *residual, const Complex *
     if (i >= bins * models)
         return;
     int model = i / bins, bin = i % bins;
-    if (!score_model(forward + model, residual[model], z, scores[i], bin, bins, models, order))
+    if (!score_model(forward + model, residual[model], z, scores[i], bin, bins, models, order) ||
+        !(fmin(scores[i].x, scores[i].y) > DBL_EPSILON * (bins + order)))
         atomicExch(recheck + model, 1);
 }
 
@@ -257,6 +289,12 @@ extern "C" TENSOR_EXPORT int spectral_blocks(
     try {
         int models = pair_count * times;
         int rows = models * bins;
+        // Sparse centers need more concurrent warps than overlapping windows.
+        bool overlap = times > 1 && abs(positions[times - 1] - positions[0]) <=
+                                       static_cast<long long>(times - 1) * radius;
+        int batch = overlap ? 32 : 8;
+        int groups = (times + batch - 1) / batch;
+        int grid = blocks(groups * pair_count * bins * 32);
         int filters = bins * tapers;
         int elements = channels * filters * fft;
         int size = mode == 0 ? channels * bins * times : rows * (mode == 2 ? 6 : mode == 4 ? 4 : 2);
@@ -295,10 +333,9 @@ extern "C" TENSOR_EXPORT int spectral_blocks(
             Buffer<Complex> z((order + 1) * bins);
             Buffer<Mat> cov((order + 1) * models), f(order * models), b(order * models),
                 noise(models);
-            statistics<false, true>
-                <<<blocks(rows * 32), 256>>>(transformed.data, centers.data, links.data,
-                                             reinterpret_cast<double *>(spectra.data), recheck.data,
-                                             fft, middle, radius, bins, pair_count, rows, tapers);
+            statistics<false, true><<<grid, 256>>>(
+                transformed.data, centers.data, links.data, reinterpret_cast<double *>(spectra.data),
+                recheck.data, fft, middle, radius, bins, pair_count, times, tapers, batch);
             roots<<<blocks((order + 1) * bins), 256>>>(z.data, bins, (order + 1) * bins);
             autocov<<<blocks(models * (order + 1) * 32), 256>>>(spectra.data, z.data, cov.data,
                                                                 bins, models, order);
@@ -309,17 +346,17 @@ extern "C" TENSOR_EXPORT int spectral_blocks(
                                            order, recheck.data);
         } else if (mode == 4) {
             // The host reconstructs missing HPD matrices on the complete grid.
-            statistics<false, true><<<blocks(rows * 32), 256>>>(
+            statistics<false, true><<<grid, 256>>>(
                 transformed.data, centers.data, links.data, output.data, recheck.data, fft, middle,
-                radius, bins, pair_count, rows, tapers);
+                radius, bins, pair_count, times, tapers, batch);
         } else if (mode == 2) {
-            statistics<true, false><<<blocks(rows * 32), 256>>>(
+            statistics<true, false><<<grid, 256>>>(
                 transformed.data, centers.data, links.data, output.data, recheck.data, fft, middle,
-                radius, bins, pair_count, rows, tapers);
+                radius, bins, pair_count, times, tapers, batch);
         } else {
-            statistics<false, false><<<blocks(rows * 32), 256>>>(
+            statistics<false, false><<<grid, 256>>>(
                 transformed.data, centers.data, links.data, output.data, recheck.data, fft, middle,
-                radius, bins, pair_count, rows, tapers);
+                radius, bins, pair_count, times, tapers, batch);
         }
         check(cudaGetLastError());
         reduced.mark();

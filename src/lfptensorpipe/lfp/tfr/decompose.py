@@ -35,7 +35,6 @@ def _fixed_floor_function(
 
 def _save_time_report(model: Any, report_path: str, page=None):
     """Save the parameter trajectories and fit quality for one epoch and channel."""
-    import matplotlib.pyplot as plt
     from specparam.plts.settings import PARAM_COLORS
     from specparam.plts.templates import plot_params_over_time, plot_text
     from specparam.reports.strings import gen_settings_str, gen_time_results_str
@@ -79,7 +78,16 @@ def _save_time_report(model: Any, report_path: str, page=None):
         fig.savefig(report_path)
         return page
 
-    fig = plt.figure(figsize=(16, 20), layout="none" if single_draw else "constrained")
+    if single_draw:
+        # The native writer runs off the GUI thread. Keep its PDF figure
+        # independent of the application's interactive pyplot backend.
+        from matplotlib.figure import Figure
+
+        fig = Figure(figsize=(16, 20), layout="none")
+    else:
+        import matplotlib.pyplot as plt
+
+        fig = plt.figure(figsize=(16, 20), layout="constrained")
     try:
         if floor_mode:
             if single_draw:
@@ -149,7 +157,8 @@ def _save_time_report(model: Any, report_path: str, page=None):
             )
             return n_windows, fig, axes[0].texts[0], curves
     finally:
-        plt.close(fig)
+        if not single_draw:
+            plt.close(fig)
 
 
 def _make_time_model(settings):
@@ -674,16 +683,24 @@ def decompose(
             from concurrent.futures import ThreadPoolExecutor
             from contextvars import copy_context
 
-            # Matplotlib owns one thread. Retain at most one outstanding
-            # plot and surface its errors before publishing any reports.
-            pending = None
+            # A single writer owns the figure. Allow one waiting channel so
+            # the first PDF does not block independent fitting on the CPU.
+            previous = pending = None
             with ThreadPoolExecutor(max_workers=1) as renderer:
 
-                def submit(draw):
-                    nonlocal pending
-                    page = pending.result() if pending is not None else None
+                def draw_after(prior, draw):
+                    page = prior.result() if prior is not None else None
                     execution.check_cancel()
-                    pending = renderer.submit(copy_context().run, draw, page)
+                    return draw(page)
+
+                def submit(draw):
+                    nonlocal previous, pending
+                    if previous is not None:
+                        previous.result()
+                    execution.check_cancel()
+                    previous, pending = pending, renderer.submit(
+                        copy_context().run, draw_after, pending, draw
+                    )
 
                 results = [_job(*task, submit=submit) for task in tasks]
                 if pending is not None:

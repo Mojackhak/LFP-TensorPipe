@@ -6,8 +6,6 @@ import ctypes as ct
 
 import numpy as np
 
-from . import APPLE_SILICON
-
 
 def fit_batch(execution, model, freq_range, freqs, spectra, *, jobs):
     """Compute a channel's independent fits and return the reconstructed power."""
@@ -70,7 +68,7 @@ def fit_prepared(execution, model, *, jobs):
     while start < windows:
         execution.check_cancel()
         # The coordinator may release slots while this channel is fitting.
-        threads = jobs + (execution.threads - available) if APPLE_SILICON else jobs
+        threads = jobs + (execution.threads - available)
         part = slice(start, start + 96 * threads)
         if fit_spectra(
             hz,

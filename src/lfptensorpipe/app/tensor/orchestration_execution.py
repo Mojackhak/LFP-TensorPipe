@@ -571,33 +571,15 @@ def _execute_device_plans(
     keys = list(independent)
     if connectivity:
         keys.append("connectivity")
-    spare = max(0, slots - len(keys))
-    burst_extra = 0
-    if "burst" in keys:
-        if accelerator.APPLE_SILICON and ("periodic_aperiodic" in keys or connectivity):
-            burst_extra = min(spare, 1)
-        else:
-            burst_extra = min(spare, 3) if "periodic_aperiodic" in keys else spare
-
+    counts = accelerator.plan_threads(keys, slots, gpu=accelerator.gpu_requested())
     plans = {
-        key: accelerator.Execution(key, 1, raise_if_tensor_cancellation_requested)
+        key: accelerator.Execution(
+            key, counts[key], raise_if_tensor_cancellation_requested
+        )
         for key in keys
     }
-    if accelerator.APPLE_SILICON:
-        if len(keys) == 1 and keys[0] == "raw_power":
-            plans["raw_power"].threads = slots
-        if connectivity:
-            available = spare - burst_extra
-            extra = available
-            if "periodic_aperiodic" in keys:
-                extra = 0 if accelerator.gpu_requested() else min(available, 1)
-            plans["connectivity"].threads += extra
-            spare -= extra
-    if burst_extra:
-        plans["burst"].threads += burst_extra
     fit = plans.get("periodic_aperiodic")
     if fit is not None:
-        fit.threads += spare - burst_extra
         plan = independent[fit.plan]
         fit.qc_threshold = plan.runner_kwargs["fit_qc_threshold"]
         if len(keys) > 1:
@@ -712,6 +694,7 @@ def execute_runtime_plans(
         }
         if (
             runtime_plans
+            and process_phase_executor is None
             and accelerator.requested()
             and _connectivity_fast_path_eligible(runtime_plans)
         ):

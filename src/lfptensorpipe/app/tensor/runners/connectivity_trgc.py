@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+from lfptensorpipe.lfp import accelerator
 from lfptensorpipe.lfp.connectivity.gc_csd import TRGC_NOTCH_HANDLING
 from lfptensorpipe.lfp.interp.registry import notch_method
 
-from ..cancellation import BuildTensorCancellationRequested
+from ..cancellation import (
+    BuildTensorCancellationRequested,
+    raise_if_tensor_cancellation_requested,
+)
 from ..task_progress import publish_metric
 
 from copy import deepcopy
@@ -502,10 +506,26 @@ def _compute_trgc_backend_tensor(
             category=RuntimeWarning,
             module=_TRGC_NUMPY_DET_WARNING_MODULE,
         )
-        backend_tensor, backend_metadata = conn_grid(
-            prepared["raw"],
-            **grid_call_kwargs,
-        )
+        # Direct TRGC and the coordinator must use the same estimator.
+        # Keep the direct runner's one-slot contract and any injected grid.
+        token = None
+        if (
+            conn_grid_fn is None
+            and accelerator.current.get() is None
+            and accelerator.requested()
+        ):
+            token = accelerator.current.set(
+                accelerator.Execution(
+                    "connectivity", 1, raise_if_tensor_cancellation_requested
+                )
+            )
+        try:
+            backend_tensor, backend_metadata = conn_grid(
+                prepared["raw"], **grid_call_kwargs
+            )
+        finally:
+            if token is not None:
+                accelerator.current.reset(token)
     backend_tensor4d = _normalize_backend_tensor(
         backend_tensor,
         metric_label=prepared["metric_label"],

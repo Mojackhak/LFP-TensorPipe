@@ -57,3 +57,25 @@ GPU_SUPPORTED = (
 def requested() -> bool:
     """Select the shared native scheduler independently of the GPU switch."""
     return gpu_requested() or native_cpu()
+
+
+def plan_threads(keys, slots: int, *, gpu: bool) -> dict[str, int]:
+    """Initial allocation shared by the scheduler and its read-only preview."""
+    counts = dict.fromkeys(keys, 1)
+    spare = max(0, slots - len(counts))
+    if len(counts) == 1:
+        return dict.fromkeys(counts, slots)
+    if "burst" in counts:
+        shared = "periodic_aperiodic" in counts or "connectivity" in counts
+        extra = min(spare, 1) if shared else spare
+        counts["burst"] += extra
+        spare -= extra
+    if "connectivity" in counts:
+        extra = spare
+        if "periodic_aperiodic" in counts:
+            extra = 0 if gpu else min(spare, 1 if APPLE_SILICON else 3)
+        counts["connectivity"] += extra
+        spare -= extra
+    if "periodic_aperiodic" in counts:
+        counts["periodic_aperiodic"] += spare
+    return counts
