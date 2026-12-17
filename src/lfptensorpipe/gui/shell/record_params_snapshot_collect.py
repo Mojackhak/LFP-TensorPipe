@@ -254,6 +254,7 @@ class MainWindowRecordParamsSnapshotCollectMixin:
         return {
             "selected_source": getattr(self, "_localize_selected_source", None),
             "atlas": self._localize_selected_atlas,
+            "region_assignment": self._localize_region_assignment,
             "selected_regions": list(self._localize_selected_regions),
             "match": match,
         }

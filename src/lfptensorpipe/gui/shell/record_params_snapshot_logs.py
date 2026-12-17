@@ -341,6 +341,10 @@ class MainWindowRecordParamsSnapshotLogsMixin:
             localize_params = payload.get("params")
         if not localize_params:
             return
+        if localize_params.get("region_assignment") == "contact_geometry_overlap":
+            snapshot["localize"]["region_assignment"] = "contact_geometry_overlap"
+        else:
+            snapshot["localize"].pop("region_assignment", None)
         atlas = localize_params.get("atlas")
         if isinstance(atlas, str):
             snapshot["localize"]["atlas"] = atlas

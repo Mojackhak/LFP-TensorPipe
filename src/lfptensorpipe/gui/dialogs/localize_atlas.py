@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from lfptensorpipe.app.config_store import AppConfigStore
+from lfptensorpipe.app.localize.config import ASSIGNMENT_NAMES, POINT, OVERLAP
 
 from .common import (
     QListWidgetItem,
@@ -53,6 +54,7 @@ class LocalizeAtlasDialog(QDialog):
         space: str,
         atlas_names: tuple[str, ...],
         current_atlas: str,
+        region_assignment: str = POINT,
         current_selected_regions: tuple[str, ...],
         region_loader: Callable[[str], tuple[str, ...]],
         config_store: AppConfigStore,
@@ -82,15 +84,45 @@ class LocalizeAtlasDialog(QDialog):
         root.setSpacing(6)
 
         root.addWidget(QLabel("Atlas"))
-        self._atlas_combo.setToolTip("Atlas used by Localize Apply for this record.")
+        self._atlas_combo.setToolTip(
+            "Select the anatomical atlas for the subject's template space."
+        )
         for atlas_name in self._atlas_names:
             self._atlas_combo.addItem(atlas_name, atlas_name)
         self._atlas_combo.currentIndexChanged.connect(self._on_atlas_changed)
         root.addWidget(self._atlas_combo)
 
+        label = QLabel("Region assignment")
+        label.setToolTip(
+            "Choose how channel membership in each selected region is determined."
+        )
+        root.addWidget(label)
+        self._assignment_combo = QComboBox()
+        label.setBuddy(self._assignment_combo)
+        tips = {
+            POINT: "Use the recording contact, reference contact, or midpoint selected in Match to determine region membership.",
+            OVERLAP: "Estimate the volume fraction of each contact inside each selected region using its original dimensions. "
+            "A bipolar channel is assigned when either contact overlaps the region. The channel overlap is the mean of both contact fractions.",
+        }
+        for key, name in ASSIGNMENT_NAMES.items():
+            self._assignment_combo.addItem(name, key)
+            self._assignment_combo.setItemData(
+                self._assignment_combo.count() - 1, tips[key], Qt.ToolTipRole
+            )
+        self._assignment_combo.setCurrentIndex(
+            self._assignment_combo.findData(region_assignment)
+        )
+        self._assignment_combo.setToolTip(tips[region_assignment])
+        self._assignment_combo.currentIndexChanged.connect(
+            lambda i: self._assignment_combo.setToolTip(
+                self._assignment_combo.itemData(i, Qt.ToolTipRole)
+            )
+        )
+        root.addWidget(self._assignment_combo)
+
         root.addWidget(QLabel("Interested Regions"))
         self._region_list.setToolTip(
-            "Select the atlas regions that should generate `{region}_in` columns."
+            "Evaluate each selected region independently. A channel may belong to multiple regions."
         )
         self._region_list.itemChanged.connect(self._on_region_item_changed)
         root.addWidget(self._region_list, stretch=1)
@@ -103,8 +135,8 @@ class LocalizeAtlasDialog(QDialog):
         clear_button = QPushButton("Clear")
         select_all_button.clicked.connect(self._on_select_all)
         clear_button.clicked.connect(self._on_clear)
-        select_all_button.setToolTip("Select every region in the current atlas.")
-        clear_button.setToolTip("Clear all selected regions.")
+        select_all_button.setToolTip("Select all regions in the current atlas.")
+        clear_button.setToolTip("Clear the current region selection.")
         action_layout.addWidget(select_all_button)
         action_layout.addWidget(clear_button)
         action_layout.addStretch(1)
@@ -127,14 +159,14 @@ class LocalizeAtlasDialog(QDialog):
         set_default_button.clicked.connect(self._on_set_default)
         restore_default_button.clicked.connect(self._on_restore_default)
         set_default_button.setToolTip(
-            "Save the current atlas and interested regions as defaults for this space."
+            "Save the atlas, region assignment method, and selected regions as defaults for this template space."
         )
         restore_default_button.setToolTip(
-            "Restore the saved atlas and interested-region defaults for this space."
+            "Restore the saved atlas, region assignment method, and selected regions for this template space."
         )
-        cancel_button.setToolTip("Close without saving atlas changes.")
+        cancel_button.setToolTip("Close without saving changes.")
         self._save_button.setToolTip(
-            "Save the current atlas and interested-region selection for this record."
+            "Save the localization settings for this record. Click Apply to update the results."
         )
         footer_layout.addWidget(set_default_button)
         footer_layout.addWidget(restore_default_button)
@@ -229,6 +261,7 @@ class LocalizeAtlasDialog(QDialog):
                 selected_regions = []
             out[space] = {
                 "atlas": atlas,
+                "region_assignment": raw_entry.get("region_assignment", POINT),
                 "selected_regions": [
                     str(item).strip() for item in selected_regions if str(item).strip()
                 ],
@@ -272,6 +305,7 @@ class LocalizeAtlasDialog(QDialog):
         defaults[self._space] = {
             "atlas": atlas,
             "selected_regions": list(selected_regions),
+            "region_assignment": self._assignment_combo.currentData(),
         }
         payload = dict(payload)
         payload[SPACE_LOCALIZE_DEFAULTS_KEY] = defaults
@@ -293,6 +327,10 @@ class LocalizeAtlasDialog(QDialog):
                 if str(item).strip()
             )
             message = "Defaults restored."
+        method = (entry or {}).get("region_assignment", POINT)
+        self._assignment_combo.setCurrentIndex(
+            max(0, self._assignment_combo.findData(method))
+        )
         atlas_index = self._atlas_combo.findData(atlas) if atlas else -1
         if atlas_index < 0:
             atlas_index = 0
@@ -322,5 +360,6 @@ class LocalizeAtlasDialog(QDialog):
         self._selected_payload = {
             "atlas": atlas,
             "selected_regions": list(selected_regions),
+            "region_assignment": self._assignment_combo.currentData(),
         }
         self.accept()

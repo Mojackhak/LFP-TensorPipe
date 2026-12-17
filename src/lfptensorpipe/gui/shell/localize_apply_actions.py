@@ -46,6 +46,9 @@ class MainWindowLocalizeApplyActionsMixin:
                 space=space or "",
                 atlas=atlas or "",
                 selected_regions=selected_regions,
+                region_assignment=getattr(
+                    self, "_localize_region_assignment", "representative_point"
+                ),
                 source=source,
                 channels=channel_names,
                 paths=self._localize_paths,

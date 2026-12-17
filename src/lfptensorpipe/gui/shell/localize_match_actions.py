@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from lfptensorpipe.app.localize.config import OVERLAP
+
 from lfptensorpipe.gui.shell.common import QDialog
 from lfptensorpipe.app.localize.config import build_lead_signature
 from lfptensorpipe.app.localize.paths import record_channel_fif
@@ -104,6 +106,8 @@ class MainWindowLocalizeMatchActionsMixin:
             channel_names=channels,
             lead_specs=leads,
             current_payload=current_payload,
+            geometry_overlap=getattr(self, "_localize_region_assignment", None)
+            == OVERLAP,
             config_store=self._config_store,
             parent=self,
         )

@@ -339,6 +339,7 @@ class MainWindow(
         self._localize_reconstruction_exists = False
         self._localize_available_atlases: tuple[str, ...] = ()
         self._localize_region_names_by_atlas: dict[str, tuple[str, ...]] = {}
+        self._localize_region_assignment = "representative_point"
         self._localize_selected_atlas: str | None = None
         self._localize_selected_regions: tuple[str, ...] = ()
         self._localize_match_completed = False

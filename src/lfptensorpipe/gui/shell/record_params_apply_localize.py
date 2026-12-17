@@ -20,6 +20,10 @@ class MainWindowRecordParamsApplyLocalizeMixin:
                 self._localize_selected_source = localize["selected_source"]
 
         if "localize.atlas" not in self._record_param_dirty_keys:
+            self._localize_region_assignment = (
+                _nested_get(snapshot, ("localize", "region_assignment"))
+                or "representative_point"
+            )
             atlas = _nested_get(snapshot, ("localize", "atlas"))
             selected_regions = _nested_get(snapshot, ("localize", "selected_regions"))
             if isinstance(atlas, str):

@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 from lfptensorpipe.app.localize.paths import (
     LEAD_DBS,
+    CONTACT_STEM,
     USER_LABELS,
     applied_source,
     localize_match_signature,
@@ -18,7 +19,12 @@ from lfptensorpipe.app.localize.lead_inputs import (
     cached_lead_signature,
     compare_lead_inputs,
 )
-from lfptensorpipe.app.localize.config import moved_representative_channels
+from lfptensorpipe.app.localize.config import (
+    ASSIGNMENT_NAMES,
+    OVERLAP,
+    POINT,
+    moved_representative_channels,
+)
 from lfptensorpipe.app.localize.user_labels import UserLabels, read_labels, save_labels
 from lfptensorpipe.app.runlog_store import read_run_log
 from PySide6.QtWidgets import QDialog
@@ -56,6 +62,7 @@ class MainWindowLocalizeStateMixin:
             ]
             out[space] = {
                 "atlas": atlas,
+                "region_assignment": raw_entry.get("region_assignment", POINT),
                 "selected_regions": selected_regions,
             }
         return out
@@ -132,6 +139,7 @@ class MainWindowLocalizeStateMixin:
         *,
         atlas: str,
         selected_regions: tuple[str, ...] | list[str],
+        assignment: str = POINT,
     ) -> bool:
         context = self._record_context()
         if context is None:
@@ -146,6 +154,7 @@ class MainWindowLocalizeStateMixin:
             existing = {}
         merged = dict(existing)
         _nested_set(merged, ("localize", "atlas"), atlas_name)
+        _nested_set(merged, ("localize", "region_assignment"), assignment)
         _nested_set(merged, ("localize", "selected_regions"), list(normalized_regions))
         wrote = self._write_record_params_payload(
             context,
@@ -155,6 +164,7 @@ class MainWindowLocalizeStateMixin:
         if wrote:
             self._localize_selected_atlas = atlas_name
             self._localize_selected_regions = normalized_regions
+            self._localize_region_assignment = assignment
             self._record_param_dirty_keys.discard("localize.atlas")
             self._record_param_dirty_keys.discard("localize.selected_regions")
         return wrote
@@ -164,6 +174,7 @@ class MainWindowLocalizeStateMixin:
         *,
         atlas: str,
         selected_regions: tuple[str, ...] | list[str],
+        assignment: str = POINT,
         match_payload: dict[str, Any],
     ) -> bool:
         context = self._record_context()
@@ -179,6 +190,7 @@ class MainWindowLocalizeStateMixin:
             existing = {}
         merged = dict(existing)
         _nested_set(merged, ("localize", "atlas"), atlas_name)
+        _nested_set(merged, ("localize", "region_assignment"), assignment)
         _nested_set(merged, ("localize", "selected_regions"), list(normalized_regions))
         _nested_set(merged, ("localize", "match"), dict(match_payload))
         wrote = self._write_record_params_payload(
@@ -189,6 +201,7 @@ class MainWindowLocalizeStateMixin:
         if wrote:
             self._localize_selected_atlas = atlas_name
             self._localize_selected_regions = normalized_regions
+            self._localize_region_assignment = assignment
             self._localize_match_payload = dict(match_payload)
             self._localize_match_completed = bool(match_payload.get("completed", False))
             self._record_param_dirty_keys.discard("localize.atlas")
@@ -248,8 +261,7 @@ class MainWindowLocalizeStateMixin:
         selected = len(self._localize_selected_regions) if atlas else 0
         self._localize_atlas_summary_label.setText(f"{selected}/{total} regions")
         self._localize_atlas_summary_label.setToolTip(
-            "Saved interested-region count for the current Localize atlas config. "
-            f"Current: {selected}/{total}."
+            f"Selected atlas: {atlas or '—'}\nRegion assignment: {ASSIGNMENT_NAMES.get(self._localize_region_assignment, '—')}\nSelected regions: {selected}/{total}"
         )
 
     def _refresh_localize_controls(self) -> None:
@@ -266,6 +278,7 @@ class MainWindowLocalizeStateMixin:
         self._localize_region_names_by_atlas = {}
         self._localize_selected_atlas = None
         self._localize_selected_regions = ()
+        self._localize_region_assignment = POINT
         if self._space_value_edit is not None:
             self._space_value_edit.setText("")
         if self._localize_elmodel_edit is not None:
@@ -311,6 +324,9 @@ class MainWindowLocalizeStateMixin:
             if ok:
                 self._localize_selected_atlas, self._localize_selected_regions = (
                     self._localize_atlas_config(settings)
+                )
+                self._localize_region_assignment = (
+                    _nested_get(settings, ("localize", "region_assignment")) or POINT
                 )
                 match = _nested_get(settings, ("localize", "match"))
                 if isinstance(match, dict):
@@ -528,14 +544,28 @@ class MainWindowLocalizeStateMixin:
             )
         )
         names = {LEAD_DBS: "Lead-DBS", USER_LABELS: "User Labels"}
-        active_ready = bool(active and source_files_ready(root, active))
+        applied = receipts.get(active, {})
+        active_ready = bool(active and source_files_ready(root, active, applied))
         active_text = names.get(active, "—")
         compact_name = {LEAD_DBS: "Lead-DBS", USER_LABELS: "User"}.get(active, "—")
         if active and not active_ready:
             active_text += " (not ready)"
             compact_name += " ⚠"
         self._localize_active_label.setText(f"Active: {compact_name}")
-        self._localize_active_label.setToolTip(f"Applied label source: {active_text}")
+        self._localize_orientation_warning.setVisible(
+            bool(
+                active == LEAD_DBS
+                and active_ready
+                and applied.get("unconfirmed_orientation")
+            )
+        )
+        active_tip = f"Applied label source: {active_text}"
+        if active == LEAD_DBS:
+            active_tip += (
+                f"\nRegion assignment: {ASSIGNMENT_NAMES.get(applied.get('region_assignment', POINT), '—')}"
+                f"\nAtlas: {applied.get('atlas', '—')}"
+            )
+        self._localize_active_label.setToolTip(active_tip)
         self._localize_active_label.setAccessibleName(f"Applied label source: {active_text}")
         self._localize_labels_summary.setText(
             f"{len(draft.assessed)}/{len(channels)} assessed"
@@ -549,11 +579,15 @@ class MainWindowLocalizeStateMixin:
         )
         self._localize_match_button.setEnabled(can_match)
         self._localize_match_button.setToolTip(
-            "Map record channels to contacts." if can_match else lead_reason
+            "Map recording and reference contacts to each channel and select its representative coordinate."
+            if can_match
+            else lead_reason
         )
         self._localize_atlas_button.setEnabled(can_atlas)
         self._localize_atlas_button.setToolTip(
-            "Choose an atlas and regions." if can_atlas else lead_reason
+            "Select an atlas, a region assignment method, and the regions to evaluate."
+            if can_atlas
+            else lead_reason
         )
         self._localize_import_button.setEnabled(bool(can_match and can_atlas))
         self._localize_export_button.setEnabled(
@@ -588,16 +622,22 @@ class MainWindowLocalizeStateMixin:
                 ).is_dir()
                 and geometry_csv
                 and geometry_csv.is_file()
+                and (
+                    lead_receipt.get("region_assignment") != OVERLAP
+                    or (root / (CONTACT_STEM + ".pkl")).is_file()
+                )
             )
         )
         selected_ready = options.get(selected, False) and not log_error
         saved = receipts.get(selected, {})
         reusable = False
-        if selected_ready and saved and source_files_ready(root, selected):
+        if selected_ready and saved and source_files_ready(root, selected, saved):
             if selected == USER_LABELS:
                 reusable = saved.get("label_signature") == draft.signature(channels)
             elif (
-                saved.get("space") == space
+                saved.get("region_assignment", POINT)
+                == self._localize_region_assignment
+                and saved.get("space") == space
                 and saved.get("atlas") == atlas
                 and saved.get("match_signature") == mapping
                 and not moved_representative_channels(
@@ -619,6 +659,7 @@ class MainWindowLocalizeStateMixin:
                         self._localize_paths,
                         mapping,
                         preview=True,
+                        region_assignment=self._localize_region_assignment,
                     )
                     reusable = same_geometry and same_masks
                     expected = self._localize_match_payload.get("lead_signature")
@@ -644,9 +685,15 @@ class MainWindowLocalizeStateMixin:
             bool(writable and selected_ready and not current)
         )
         if current:
-            tip = "Up to date."
+            tip = "The applied localization matches the current settings and inputs."
         elif reusable:
             tip = "Use existing " + names[selected] + " result."
+        elif selected_ready and selected == LEAD_DBS:
+            tip = (
+                "Calculate contact and channel overlap with each selected region using the original contact geometry."
+                if self._localize_region_assignment == OVERLAP
+                else "Assign each channel to selected regions using its representative coordinate."
+            )
         elif selected_ready:
             tip = "Apply saved " + names[selected] + " settings."
         else:

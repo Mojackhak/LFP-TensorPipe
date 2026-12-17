@@ -61,7 +61,7 @@ def _build_localize_panel(self) -> QGroupBox:
     self._localize_atlas_button = QPushButton("Configure...")
     self._localize_atlas_button.clicked.connect(self._on_localize_atlas_configure)
     self._localize_atlas_button.setToolTip(
-        "Choose the atlas and interested regions for this record."
+        "Select an atlas, a region assignment method, and the regions to evaluate."
     )
     self._localize_atlas_summary_label = QLabel("0/0 regions selected")
     self._localize_atlas_summary_label.setToolTip(
@@ -74,7 +74,9 @@ def _build_localize_panel(self) -> QGroupBox:
     self._localize_import_button = menu.addAction("Import Configs...")
     self._localize_export_button = menu.addAction("Export Configs...")
     config_button.setMenu(menu)
-    config_button.setToolTip("Import or export the Lead-DBS match and atlas config.")
+    config_button.setToolTip(
+        "Import or export contact mappings, atlas selection, region assignment, and selected regions."
+    )
     self._localize_configs_button = config_button
     self._contact_viewer_button = QPushButton("Contact Viewer")
     self._localize_apply_button.setToolTip(
@@ -87,7 +89,7 @@ def _build_localize_panel(self) -> QGroupBox:
         "Export saved Localize atlas and match config for the current record."
     )
     self._contact_viewer_button.setToolTip(
-        "Open Contact Viewer with current atlas and representative CSV."
+        "View the applied Lead-DBS localization, representative coordinates, and available contact geometry in MNI space."
     )
     self._localize_apply_button.clicked.connect(self._on_localize_apply)
     self._localize_import_button.triggered.connect(self._on_localize_import_config)
@@ -154,6 +156,16 @@ def _build_localize_panel(self) -> QGroupBox:
     source_row.addWidget(QLabel("Source"))
     source_row.addWidget(self._localize_source_combo)
     source_row.addWidget(self._localize_active_label)
+    self._localize_orientation_warning = QLabel("⚠")
+    self._localize_orientation_warning.setStyleSheet("color: #E5AC00;")
+    warning = (
+        "The reconstructed orientation was used for directional contacts, "
+        "but its source could not be confirmed. Review the electrode orientation in Lead-DBS."
+    )
+    self._localize_orientation_warning.setToolTip(warning)
+    self._localize_orientation_warning.setAccessibleName(warning)
+    self._localize_orientation_warning.hide()
+    source_row.addWidget(self._localize_orientation_warning)
     source_row.addStretch()
     grid.addLayout(source_row, 3, 0, 1, 2)
 

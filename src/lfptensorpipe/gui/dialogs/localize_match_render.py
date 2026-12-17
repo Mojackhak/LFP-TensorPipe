@@ -23,9 +23,9 @@ REPRESENTATIVE_LABELS = {
 }
 
 REPRESENTATIVE_TOOLTIPS = {
-    "Anode": "Use the recording contact's coordinate.",
-    "Cathode": "Use the reference contact's coordinate.",
-    "Mid": "Use the midpoint between the recording and reference contacts.",
+    "Anode": "Use the recording contact's MNI coordinate.",
+    "Cathode": "Use the reference contact's MNI coordinate.",
+    "Mid": "Use the midpoint calculated in native space and mapped to MNI space.",
 }
 
 

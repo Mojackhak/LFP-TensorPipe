@@ -60,6 +60,7 @@ class LocalizeMatchDialog(QDialog):
         channel_names: tuple[str, ...],
         lead_specs: list[dict[str, Any]],
         current_payload: dict[str, Any] | None = None,
+        geometry_overlap: bool = False,
         config_store: AppConfigStore | None = None,
         parent: QWidget | None = None,
     ) -> None:
@@ -157,13 +158,13 @@ class LocalizeMatchDialog(QDialog):
         special_layout.addWidget(QLabel("Reference only"))
         case_button = QPushButton("Case")
         case_button.clicked.connect(lambda: self._on_contact_clicked("case", True))
-        case_button.setToolTip(
-            "Reference contact option. Select the recording contact first."
-        )
         ground_button = QPushButton("Ground")
         ground_button.clicked.connect(lambda: self._on_contact_clicked("ground", True))
+        case_button.setToolTip(
+            "Use the stimulator case as the reference. Only the recording contact contributes to anatomical localization."
+        )
         ground_button.setToolTip(
-            "Reference contact option. Select the recording contact first."
+            "Use ground as the reference. Only the recording contact contributes to anatomical localization."
         )
         special_layout.addWidget(case_button)
         special_layout.addWidget(ground_button)
@@ -196,7 +197,10 @@ class LocalizeMatchDialog(QDialog):
         self._rep_combo = QComboBox()
         self._rep_combo.currentIndexChanged.connect(self._on_rep_coord_changed)
         self._rep_combo.setToolTip(
-            "Representative coordinate exported for this channel."
+            "Select the coordinate used for channel display and spatial analysis. "
+            "Region membership is determined independently from contact geometry."
+            if geometry_overlap
+            else "Select the coordinate used for channel location and anatomical region assignment."
         )
         right_layout.addWidget(self._rep_combo, 3, 1)
         self._bind_button = QPushButton("Bind/Update")

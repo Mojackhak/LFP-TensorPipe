@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 
 from lfptensorpipe.app.localize.config import (
+    POINT,
+    region_assignment,
     build_lead_signature,
     normalize_localize_lead_signature,
     normalize_localize_match_payload,
@@ -43,15 +45,15 @@ class MainWindowLocalizeConfigMixin:
 
     _normalize_localize_match_payload = staticmethod(normalize_localize_match_payload)
 
-    def _resolve_localize_dialog_seed(self) -> tuple[str, tuple[str, ...]]:
+    def _resolve_localize_dialog_seed(self) -> tuple[str, tuple[str, ...], str]:
         atlas_names = self._localize_available_atlases
         if not atlas_names:
-            return "", ()
+            return "", (), POINT
 
         current_atlas = self._localize_selected_atlas
         if current_atlas in atlas_names:
             selected_regions = self._localize_selected_regions
-            return current_atlas, selected_regions
+            return current_atlas, selected_regions, self._localize_region_assignment
 
         defaults = self._load_localize_defaults().get(
             self._localize_inferred_space or ""
@@ -70,7 +72,7 @@ class MainWindowLocalizeConfigMixin:
         )
         if not normalized_regions:
             normalized_regions = self._localize_region_names_for_atlas(default_atlas)
-        return default_atlas, normalized_regions
+        return default_atlas, normalized_regions, region_assignment(defaults or {})
 
     def _load_current_localize_lead_signature(
         self,
@@ -178,11 +180,14 @@ class MainWindowLocalizeConfigMixin:
             )
             return
 
-        current_atlas, current_regions = self._resolve_localize_dialog_seed()
+        current_atlas, current_regions, assignment = (
+            self._resolve_localize_dialog_seed()
+        )
         dialog = self._create_localize_atlas_dialog(
             space=self._localize_inferred_space,
             atlas_names=self._localize_available_atlases,
             current_atlas=current_atlas,
+            region_assignment=assignment,
             current_selected_regions=current_regions,
             region_loader=self._localize_region_names_for_atlas,
             config_store=self._config_store,
@@ -196,6 +201,7 @@ class MainWindowLocalizeConfigMixin:
         if not atlas:
             return
         if not self._save_localize_atlas_config(
+            assignment=region_assignment(payload),
             atlas=atlas,
             selected_regions=selected_regions,
         ):
@@ -252,6 +258,9 @@ class MainWindowLocalizeConfigMixin:
             "localize": {
                 "atlas": atlas,
                 "selected_regions": list(self._localize_selected_regions),
+                "region_assignment": getattr(
+                    self, "_localize_region_assignment", POINT
+                ),
                 "match": match_payload,
                 "lead_signature": lead_signature,
             },
@@ -259,7 +268,7 @@ class MainWindowLocalizeConfigMixin:
 
     def _normalize_localize_import_payload(
         self,
-    ) -> tuple[str, tuple[str, ...], dict[str, Any], list[str]]:
+    ) -> tuple[str, tuple[str, ...], dict[str, Any], list[str], str]:
         context = self._record_context()
         if context is None:
             raise ValueError("Select project, subject, and record first.")
@@ -278,7 +287,7 @@ class MainWindowLocalizeConfigMixin:
         warnings: list[str] = []
         atlas = str(localize_node.get("atlas", "")).strip()
         if atlas not in self._localize_available_atlases:
-            default_atlas, _ = self._resolve_localize_dialog_seed()
+            default_atlas, _, _ = self._resolve_localize_dialog_seed()
             if not default_atlas:
                 raise ValueError(
                     "Imported Localize atlas is unavailable and no safe default exists."
@@ -358,7 +367,13 @@ class MainWindowLocalizeConfigMixin:
                 "atlas": atlas,
             }
         )
-        return atlas, selected_regions, match_payload, warnings
+        return (
+            atlas,
+            selected_regions,
+            match_payload,
+            warnings,
+            region_assignment(localize_node),
+        )
 
     def _on_localize_export_config(self) -> None:
         context = self._record_context()
@@ -396,7 +411,7 @@ class MainWindowLocalizeConfigMixin:
             )
             return
         try:
-            atlas, selected_regions, match_payload, warnings = (
+            atlas, selected_regions, match_payload, warnings, assignment = (
                 self._normalize_localize_import_payload()
             )
         except ValueError as exc:
@@ -428,6 +443,7 @@ class MainWindowLocalizeConfigMixin:
             return
 
         if not self._save_localize_draft(
+            assignment=assignment,
             atlas=atlas,
             selected_regions=selected_regions,
             match_payload=match_payload,
