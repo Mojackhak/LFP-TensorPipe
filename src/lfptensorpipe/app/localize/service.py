@@ -6,8 +6,6 @@ from concurrent.futures import Future, TimeoutError as FutureTimeoutError
 from dataclasses import dataclass
 from pathlib import Path
 from queue import Empty, SimpleQueue
-import subprocess
-import sys
 import threading
 import time
 from typing import Any, Callable
@@ -49,7 +47,6 @@ from .reconstruction import (
 )
 from .viewer import (
     can_open_contact_viewer as _can_open_contact_viewer_impl,
-    default_contact_viewer_launcher as _default_contact_viewer_launcher_impl,
     launch_contact_viewer as _launch_contact_viewer_impl,
 )
 
@@ -774,23 +771,6 @@ def can_open_contact_viewer(paths: LocalizePaths) -> tuple[bool, str]:
     return _can_open_contact_viewer_impl(paths)
 
 
-def _default_contact_viewer_launcher(
-    csv_path: Path,
-    atlas: str,
-    paths: LocalizePaths,
-    *,
-    python_exec: str | None = None,
-    popen: Callable[..., Any] | None = None,
-) -> None:
-    _default_contact_viewer_launcher_impl(
-        csv_path,
-        atlas,
-        paths,
-        python_exec=python_exec or sys.executable,
-        popen=popen or subprocess.Popen,
-    )
-
-
 def launch_contact_viewer(
     *,
     project_root: Path,
@@ -808,7 +788,6 @@ def launch_contact_viewer(
         paths=paths,
         launcher=launcher,
         can_open_contact_viewer_fn=can_open_contact_viewer,
-        default_launcher_fn=_default_contact_viewer_launcher,
     )
 
 

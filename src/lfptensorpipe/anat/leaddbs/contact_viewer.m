@@ -1,95 +1,90 @@
-function contact_viewer(csv_path, atlas_name)
+function contact_viewer(csv_path, atlas_name, vertices, faces, identity)
 %CONTACT_VIEWER Visualize contact coordinates in MNI space on a Lead-DBS atlas.
 %
-% contact_viewer(csv_path, atlas_name)
-%
-% Inputs
-% ------
-% csv_path
-%   Path to the CSV exported by lead.py (df_loc), containing MNI_x/y/z.
-% atlas_name
-%   Lead-DBS atlas name (used by ea_mnifigure).
-%
-
-if nargin < 1 || isempty(csv_path)
-    error('csv_path is required.');
-end
-if nargin < 2 || isempty(atlas_name)
-    error('atlas_name is required.');
+% Optional MNI surface vertices and one-based faces belong to the applied result.
+if nargin < 3
+    vertices = [];
+    faces = [];
+    identity = '';
 end
 
-% Open viewer with atlas
-try
-    ea_mnifigure(atlas_name);
-catch
-    ea_mnifigure; % fallback if atlas name unsupported
+% Bring an already open result to the front without rendering the atlas again.
+key = {csv_path, atlas_name, identity};
+for fig = findall(groot, 'Type', 'figure', 'Tag', 'LFPTensorPipeContacts')'
+    if isequal(getappdata(fig, 'Result'), key)
+        atlasFig = getappdata(fig, 'AtlasFigure');
+        if isgraphics(atlasFig)
+            figure(atlasFig);
+            figure(fig);
+            return;
+        end
+    end
 end
 
-main_fig = gcf;
-main_ax = gca;
-
-% Add contact coordinates
 T = readtable(csv_path);
-var_names = T.Properties.VariableNames;
-x_col = resolve_var_name(var_names, {'MNI_x', 'mni_x'});
-y_col = resolve_var_name(var_names, {'MNI_y', 'mni_y'});
-z_col = resolve_var_name(var_names, {'MNI_z', 'mni_z'});
-coords = [T.(x_col), T.(y_col), T.(z_col)];
+coords = T{:, {'mni_x','mni_y','mni_z'}};
 coords(any(isnan(coords),2),:) = [];
-
+main_fig = ea_mnifigure(atlas_name);
+main_ax = main_fig.CurrentAxes;
+hold(main_ax, 'on');
 radius = 0.127;
-n = 100;
 color = [0.4, 1, 1];
+h_spheres = add_spheres(main_ax, coords, radius, color);
+if ~isempty(vertices)
+    h_geometry = patch(main_ax,'Faces', faces, 'Vertices', vertices, ...
+        'FaceColor', [1 .67 .2], 'EdgeColor', 'none', 'FaceAlpha', 0.7);
+end
 
-% draw in main axes
-axes(main_ax);
-h_spheres = add_spheres(coords, radius, n, 'FaceColor', color);
+qc_fig = figure('Name', 'Contact Display', 'Tag', 'LFPTensorPipeContacts', ...
+    'NumberTitle', 'off', 'MenuBar', 'none', 'ToolBar', 'none', ...
+    'Units', 'pixels', 'Position', [100 100 285 202]);
+setappdata(qc_fig,'Result',key);
+setappdata(qc_fig,'AtlasFigure',main_fig);
+addlistener(main_fig, 'ObjectBeingDestroyed', @close_controls);
+uicontrol(qc_fig,'Style','checkbox','String','Representative points', ...
+    'Value',1,'Position',[12 166 249 28],'Callback',@toggle_points, ...
+    'TooltipString','Show the representative MNI coordinates selected for each channel.');
+uicontrol(qc_fig,'Style','text','String','Radius','Position',[8 136 55 18]);
+radiusTip = 'Adjust the display radius of representative points in millimeters.';
+radius_slider = uicontrol(qc_fig,'Style','slider','Min',0.01,'Max',1, ...
+    'Value',radius,'Position',[65 135 140 22],'Callback',@onRadiusChange, ...
+    'TooltipString',radiusTip);
+radius_edit = uicontrol(qc_fig,'Style','edit','String',sprintf('%.3f',radius), ...
+    'Position',[211 134 64 23],'Callback',@onRadiusEdit,'TooltipString',radiusTip);
+uicontrol(qc_fig,'Style','pushbutton','String','Pick Color','Position',[10 99 126 27], ...
+    'Callback',@onPickColor,'TooltipString','Choose the display color of representative points.');
+if ~isempty(vertices)
+    uicontrol(qc_fig,'Style','checkbox','String','Contact geometry', ...
+        'Value',1,'Position',[12 57 249 28],'Callback',@toggle_geometry, ...
+        'TooltipString','Show the reconstructed contact envelopes mapped to MNI space.');
+    uicontrol(qc_fig,'Style','text','String','Opacity','Position',[8 23 55 18]);
+    opacity_value = uicontrol(qc_fig,'Style','text','String','0.70','Position',[211 23 64 18]);
+    uicontrol(qc_fig,'Style','slider','Min',0,'Max',1,'Value',0.7, ...
+        'Position',[65 22 140 22],'Callback',@change_opacity, ...
+        'TooltipString','Adjust contact geometry transparency without changing overlap calculations.');
+end
+drawnow;
 
-% Separate small QC window
-qc_fig = figure('Name', 'Sphere', ...
-    'NumberTitle', 'off', ...
-    'MenuBar', 'none', ...
-    'ToolBar', 'none', ...
-    'Units', 'pixels', ...
-    'Position', [100 100 260 140]);
+    function close_controls(~,~)
+        if isgraphics(qc_fig), delete(qc_fig); end
+    end
 
-panel = uipanel('Parent', qc_fig, ...
-    'Title', 'Sphere', ...
-    'Units', 'normalized', ...
-    'Position', [0.05 0.08 0.9 0.88]);
+    function toggle_points(src,~)
+        set(h_spheres,'Visible',matlab.lang.OnOffSwitchState(src.Value));
+    end
 
-uicontrol('Parent', panel, 'Style', 'text', ...
-    'String', 'Radius', ...
-    'Units', 'normalized', ...
-    'HorizontalAlignment', 'left', ...
-    'Position', [0.06 0.62 0.4 0.2]);
+    function toggle_geometry(src,~)
+        set(h_geometry,'Visible',matlab.lang.OnOffSwitchState(src.Value));
+    end
 
-radius_slider = uicontrol('Parent', panel, 'Style', 'slider', ...
-    'Min', 0.01, 'Max', 1.0, 'Value', radius, ...
-    'Units', 'normalized', ...
-    'Position', [0.06 0.48 0.88 0.15], ...
-    'Callback', @onRadiusChange);
-
-radius_edit = uicontrol('Parent', panel, 'Style', 'edit', ...
-    'String', sprintf('%.3f', radius), ...
-    'Units', 'normalized', ...
-    'Position', [0.60 0.66 0.34 0.2], ...
-    'Callback', @onRadiusEdit);
-
-uicontrol('Parent', panel, 'Style', 'pushbutton', ...
-    'String', 'Pick Color', ...
-    'Units', 'normalized', ...
-    'Position', [0.06 0.15 0.88 0.22], ...
-    'Callback', @onPickColor);
+    function change_opacity(src,~)
+        h_geometry.FaceAlpha = src.Value;
+        opacity_value.String = sprintf('%.2f',src.Value);
+    end
 
     function update_spheres()
-        if isgraphics(h_spheres)
-            delete(h_spheres);
-        end
-        if isgraphics(main_fig)
-            figure(main_fig);
-            axes(main_ax);
-            h_spheres = add_spheres(coords, radius, n, 'FaceColor', color);
+        if ~isempty(h_spheres)
+            h_spheres.Vertices = h_spheres.UserData.centers + radius*h_spheres.UserData.unit;
         end
     end
 
@@ -116,47 +111,23 @@ uicontrol('Parent', panel, 'Style', 'pushbutton', ...
         c = uisetcolor(color, 'Pick sphere color');
         if isequal(size(c), [1 3])
             color = c;
-            update_spheres();
+            set(h_spheres,'FaceColor',color);
         end
     end
 
 end
 
-function resolved = resolve_var_name(var_names, candidates)
-% Resolve coordinate column names with case/legacy compatibility.
-resolved = '';
-for i = 1:numel(candidates)
-    idx = strcmp(var_names, candidates{i});
-    if any(idx)
-        resolved = var_names{find(idx, 1, 'first')};
-        return;
-    end
-end
-for i = 1:numel(candidates)
-    idx = strcmpi(var_names, candidates{i});
-    if any(idx)
-        resolved = var_names{find(idx, 1, 'first')};
-        return;
-    end
-end
-error('Missing coordinate column. Expected one of: %s', strjoin(candidates, ', '));
-end
-
-function h = add_spheres(centers, radius, n, varargin)
+function h = add_spheres(ax, centers, radius, color)
 % centers: [N x 3] (mm, same space as atlas mesh)
-% radius : scalar (mm)
-% n      : sphere mesh resolution
-% varargin: passed to patch
+% radius : display radius (mm)
 
 if isempty(centers)
     h = gobjects(0, 1);
     return;
 end
-if nargin < 3 || isempty(n), n = 12; end
-if nargin < 2, error('Need centers and radius'); end
 
 % base unit sphere -> triangles
-[X, Y, Z] = sphere(n);
+[X, Y, Z] = sphere(32);
 [F0, V0] = surf2patch(X * radius, Y * radius, Z * radius, 'triangles');
 nv = size(V0, 1);
 nf = size(F0, 1);
@@ -172,9 +143,8 @@ for i = 1:k
     F(fi, :) = F0 + (i - 1) * nv;
 end
 
-hold on
-h = patch('Faces', F, 'Vertices', V, ...
-          'FaceColor', [1 1 1], 'EdgeColor', 'none', ...
-          'FaceAlpha', 1, varargin{:});
-lighting gouraud; material dull; camlight('headlight');
+h = patch(ax, 'Faces', F, 'Vertices', V, ...
+          'FaceColor', color, 'EdgeColor', 'none');
+h.UserData = struct('centers', repelem(centers,nv,1), 'unit', repmat(V0/radius,k,1));
+lighting(ax, 'gouraud'); material(ax,'dull'); camlight(ax, 'headlight');
 end

@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from lfptensorpipe.matlab import ensure_matlab_engine
+from .viewer import display_contacts
 
 CONTACT_VIEWER_ENTRYPOINT = "contact_viewer"
 CONTACT_VIEWER_STARTUP_TIMEOUT_SEC = 15.0
@@ -79,7 +80,7 @@ def run_worker(
                 f"MATLAB function `{CONTACT_VIEWER_ENTRYPOINT}` not found on path. "
                 "Ensure `src/lfptensorpipe/anat/leaddbs` is available."
             )
-        eng.feval(CONTACT_VIEWER_ENTRYPOINT, str(csv_path), atlas, nargout=0)
+        display_contacts(eng, csv_path, atlas)
         eng.eval(CONTACT_VIEWER_WAIT_SCRIPT, nargout=0)
     finally:
         eng.quit()

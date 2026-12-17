@@ -3,17 +3,20 @@
 from __future__ import annotations
 
 from pathlib import Path
-import subprocess
-import sys
 from typing import Any, Callable
 
-from lfptensorpipe.desktop_runtime import (
-    LOCALIZE_VIEWER_WORKER_FLAG,
-    LOCALIZE_VIEWER_WORKER_MODULE,
-    build_worker_command,
-)
+import numpy as np
 
-from .paths import localize_representative_csv_path
+from lfptensorpipe.app.runlog_store import read_run_log
+from lfptensorpipe.io.pkl_io import load_pkl
+
+from .config import OVERLAP
+from .paths import (
+    CONTACT_STEM,
+    LEAD_DBS,
+    localize_representative_csv_path,
+    source_results,
+)
 
 
 def can_open_contact_viewer(paths: Any) -> tuple[bool, str]:
@@ -24,31 +27,37 @@ def can_open_contact_viewer(paths: Any) -> tuple[bool, str]:
     return True, "Contact viewer preconditions are satisfied."
 
 
-def default_contact_viewer_launcher(
-    csv_path: Path,
-    atlas: str,
-    paths: Any,
-    *,
-    python_exec: str = sys.executable,
-    popen: Callable[..., Any] = subprocess.Popen,
-    build_command_fn: Callable[..., list[str]] = build_worker_command,
-) -> None:
-    cmd = build_command_fn(
-        module_name=LOCALIZE_VIEWER_WORKER_MODULE,
-        embedded_flag=LOCALIZE_VIEWER_WORKER_FLAG,
-        worker_args=[
-            "--csv-path",
-            str(csv_path),
-            "--atlas",
-            atlas,
-            "--leaddbs-dir",
-            str(paths.leaddbs_dir),
-            "--matlab-root",
-            str(paths.matlab_root),
-        ],
-        python_exec=python_exec,
+def display_contacts(eng, csv_path: Path, atlas: str) -> None:
+    """Pass only the applied result's small display mesh across the Engine bridge."""
+    receipt = source_results(
+        read_run_log(csv_path.parent / "lfptensorpipe_log.json")
+    ).get(LEAD_DBS, {})
+    identity = str(receipt.get("result_generation_id", ""))
+    vertices, faces = [], []
+    if receipt.get("region_assignment") == OVERLAP:
+        import matlab
+
+        path = csv_path.with_name(CONTACT_STEM + ".pkl")
+        surfaces = load_pkl(path).attrs["surfaces"]
+        offset = 1
+        for v, f in surfaces.values():
+            vertices.append(v)
+            faces.append(f + offset)
+            offset += len(v)
+        vertices = matlab.double(np.concatenate(vertices).tolist())
+        faces = matlab.double(np.concatenate(faces).tolist())
+        identity += str(path.stat().st_mtime_ns)
+    eng.feval(
+        "contact_viewer", str(csv_path), atlas, vertices, faces, identity, nargout=0
     )
-    popen(cmd, start_new_session=True)
+
+
+def default_contact_viewer_launcher(csv_path: Path, atlas: str, paths: Any) -> None:
+    from .service import submit_matlab_task
+
+    submit_matlab_task(
+        paths, lambda eng: display_contacts(eng, csv_path, atlas)
+    ).result()
 
 
 def launch_contact_viewer(
@@ -79,4 +88,4 @@ def launch_contact_viewer(
         run_launcher(csv_path, atlas, paths)
     except Exception as exc:
         return False, f"Contact Viewer launch failed: {exc}"
-    return True, "Contact Viewer launched in independent process."
+    return True, "Contact Viewer opened."
