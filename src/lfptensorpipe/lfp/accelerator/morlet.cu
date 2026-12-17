@@ -242,9 +242,15 @@ int blocks(int count) {
 
 } // namespace
 
+#ifdef _WIN32
+#define TENSOR_EXPORT __declspec(dllexport)
+#else
+#define TENSOR_EXPORT __attribute__((visibility("default")))
+#endif
+
 // No CUDA pointers escape this call. Host arrays have already been
 // converted to contiguous dtype-specific buffers at the Python boundary.
-extern "C" __declspec(dllexport) int spectral_blocks(
+extern "C" TENSOR_EXPORT int spectral_blocks(
     const double *input, const Complex *waves, const int *positions, const int2 *pairs,
     int channels, int samples, int bins, int width, int fft, int times, int pair_count, int radius,
     int mode, int order, int tapers, double *result, int *ambiguous, float *timing, char *error) {

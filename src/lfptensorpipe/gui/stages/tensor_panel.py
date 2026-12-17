@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from typing import Any
 
 from lfptensorpipe.lfp.accelerator import APPLE_SILICON, GPU_SUPPORTED, gpu_requested
@@ -306,6 +307,7 @@ def _build_tensor_actions_block(self) -> QGroupBox:
         "Mask BAD/EDGE annotations and extend both sides by each frequency's analysis-kernel time support."
     )
     self._tensor_gpu_checkbox = QCheckBox("GPU")
+    self._tensor_gpu_checkbox.setEnabled(GPU_SUPPORTED)
     self._tensor_gpu_checkbox.setChecked(GPU_SUPPORTED and gpu_requested())
     if APPLE_SILICON:
         description = (
@@ -314,9 +316,14 @@ def _build_tensor_actions_block(self) -> QGroupBox:
             "Requires the macOS accelerator. "
         )
     else:
+        requirement = (
+            "Requires the Linux x86-64 AVX2 CPU and CUDA accelerators. "
+            if sys.platform == "linux"
+            else "Requires the Windows CUDA accelerator. "
+        )
         description = (
             "Use the NVIDIA GPU for supported power and connectivity calculations. "
-            "SpecParam and Burst use optimized CPU routines. Requires the Windows CUDA accelerator. "
+            "SpecParam and Burst use optimized CPU routines. " + requirement
         )
     self._tensor_gpu_checkbox.setToolTip(
         description + "CPU (%) still applies. Stop cancels both CPU and GPU work."

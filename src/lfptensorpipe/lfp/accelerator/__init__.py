@@ -9,8 +9,9 @@ import sys
 
 CUDA_ENV = "LFPTENSORPIPE_USE_CUDA"
 APPLE_SILICON = sys.platform == "darwin" and os.uname().machine == "arm64"
+LINUX_X86_64 = sys.platform == "linux" and os.uname().machine == "x86_64"
 GPU_ENV = "LFPTENSORPIPE_USE_METAL" if APPLE_SILICON else CUDA_ENV
-GPU_SUPPORTED = APPLE_SILICON or sys.platform == "win32"
+METAL_WINDOW_THREADS = 4
 
 
 @dataclass
@@ -34,8 +35,23 @@ def gpu_requested() -> bool:
 
 
 def native_cpu() -> bool:
-    """An ARM64 package can use native plans with the GPU turned off."""
+    """A native CPU installation can run plans with the GPU turned off."""
+    if sys.platform == "win32":
+        return Path(__file__).with_name("tensor_cpu.dll").is_file()
+    if LINUX_X86_64:
+        return Path(__file__).with_name("tensor_cpu.so").is_file()
     return APPLE_SILICON and Path(__file__).with_name("tensor_cpu.dylib").is_file()
+
+
+GPU_SUPPORTED = (
+    APPLE_SILICON
+    or sys.platform == "win32"
+    or (
+        LINUX_X86_64
+        and native_cpu()
+        and Path(__file__).with_name("tensor_cuda.so").is_file()
+    )
+)
 
 
 def requested() -> bool:

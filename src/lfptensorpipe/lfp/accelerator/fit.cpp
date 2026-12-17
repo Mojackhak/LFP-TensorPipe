@@ -32,6 +32,10 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 */
+#ifdef _MSC_VER
+// Keep each product rounded before its sum, including the short SVD.
+#pragma fp_contract(off)
+#endif
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -46,9 +50,20 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define TENSOR_EXPORT __attribute__((visibility("default")))
 #endif
 
+// NumPy's Linux wheel uses ILP64 for vector operations. SciPy's
+// DGESDD uses LP64, including when both wheels distribute OpenBLAS.
+#ifdef __linux__
+using BlasInt = long long;
+extern "C" void dgemv_(const char *, const BlasInt *, const BlasInt *, const double *,
+                       const double *, const BlasInt *, const double *, const BlasInt *,
+                       const double *, double *, const BlasInt *);
+#elif defined(__APPLE__)
+using BlasInt = int;
+#endif
+
 extern "C" {
-#ifdef __APPLE__
-double ddot_(const int *, const double *, const int *, const double *, const int *);
+#if defined(__APPLE__) || defined(__linux__)
+double ddot_(const BlasInt *, const double *, const BlasInt *, const double *, const BlasInt *);
 #endif
 void dgesdd_(char *, int *, int *, double *, int *, double *, double *, int *, double *, int *,
              double *, int *, int *, int *);
@@ -69,17 +84,17 @@ double serial_dot(const Vec &a, const Vec &b) {
     return result;
 }
 
-#ifdef __APPLE__
-void matvec(char op, int rows, int cols, const double *a, const double *x, double *y) {
-    const int unit = 1;
+#if defined(__APPLE__) || defined(__linux__)
+void matvec(char op, BlasInt rows, BlasInt cols, const double *a, const double *x, double *y) {
+    const BlasInt unit = 1;
     const double alpha = 1., beta = 0.;
     dgemv_(&op, &rows, &cols, &alpha, a, &rows, x, &unit, &beta, y, &unit);
 }
 #endif
 
 double dot(const Vec &a, const Vec &b) {
-#ifdef __APPLE__
-    const int size = int(a.size()), unit = 1;
+#if defined(__APPLE__) || defined(__linux__)
+    const BlasInt size = int(a.size()), unit = 1;
     return ddot_(&size, a.data(), &unit, b.data(), &unit);
 #else
     return serial_dot(a, b);
@@ -409,7 +424,7 @@ struct BoundedFit {
         return (value < l || value > u) ? (l + u) * .5 : value;
     }
 
-    void model(const Vec &p, Vec &residual, bool derivatives) {
+    void model(const Vec &p, Vec &residual, bool derivatives, bool accepted = false) {
         if (background) {
             // Match curve_fit's two-point Jacobian, including its representable
             // displacement and subtraction of each trial residual. Only the
@@ -455,7 +470,17 @@ struct BoundedFit {
                    c3 = exact_power(c, 3.);
             for (int i = 0; i < m; ++i) {
                 double dx = freq[i] - a, dx2 = dx * dx;
-                double curve = std::exp(-dx2 / (2 * c2)), weighted = curve * b;
+#ifndef __APPLE__
+                // After factorization the Jacobian scratch is free until the
+                // next factorization. Only an accepted trial has the same x.
+                size_t index = size_t(j / 3) * m + i;
+                double curve = accepted ? augmented[index] : std::exp(-dx2 / (2 * c2));
+                if (!derivatives)
+                    augmented[index] = curve;
+#else
+                double curve = std::exp(-dx2 / (2 * c2));
+#endif
+                double weighted = curve * b;
                 residual[i] += weighted;
                 if (derivatives) {
                     J[j * m + i] = weighted * dx / c2;
@@ -468,7 +493,7 @@ struct BoundedFit {
             residual[i] -= observed[i];
     }
 
-#ifdef __APPLE__
+#if defined(__APPLE__) || defined(__linux__)
     Vec row_major, padded_f;
 
     void transpose_jacobian() {
@@ -481,7 +506,7 @@ struct BoundedFit {
 
     double scale() {
         double optimality = 0.;
-#ifdef __APPLE__
+#if defined(__APPLE__) || defined(__linux__)
         // Match the storage order of SciPy's numerical and analytic Jacobians.
         if (background) {
             matvec('T', m, n, J.data(), f.data(), gh.data());
@@ -491,7 +516,7 @@ struct BoundedFit {
         }
 #endif
         for (int j = 0; j < n; ++j) {
-#ifdef __APPLE__
+#if defined(__APPLE__) || defined(__linux__)
             double grad = gh[j];
 #else
             double grad = 0;
@@ -510,10 +535,18 @@ struct BoundedFit {
             d[j] = std::sqrt(v);
             diag[j] = grad * slope;
             gh[j] = grad * d[j];
-            for (int i = 0; i < m; ++i)
+            int i = 0;
+#ifndef __APPLE__
+            auto scale = _mm256_set1_pd(d[j]);
+            for (; i + 4 <= m; i += 4) {
+                double *row = J.data() + j * m + i;
+                _mm256_storeu_pd(row, _mm256_mul_pd(_mm256_loadu_pd(row), scale));
+            }
+#endif
+            for (; i < m; ++i)
                 J[j * m + i] *= d[j];
         }
-#ifdef __APPLE__
+#if defined(__APPLE__) || defined(__linux__)
         transpose_jacobian();
 #endif
         return optimality;
@@ -523,17 +556,24 @@ struct BoundedFit {
         sv.resize(n);
         vt.resize(n * n);
         uf.resize(n);
+#ifndef __linux__
         // LAPACK uses a thin QR for tall systems. Keep its direct SVD
         // for the other aspect ratios and larger parameter counts.
         if (n <= small_svd::columns && rows >= (11 * n) / 6)
             return small_svd::factor(m, n, J.data(), diag.data(), f.data(), sv.data(), vt.data(),
                                      uf.data(), augmented);
+#endif
         augmented.resize(rows * n);
         left.resize(rows * n);
         indices.resize(8 * n);
+#ifndef __linux__
         std::fill(augmented.begin(), augmented.end(), 0.);
+#endif
         for (int j = 0; j < n; ++j) {
             std::copy_n(J.data() + j * m, m, augmented.data() + j * rows);
+#ifdef __linux__
+            std::fill_n(augmented.data() + j * rows + m, n, 0.);
+#endif
             augmented[j * rows + m + j] = std::sqrt(diag[j]);
         }
         char job = 'S';
@@ -549,10 +589,16 @@ struct BoundedFit {
                 return false;
             work.resize(int(size));
         }
-        svd(work.data(), int(work.size()));
+#ifdef __linux__
+        if (small_svd::eligible(rows, n, augmented.data())) {
+            status = small_svd::factor(rows, n, augmented.data(), sv.data(), left.data(),
+                                       vt.data(), work.data(), int(work.size()));
+        } else
+#endif
+            svd(work.data(), int(work.size()));
         if (status != 0)
             return false;
-#ifdef __APPLE__
+#if defined(__APPLE__) || defined(__linux__)
         padded_f.resize(rows);
         std::copy(f.begin(), f.end(), padded_f.begin());
         matvec('T', rows, n, left.data(), padded_f.data(), uf.data());
@@ -570,7 +616,7 @@ struct BoundedFit {
     Vec step(double radius, double &alpha) const {
         Vec p(n), coeff(n), sfu(n);
         auto project = [&]() {
-#ifdef __APPLE__
+#if defined(__APPLE__) || defined(__linux__)
             matvec('T', n, n, vt.data(), coeff.data(), p.data());
             for (double &v : p)
                 v = -v;
@@ -647,18 +693,28 @@ struct BoundedFit {
 
     Vec image(const Vec &s) const {
         Vec v(m);
-#ifdef __APPLE__
+#if defined(__APPLE__) || defined(__linux__)
         matvec('T', n, m, row_major.data(), s.data(), v.data());
 #else
-        for (int j = 0; j < n; ++j)
-            for (int i = 0; i < m; ++i)
+        // Keep the accumulation order of every spectral bin independent.
+        int i = 0;
+        for (; i + 4 <= m; i += 4) {
+            auto sum = _mm256_setzero_pd();
+            for (int j = 0; j < n; ++j) {
+                auto row = _mm256_loadu_pd(J.data() + j * m + i);
+                sum = _mm256_add_pd(sum, _mm256_mul_pd(row, _mm256_set1_pd(s[j])));
+            }
+            _mm256_storeu_pd(v.data() + i, sum);
+        }
+        for (; i < m; ++i)
+            for (int j = 0; j < n; ++j)
                 v[i] += J[j * m + i] * s[j];
 #endif
         return v;
     }
 
     double curvature(const Vec &s, const Vec &v) const {
-#ifdef __APPLE__
+#if defined(__APPLE__) || defined(__linux__)
         Vec product(n);
         for (int j = 0; j < n; ++j)
             product[j] = s[j] * diag[j];
@@ -678,7 +734,7 @@ struct BoundedFit {
         if (base) {
             Vec u = image(*base);
             b += dot(u, v);
-#ifdef __APPLE__
+#if defined(__APPLE__) || defined(__linux__)
             Vec weighted(n);
             for (int j = 0; j < n; ++j)
                 weighted[j] = (*base)[j] * diag[j];
@@ -769,8 +825,9 @@ struct BoundedFit {
         double radius = 0., alpha = 0., tol = cfg.tolerance;
         int evaluations = 1;
         Vec proposed(n), delta(n);
+        bool accepted = false;
         while (evaluations <= cfg.evaluations) {
-            model(x, f, true);
+            model(x, f, true, accepted);
             double cost = .5 * dot(f, f);
             double optimality = scale();
             if (optimality < tol)
@@ -804,13 +861,14 @@ struct BoundedFit {
                               : (rho > .75 && length > .95 * radius ? 2 * radius : radius);
                 bool done =
                     (reduction < tol * cost && rho > .25) || norm(delta) < tol * (tol + norm(x));
-                if (reduction > 0)
+                accepted = reduction > 0;
+                if (accepted)
                     x.swap(proposed);
                 if (done)
                     return true;
                 alpha *= radius / next_radius;
                 radius = next_radius;
-                if (reduction > 0)
+                if (accepted)
                     break;
             }
         }
@@ -926,12 +984,8 @@ extern "C" TENSOR_EXPORT int fit_spectra(const double *hz, const double *spectra
                  params[9],
                  static_cast<Background>(mode)};
     int failed = 0;
-#ifdef __APPLE__
     // Independent trust-region solves have very different iteration counts.
 #pragma omp parallel for schedule(dynamic, 1) num_threads(jobs) reduction(+ : failed)
-#else
-#pragma omp parallel for schedule(dynamic, 8) num_threads(jobs) reduction(+ : failed)
-#endif
     for (int t = 0; t < windows; ++t) {
         try {
             size_t offset = size_t(t) * bins;

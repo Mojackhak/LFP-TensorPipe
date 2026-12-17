@@ -67,7 +67,20 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <vector>
 
 extern "C" {
+#ifdef __linux__
+double scipy_dlange_(const char *, const int *, const int *, const double *, const int *, double *);
+void scipy_drot_(int *, double *, int *, double *, int *, double *, double *);
+void scipy_dgeqrf_(int *, int *, double *, int *, double *, double *, int *, int *);
+void scipy_dorgqr_(int *, int *, int *, double *, int *, double *, double *, int *, int *);
+void scipy_dgebd2_(int *, int *, double *, int *, double *, double *, double *, double *,
+                   double *, int *);
+void scipy_dormbr_(const char *, const char *, const char *, int *, int *, int *, double *,
+                   int *, double *, double *, int *, double *, int *, int *);
+void scipy_dgemm_(const char *, const char *, int *, int *, int *, double *, double *, int *,
+                  double *, int *, double *, double *, int *);
+#else
 void dlarfg_(int *, double *, double *, int *, double *);
+#endif
 void dlartg_(double *, double *, double *, double *, double *);
 void dlas2_(double *, double *, double *, double *, double *);
 void dlasv2_(double *, double *, double *, double *, double *, double *, double *, double *,
@@ -80,6 +93,7 @@ constexpr int columns = arm_factor::capacity;
 #else
 using Lane = __m256d;
 constexpr int columns = 24;
+#ifndef __linux__
 constexpr int stride = columns + 4;
 
 template <int blocks, bool right = false> void reflect(double *row, int height, double tau) {
@@ -132,16 +146,42 @@ template <bool right = false> void apply(double *row, int height, int width, dou
     }
 }
 
+// Preserve the ordered norm and DLAPY2 rounding used by the x64 LAPACK.
+// The library handles zero tails and magnitudes requiring rescaling.
+double reflector(double *v, int count, int step) {
+    if (count < 2)
+        return 0.;
+    double sum = 0.;
+    for (int i = 1; i < count; ++i)
+        sum += v[i * step] * v[i * step];
+    if (!(sum > 0x1p-500 && sum < 0x1p500 && std::abs(*v) < 0x1p500)) {
+        double tau;
+        dlarfg_(&count, v, v + step, &step, &tau);
+        return tau;
+    }
+    double norm = std::sqrt(sum);
+    double large = std::max(std::abs(*v), norm);
+    double ratio = std::min(std::abs(*v), norm) / large;
+    double beta = -std::copysign(large * std::sqrt(1. + ratio * ratio), *v);
+    double tau = (beta - *v) / beta;
+    double scale = 1. / (*v - beta);
+    for (int i = 1; i < count; ++i)
+        v[i * step] *= scale;
+    *v = beta;
+    return tau;
+}
+
 bool orthogonal(double *a, int rows, int n, double *r, bool check_pivot) {
     double tau[columns];
-    int step = stride;
     for (int j = 0; j < n; ++j) {
         double *at = a + j * (stride + 1);
-        int count = rows - j;
+        // The penalty block is diagonal. Below its jth row the
+        // current column is still zero after the preceding reflections.
+        int count = rows - n + 1;
         // A flushed pivot can change the sign of a Householder reflector.
         if (check_pivot && std::abs(*at) < DBL_MIN)
             return false;
-        dlarfg_(&count, at, at + stride, &step, tau + j);
+        tau[j] = reflector(at, count, stride);
         r[j * n + j] = *at;
         *at = 1.;
         apply(at, count, n - j - 1, tau[j]);
@@ -151,8 +191,8 @@ bool orthogonal(double *a, int rows, int n, double *r, bool check_pivot) {
     for (int j = n - 1; j >= 0; --j) {
         double *at = a + j * (stride + 1);
         std::fill_n(at + 1, n - j - 1, 0.);
-        apply(at, rows - j, n - j - 1, tau[j]);
-        for (int k = j + 1; k < rows; ++k)
+        apply(at, rows - n + 1, n - j - 1, tau[j]);
+        for (int k = j + 1; k <= rows - n + j; ++k)
             a[k * stride + j] *= -tau[j];
         *at = 1. - tau[j];
     }
@@ -227,18 +267,16 @@ void row_reflector(double *v, int n, double tau) {
 }
 
 void bidiagonalize(int n, double *a, double *d, double *e, double *tauq, double *taup) {
-    int jump = stride, unit = 1;
     for (int j = 0; j < n; ++j) {
         int height = n - j;
         double *at = a + j * (stride + 1);
-        // The last scalar reflector has no tail.
-        dlarfg_(&height, at, height > 1 ? at + stride : at, &jump, tauq + j);
+        tauq[j] = reflector(at, height, stride);
         d[j] = *at;
         *at = 1.;
         if (height > 1) {
             apply(at, height, height - 1, tauq[j]);
             --height;
-            dlarfg_(&height, at + 1, at + 2, &unit, taup + j);
+            taup[j] = reflector(at + 1, height, 1);
             e[j] = at[1];
             at[1] = 1.;
             row_reflector(at + 1, height, taup[j]);
@@ -271,23 +309,26 @@ void back_transform(int n, const double *a, const double *tauq, const double *ta
         }
 }
 #endif
+#endif
 
 struct Rotation {
     double c, s;
 
     double make(double x, double y) {
-#ifdef __APPLE__
-        // Use the same fused squared norm as the arm64 LAPACK. Leave
-        // special values and cases needing rescaling to its full routine.
+        // Use each LAPACK's own contraction order. Leave zeros,
+        // special values and cases requiring rescaling to the library.
         if (std::abs(x) > 0x1p-500 && std::abs(x) < 0x1p500 &&
             std::abs(y) > 0x1p-500 && std::abs(y) < 0x1p500) {
+#ifdef __APPLE__
             double length = std::sqrt(std::fma(x, x, y * y));
+#else
+            double length = std::sqrt(x * x + y * y);
+#endif
             c = std::abs(x) / length;
             length = std::copysign(length, x);
             s = y / length;
             return length;
         }
-#endif
         double norm;
         dlartg_(&x, &y, &c, &s, &norm);
         return norm;
@@ -309,6 +350,14 @@ struct Basis {
             vst1q_f64(a[j] + k, ny);
         }
 #else
+#ifdef __linux__
+        // OpenBLAS uses DROT for a final pair and unfused updates for the sweep.
+        if (final_pair) {
+            int unit = 1;
+            scipy_drot_(&n, a[i], &unit, a[j], &unit, &r.c, &r.s);
+            return;
+        }
+#endif
         Lane c = _mm256_set1_pd(r.c), s = _mm256_set1_pd(r.s);
         for (int k = 0; k < n; k += 4) {
             Lane x = _mm256_loadu_pd(a[i] + k);
@@ -449,6 +498,28 @@ bool diagonal_svd(int n, double *d, double *e, double *u, double *vt) {
         order[i] = i;
     std::stable_sort(order, order + n,
                      [&](int i, int j) { return std::abs(d[i]) > std::abs(d[j]); });
+#ifdef __linux__
+    // Reproduce LAPACK's basis order only for exactly repeated singular values.
+    auto tied = [&](int i, int j) { return std::abs(d[i]) == std::abs(d[j]); };
+    if (std::adjacent_find(order, order + n, tied) != order + n) {
+        for (int i = 0; i < n; ++i)
+            order[i] = i;
+        auto less = [&](int i, int j) { return std::abs(d[i]) < std::abs(d[j]); };
+        // DBDSQR selects the last minimum. DLASDQ and DBDSDC select the
+        // first minimum and first maximum, respectively, of each suffix.
+        for (int end = n - 1; end > 0; --end) {
+            int k = end;
+            for (int i = end - 1; i >= 0; --i)
+                if (less(order[i], order[k]))
+                    k = i;
+            std::swap(order[k], order[end]);
+        }
+        for (int i = 0; i < n - 1; ++i)
+            std::iter_swap(order + i, std::min_element(order + i, order + n, less));
+        for (int i = 0; i < n - 1; ++i)
+            std::iter_swap(order + i, std::max_element(order + i, order + n, less));
+    }
+#endif
     double values[columns];
     for (int i = 0; i < n; ++i) {
         const int from = order[i];
@@ -462,7 +533,47 @@ bool diagonal_svd(int n, double *d, double *e, double *u, double *vt) {
     return true;
 }
 
-#ifdef __APPLE__
+#ifdef __linux__
+bool eligible(int m, int n, const double *x) {
+    if (n > columns || m < (11 * n) / 6)
+        return false;
+    // Leave DGESDD's input scaling and nonfinite handling to the driver.
+    double scratch;
+    double norm = scipy_dlange_("M", &m, &n, x, &m, &scratch);
+    const double small = std::sqrt(DBL_MIN) / DBL_EPSILON;
+    return norm >= small && norm <= 1. / small;
+}
+
+// Follow SciPy's tall DGESDD sequence, replacing only the small diagonal
+// iteration. The caller projects the complete left basis using NumPy BLAS.
+int factor(int m, int n, double *x, double *s, double *left, double *vt, double *work, int size) {
+    int info = 0;
+    double r[columns * columns], u[columns * columns], tau[columns], e[columns],
+        tq[columns], tp[columns];
+    scipy_dgeqrf_(&m, &n, x, &m, tau, work, &size, &info);
+    if (info)
+        return info;
+    for (int i = 0; i < n; ++i) {
+        std::copy_n(x + i * m, i + 1, r + i * n);
+        std::fill(r + i * n + i + 1, r + (i + 1) * n, 0.);
+    }
+    scipy_dorgqr_(&m, &n, &n, x, &m, tau, work, &size, &info);
+    if (info)
+        return info;
+    scipy_dgebd2_(&n, &n, r, &n, s, e, tq, tp, work, &info);
+    if (info || !diagonal_svd(n, s, e, u, vt))
+        return 1;
+    scipy_dormbr_("Q", "L", "N", &n, &n, &n, r, &n, tq, u, &n, work, &size, &info);
+    if (info)
+        return info;
+    scipy_dormbr_("P", "R", "T", &n, &n, &n, r, &n, tp, vt, &n, work, &size, &info);
+    if (info)
+        return info;
+    double one = 1., zero = 0.;
+    scipy_dgemm_("N", "N", &m, &n, &n, &one, x, &m, u, &n, &zero, left, &m);
+    return 0;
+}
+#elif defined(__APPLE__)
 // The left basis and residual have the same padding as SciPy's
 // augmented Jacobian. BLAS includes those zero rows in its reduction.
 bool factor(int m, int n, const double *jac, const double *penalty, const double *residual,

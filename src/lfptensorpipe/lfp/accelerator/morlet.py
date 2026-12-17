@@ -8,7 +8,7 @@ from collections.abc import Sequence
 import numpy as np
 from mne.time_frequency import morlet
 
-from . import APPLE_SILICON, Execution, gpu_requested
+from . import APPLE_SILICON, METAL_WINDOW_THREADS, Execution, gpu_requested
 
 _POWER, _COHERENCY, _PHASE, _GC, _CSD = range(5)
 _TIMES = ("upload", "convolution", "reduction", "download")
@@ -56,7 +56,7 @@ def _tiles(data, centers, radius, width, span):
         first = stop
 
 
-def _apple_windows(
+def _host_windows(
     execution,
     x,
     bank,
@@ -72,12 +72,13 @@ def _apple_windows(
     error,
 ):
     """Share the host normalization and pairwise Granger model across both paths."""
-    from .native import apple_connectivity, apple_model
+    from .native import cpu_connectivity
 
     recovery = None
     target = out
     if use_metal:
         from .metal import window_spectra
+        from .native import apple_model
 
         moments = np.empty((*out.shape[:3], 4)) if mode == _GC else out
         weak = window_spectra(
@@ -107,7 +108,7 @@ def _apple_windows(
         elif mode == _GC:
             execution.device_commands[-1]["host_filters"] = len(bank)
 
-    failed = apple_connectivity(
+    failed = cpu_connectivity(
         x,
         bank,
         centers,
@@ -145,12 +146,14 @@ def _evaluate(
     order: int = 0,
     reverse: bool = False,
 ):
-    if APPLE_SILICON and mode == _POWER:
+    use_cuda = not APPLE_SILICON and gpu_requested()
+    if use_cuda:
+        from .cuda import spectral_batch
+    elif APPLE_SILICON and mode == _POWER:
         from .metal import sampled_power
-    elif not APPLE_SILICON:
-        from .native import spectral_batch
 
     width = max(w.shape[-1] for w in waves)
+    aperture = min(w.shape[-1] for w in waves) if mode != _POWER else 0
     tapers = waves[0].shape[0]
     kernels = np.zeros((len(waves), tapers, width), dtype=np.complex128)
     if weights is not None and (tapers > 1 or mode != _POWER):
@@ -168,11 +171,13 @@ def _evaluate(
     # linear convolution. Even-length DPSS windows can use one more sample.
     extra = 2 * (radius + width // 2) + width - 1
     device_windows = (
-        APPLE_SILICON and mode != _POWER and gpu_requested() and execution.threads <= 4
+        APPLE_SILICON
+        and mode != _POWER
+        and gpu_requested()
+        and execution.threads <= METAL_WINDOW_THREADS
     )
-    # Shorter cache-local transforms benefit vDSP. Keep long dense
-    # batches resident on Metal and retain the existing CUDA tile size.
-    span = 8192 if APPLE_SILICON and mode != _POWER and not device_windows else 65536
+    # Short tiles keep the per-thread CPU transforms in cache.
+    span = 65536 if use_cuda or device_windows or mode == _POWER else 8192
     limit = max(span, 1 << (2 * extra).bit_length())
     if mode == _GC:
         # All frequency bins of a covariance sequence must be in the same call.
@@ -199,6 +204,29 @@ def _evaluate(
         x = np.ascontiguousarray(signal, dtype=np.float64)
         offsets = np.ascontiguousarray(local, dtype=np.int32)
         length = 1 << (n + width - 2).bit_length()
+        if mode != _POWER:
+            # A quiet part of a long transform inherits roundoff from louder
+            # samples outside its window. Use the original epoch estimator
+            # where normalization can amplify this above the absolute budget.
+            floor = np.finfo(float).eps * (length.bit_length() - 1) / 1e-10
+            for channel, row in enumerate(x):
+                magnitude = np.abs(row)
+                quiet = magnitude <= floor * magnitude.max()
+                if np.count_nonzero(quiet) < aperture:
+                    continue
+                # Phase is normalized per sample, even in a window that
+                # straddles the transition. Use half-open quiet intervals.
+                edges = np.flatnonzero(np.diff(quiet, prepend=False, append=False))
+                on, off = edges[::2], edges[1::2]
+                spans = off - on >= aperture
+                unresolved = np.searchsorted(
+                    on[spans], offsets + radius, side="right"
+                ) > np.searchsorted(off[spans], offsets - radius, side="right")
+                if mode == _GC:
+                    affected = (pairs == channel).any(axis=1)
+                    recheck[take] |= unresolved[:, None] & affected
+                else:
+                    recheck[take] |= unresolved
         # The C ABI uses int32 indexing. Bound the workspace for inverse
         # transforms and the number of warp jobs per launch.
         count = min(
@@ -236,8 +264,8 @@ def _evaluate(
                 execution.check_cancel()
                 values[:, group, take] = output
                 continue
-            if APPLE_SILICON:
-                failed = _apple_windows(
+            if not use_cuda:
+                failed = _host_windows(
                     execution,
                     x,
                     w,
@@ -275,12 +303,12 @@ def _evaluate(
                     error,
                 )
             if failed:
-                backend = "Apple" if APPLE_SILICON else "CUDA"
+                backend = "CUDA" if use_cuda else "Native"
                 raise RuntimeError(
                     f"{backend} spectral computation failed: {error.value.decode()}"
                 )
             execution.check_cancel()
-            if not APPLE_SILICON:
+            if use_cuda:
                 for label, ms in zip(_TIMES, elapsed):
                     timing = execution.timing_ms
                     timing[label] = timing.get(label, 0.0) + float(ms)
@@ -328,8 +356,8 @@ def _cpu_power(execution, data, waves, decim, weights=None, bins=None):
     work = len(x) * length * tapers
     batch = max(1, (1 << 22) // work)
     teams = 1
-    if APPLE_SILICON and len(waves) > batch:
-        # On arm64, parallelize the products as well as the transforms.
+    if len(waves) > batch:
+        # Parallelize the products as well as the transforms.
         # Bound aggregate inverse rows to 256 MiB or one complete filter.
         teams = min(execution.threads, max(1, (1 << 24) // work))
         if teams > 1:
@@ -374,9 +402,7 @@ def power(execution, data, sfreq, freqs, cycles, decim, bandwidth=None):
     width = max(w.shape[-1] for w in waves)
     if width > data.shape[-1]:
         return None
-    if execution.plan == "periodic_aperiodic" or (
-        APPLE_SILICON and not gpu_requested()
-    ):
+    if execution.plan == "periodic_aperiodic" or not gpu_requested():
         return _cpu_power(execution, data, waves, decim, weights)
     if not np.isfinite(data).all():
         return None
