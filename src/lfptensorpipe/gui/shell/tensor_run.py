@@ -61,14 +61,9 @@ from lfptensorpipe.lfp.burst.semantics import (
 TENSOR_RUN_SUCCESS_LABEL = "Build Tensor"
 TENSOR_STOP_LABEL = "Stop"
 TENSOR_RETRY_RECOVERY_LABEL = "Retry Recovery"
-TRGC_BUSY_SUFFIX = "This may take several hours."
 
 
 class MainWindowTensorRunMixin:
-    @staticmethod
-    def _tensor_run_busy_suffix(selected_metrics: list[str]) -> str | None:
-        return TRGC_BUSY_SUFFIX if "trgc" in selected_metrics else None
-
     def _selected_tensor_metrics_snapshot(self) -> list[str]:
         selected: list[str] = []
         for metric_key, checkbox in self._tensor_metric_checks.items():
@@ -264,9 +259,9 @@ class MainWindowTensorRunMixin:
             self._tensor_run_button.setText(label)
             self._tensor_run_button.setEnabled(True)
 
-    def _start_tensor_run_busy(self, label: str, *, suffix: str | None = None) -> None:
+    def _start_tensor_run_busy(self, label: str) -> None:
         self._busy_label = label
-        self._busy_suffix = str(suffix).strip() if suffix else None
+        self._busy_suffix = None
         self._busy_frame_idx = 0
         if getattr(self, "_tensor_task_status", None) is not None:
             return
@@ -409,10 +404,7 @@ class MainWindowTensorRunMixin:
         if task_status is not None:
             task_status.started(self._tensor_run_state)
         self._set_tensor_run_ui_lock(True)
-        self._start_tensor_run_busy(
-            TENSOR_RUN_SUCCESS_LABEL,
-            suffix=self._tensor_run_busy_suffix(selected_metrics),
-        )
+        self._start_tensor_run_busy(TENSOR_RUN_SUCCESS_LABEL)
         self._refresh_tensor_controls()
         self._tensor_run_poll_timer.start()
 

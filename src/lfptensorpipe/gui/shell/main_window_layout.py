@@ -42,6 +42,7 @@ def build_ui(
     self._tensor_mask_edge_checkbox.toggled.connect(
         self._tensor_task_status.queue_preview
     )
+    self._tensor_gpu_checkbox.toggled.connect(self._tensor_task_status.refresh_timing)
     self._build_menu_bar()
     self._apply_panel_title_style()
     self._enforce_button_text_fit()

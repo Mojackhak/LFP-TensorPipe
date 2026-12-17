@@ -8,6 +8,7 @@ from typing import Any
 import numpy as np
 
 from lfptensorpipe.app.path_resolver import PathResolver, RecordContext
+from lfptensorpipe.lfp import accelerator
 from lfptensorpipe.lfp.common.timefreq import compute_decimation
 
 from . import service as svc
@@ -18,7 +19,8 @@ from .connectivity_coordinator import (
     shared_compute_signature,
 )
 from .cpu_budget import derive_global_compute_slots
-from .m6_reference import Point, make_profile, reference
+from .m6_reference import Point, make_profile
+from .task_timing import apply_timing, workload
 from .orchestration_plan_dispatch import build_runtime_plan
 from .orchestration_plans import prepare_effective_metric_inputs
 from .params import TENSOR_DIRECTED_SELECTOR_KEYS, TENSOR_UNDIRECTED_SELECTOR_KEYS
@@ -40,6 +42,10 @@ class MetricTask:
     units: float | None = None
     error: str = ""
     frequency_groups: int | None = None
+    processor: str = "—"
+    gpu_steps: tuple[str, ...] = ()
+    timing_key: str = ""
+    effort: float = 0.0
 
 
 @dataclass
@@ -51,7 +57,10 @@ class TaskSummary:
     sfreq: float | None = None
     input_channels: int | None = None
     runtime: float | None = None
-    basis: str = "Unavailable"
+    basis: str = "Preparing"
+    backend: str = ""
+    reference: str = ""
+    use_gpu: bool = False
     error: str = ""
 
     @property
@@ -87,9 +96,7 @@ def selection_summary(params, cpu_percent):
         rows[key] = MetricTask(key, channels, pairs)
     summary = TaskSummary(rows, cpu_percent)
     if cpu_percent is not None:
-        summary.slots = derive_global_compute_slots(cpu_percent, detected_cpu_count=12)[
-            2
-        ]
+        summary.slots = derive_global_compute_slots(cpu_percent)[2]
     return summary
 
 
@@ -100,6 +107,7 @@ def _specparam_size(context, plan, n_times, decim, sfreq):
         prepare_periodic_aperiodic_runtime,
     )
     from .runners.periodic_aperiodic_compute import (
+        _effective_time_smoothing_kernel_size,
         _periodic_annotation_support,
         spectrum_skip_mask,
     )
@@ -117,6 +125,7 @@ def _specparam_size(context, plan, n_times, decim, sfreq):
     )
     try:
         fits = n_times * len(prepared.picks)
+        max_windows = n_times
         if opt.mask_edge_effects and len(prepared.raw.annotations):
             support = _periodic_annotation_support(
                 prepared, opt, {"params": {"decim_eff": decim}}
@@ -128,6 +137,15 @@ def _specparam_size(context, plan, n_times, decim, sfreq):
                 support["annotation_skip_radius_s"],
             )
             fits -= int(mask.sum())
+            max_windows -= int(mask.sum(axis=1).min())
+        bins = len(prepared.freqs_model)
+        gpu_steps = []
+        if accelerator.supports_temporal_median(
+            _effective_time_smoothing_kernel_size(opt), bins * n_times
+        ):
+            gpu_steps.append("time median")
+        if accelerator.supports_peak_fit(bins, max_windows, opt.max_n_peaks):
+            gpu_steps.append("peak fitting")
         # The benchmark parameter axis contains the aperiodic fields and fit statistics.
         num_params = 4 if opt.aperiodic_mode == "fixed" else 5
         return (
@@ -136,6 +154,7 @@ def _specparam_size(context, plan, n_times, decim, sfreq):
             len(prepared.freqs_compute),
             num_params,
             prepared.interpolation_applied,
+            tuple(gpu_steps),
         )
     finally:
         prepared.raw.close()
@@ -158,7 +177,9 @@ def _connection_work_details(descriptors):
     )
 
 
-def build_task_summary(context: RecordContext, params, mask_edge_effects, cpu_percent):
+def build_task_summary(
+    context: RecordContext, params, mask_edge_effects, cpu_percent, *, use_gpu=None
+):
     """Use the numerical runners' task descriptions. Never create products or run a fit."""
     import mne
     from .runners.burst import _build_runtime_bands
@@ -173,10 +194,6 @@ def build_task_summary(context: RecordContext, params, mask_edge_effects, cpu_pe
         n_samples = int(raw.n_times)
         summary.duration = n_samples / sfreq
         summary.input_channels = len(raw.ch_names)
-        has_mask_labels = any(
-            any(token in desc.lower() for token in ("bad", "edge"))
-            for desc in raw.annotations.description
-        )
     undirected = {}
     group_ids = {}
     for key in sorted(params):
@@ -265,7 +282,10 @@ def build_task_summary(context: RecordContext, params, mask_edge_effects, cpu_pe
                 ]
                 row.work_details = _connection_work_details(state["group_descriptors"])
                 row.frequency_groups = len(state["descriptions"]["gc"]["groups"])
-                group_orders = tuple(g["gc_n_lags"] for g in state["metadata"]["gc"]["params"]["window_group_counts"])
+                group_orders = tuple(
+                    g["gc_n_lags"]
+                    for g in state["metadata"]["gc"]["params"]["window_group_counts"]
+                )
                 work = sum(counts)
             elif key == "psi":
                 state = _prepare_psi(svc, context, plan)["prepared"]["metadata"]
@@ -291,6 +311,7 @@ def build_task_summary(context: RecordContext, params, mask_edge_effects, cpu_pe
                     compute_bins,
                     parameter_bins,
                     interpolation_applied,
+                    row.gpu_steps,
                 ) = _specparam_size(context, plan, output_times, decim, sfreq)
                 row.planned_work = f"{work:,} spectra"
             elif key == "burst":
@@ -375,6 +396,13 @@ def build_task_summary(context: RecordContext, params, mask_edge_effects, cpu_pe
                 bands=bands,
             )
             row.point = Point(profile, summary.duration, sfreq, work, window_groups)
+            row.timing_key, row.effort = workload(
+                row.point,
+                metric_params,
+                len({tuple(sorted(pair)) for pair in row.pairs})
+                if key == "trgc"
+                else 0,
+            )
             size = len(row.pairs) or len(row.channels)
             row.array_bytes = size * (output_bins + parameter_bins) * output_times * 8
             row.output_grid = (
@@ -385,16 +413,7 @@ def build_task_summary(context: RecordContext, params, mask_edge_effects, cpu_pe
             row.output_grid += f" × {output_times:,} times"
         except (ValueError, OSError, RuntimeError) as exc:
             row.error = str(exc)
-    rows = [summary.metrics[k] for k in sorted(params)]
-    if cpu_percent is not None and rows and all(row.point for row in rows):
-        units, summary.slots, summary.runtime, summary.basis = reference(
-            tuple(row.point for row in rows),
-            tuple(row.group for row in rows),
-            cpu_percent,
-            mask_matches=mask_edge_effects and not has_mask_labels,
-        )
-        if units and sum(units) > 0:
-            for row, u in zip(rows, units):
-                row.units = u
-                row.weight = 100 * u / sum(units)
+    apply_timing(
+        summary, gpu=accelerator.gpu_requested() if use_gpu is None else use_gpu
+    )
     return summary

@@ -7,6 +7,7 @@ from copy import deepcopy
 import logging
 import math
 from pathlib import Path
+import sys
 import time
 
 from PySide6.QtCore import Qt, QTimer
@@ -40,12 +41,25 @@ from lfptensorpipe.app.tensor.paths import (
     tensor_output_metric_keys,
 )
 from lfptensorpipe.app.tensor.task_summary import build_task_summary, selection_summary
+from lfptensorpipe.app.tensor.task_timing import apply_timing
 from lfptensorpipe.app.preproc_service import preproc_step_raw_path
 
 
 def _elapsed(seconds):
     minutes, seconds = divmod(int(seconds), 60)
     return f"{minutes:02d}:{seconds:02d}"
+
+
+def _estimate(seconds):
+    if seconds < 10:
+        return f"~{seconds:.1f} s"
+    minutes, seconds = divmod(round(seconds), 60)
+    if not minutes:
+        return f"~{seconds} s"
+    if minutes < 60:
+        return f"~{minutes} min {seconds:02d} s"
+    hours, minutes = divmod(minutes, 60)
+    return f"~{hours} h {minutes:02d} min"
 
 
 def _size(nbytes):
@@ -81,16 +95,35 @@ class TaskDetails(QDialog):
     def __init__(self, parent):
         super().__init__(parent)
         self.setWindowTitle("Build Tensor — Task Details")
-        self.resize(780, 390)
+        self.resize(1080 if sys.platform == "linux" else 950, 495)
         layout = QVBoxLayout(self)
         self.record = QLabel()
         layout.addWidget(self.record)
-        self.table = QTableWidget(0, 6)
+        self.table = QTableWidget(0, 7)
         self.table.setHorizontalHeaderLabels(
-            ("Metric", "Selection", "Output grid", "Planned work", "Weight", "State")
+            (
+                "Metric",
+                "Selection",
+                "Output grid",
+                "Planned work",
+                "Time share",
+                "Processor",
+                "State",
+            )
+        )
+        self.table.horizontalHeaderItem(4).setToolTip(
+            "Estimated share of plan work. Parallel plans overlap. Shared calculations count once."
+        )
+        self.table.horizontalHeaderItem(5).setToolTip(
+            "Planned execution path. Numerically sensitive windows may be recomputed on CPU."
         )
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.verticalHeader().hide()
+        self.table.verticalHeader().setMinimumSectionSize(26)
+        self.table.verticalHeader().setSectionResizeMode(
+            QHeaderView.ResizeMode.ResizeToContents
+        )
+        self.table.horizontalHeader().setStretchLastSection(True)
         self.table.horizontalHeader().setSectionResizeMode(
             QHeaderView.ResizeMode.ResizeToContents
         )
@@ -111,9 +144,15 @@ class TaskDetails(QDialog):
         budget = (
             "—"
             if summary.slots is None
-            else f"{summary.cpu_percent:g}% · {summary.slots} M6 reference slots"
+            else f"{summary.cpu_percent:g}% · {summary.slots} CPU slots"
         )
-        self.record.setText(f"Record   {record}\nCPU setting   {budget}")
+        platform = {"darwin": "macOS", "win32": "Windows", "linux": "Linux"}.get(
+            sys.platform, sys.platform
+        )
+        path = f" · {summary.backend}" if summary.backend else ""
+        self.record.setText(
+            f"Platform   {platform}{path}\nCPU budget   {budget}\nRecord   {record}"
+        )
         self.table.setRowCount(len(summary.metrics))
         for i, (key, row) in enumerate(summary.metrics.items()):
             name = TENSOR_METRICS_BY_KEY[key].display_name
@@ -135,6 +174,7 @@ class TaskDetails(QDialog):
                 row.output_grid,
                 row.planned_work,
                 _weight_text(row.weight),
+                row.processor,
                 row.error or states.get(key, "—"),
             )
             for j, value in enumerate(cells):
@@ -152,14 +192,20 @@ class TaskDetails(QDialog):
                 elif j == 3 and row.point:
                     item.setToolTip(row.work_details or value)
                 elif j == 4 and row.units is not None:
-                    item.setToolTip(f"{row.units:,.2f} M6 reference work units")
+                    item.setToolTip(
+                        f"~{row.units:,.2f} s of plan work. Parallel plans overlap. "
+                        "Shared calculations count once."
+                    )
+                elif j == 5 and row.gpu_steps and row.processor != "CPU":
+                    item.setToolTip(
+                        f"{value} · Eligible GPU work includes {' and '.join(row.gpu_steps)}. "
+                        "The CPU handles background fitting, joint correction and sensitive windows."
+                    )
         if summary.runtime is not None:
-            seconds = (
-                f"{summary.runtime:.2g}"
-                if summary.runtime < 1
-                else f"{summary.runtime:.0f}"
+            runtime = (
+                f"Estimated total   {_estimate(summary.runtime)} · Reference   {summary.reference}"
+                f"\n{summary.basis}"
             )
-            runtime = f"~{seconds} s (Estimated)"
         elif not summary.metrics:
             runtime = "Select metrics"
         elif (
@@ -168,10 +214,12 @@ class TaskDetails(QDialog):
             or any(m.error for m in summary.metrics.values())
         ):
             runtime = "Check settings"
-        else:
+        elif summary.basis == "Preparing":
             runtime = "Preparing…"
+        else:
+            runtime = "Workload only · No matching timing reference"
         self.totals.setText(
-            f"Estimated result data    {_size(summary.array_bytes)}\nM6 reference runtime    {runtime}"
+            f"Estimated result data    {_size(summary.array_bytes)}\n{runtime}"
             + (f"\n{message}" if message else "")
         )
 
@@ -194,7 +242,7 @@ class TensorTaskStatus(QWidget):
         self.details.setText("Details…")
         self.details.setAutoRaise(True)
         self.details.setToolTip(
-            "Show the selected work, output size and M6 reference runtime."
+            "Show planned work, output size, time shares and the timing reference."
         )
         self.details.clicked.connect(self.show_details)
         layout = QHBoxLayout(self)
@@ -242,6 +290,13 @@ class TensorTaskStatus(QWidget):
         if not self.isHidden() and not self.window._tensor_run_is_active():
             self._debounce.start()
 
+    def refresh_timing(self, checked):
+        # A device choice changes only the estimate, never the FIF preview
+        # or the selection and receipts of the last build.
+        if self.summary.metrics and self.summary.basis != "Preparing":
+            apply_timing(self.summary, gpu=checked)
+            self.render()
+
     def _snapshot(self):
         win = self.window
         ctx = win._record_context()
@@ -273,7 +328,12 @@ class TensorTaskStatus(QWidget):
         self.summary = selection_summary(params, cpu)
         if ctx and params:
             self._future = self._executor.submit(
-                build_task_summary, ctx, deepcopy(params), mask, cpu
+                build_task_summary,
+                ctx,
+                deepcopy(params),
+                mask,
+                cpu,
+                use_gpu=self.window._tensor_gpu_checkbox.isChecked(),
             )
             self._ready.start()
         else:
@@ -297,6 +357,9 @@ class TensorTaskStatus(QWidget):
             return
         try:
             self.summary = self._future.result()
+            checked = self.window._tensor_gpu_checkbox.isChecked()
+            if checked != self.summary.use_gpu:
+                apply_timing(self.summary, gpu=checked)
         except Exception as exc:
             # A preview is advisory. Expose the cause in Details without changing Run.
             self.summary.error = str(exc)
@@ -410,6 +473,11 @@ class TensorTaskStatus(QWidget):
 
     def render(self):
         summary = self.summary
+        estimate = (
+            f"Est. total {_estimate(summary.runtime)}"
+            if summary.runtime is not None
+            else ""
+        )
         active = bool(self.phase)
         self.bar.setVisible(active)
         self.count.setVisible(active)
@@ -444,13 +512,18 @@ class TensorTaskStatus(QWidget):
             )
             self.bar.setValue(percent or 0)
             line = f"Build Tensor · {self.phase}"
+            if estimate and self.phase in ("Preparing", "Running", "Saving"):
+                line += f" · {estimate}"
             self.count.setText(
                 (f"{percent}% · " if percent is not None else "")
                 + f"{saved}/{n} saved · Elapsed {_elapsed(self.elapsed)}"
             )
         else:
             channels, undirected, directed = summary.counts()
-            parts = [f"{len(summary.metrics)} metrics"]
+            n = len(summary.metrics)
+            parts = ["1 metric" if n == 1 else f"{n} metrics"]
+            if estimate:
+                parts.insert(0, estimate)
             if undirected:
                 parts.append(f"{undirected} undirected pairs")
             if directed:

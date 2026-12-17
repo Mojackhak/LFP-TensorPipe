@@ -311,8 +311,8 @@ def _build_tensor_actions_block(self) -> QGroupBox:
     self._tensor_gpu_checkbox.setChecked(GPU_SUPPORTED and gpu_requested())
     if APPLE_SILICON:
         description = (
-            "Use Metal on the Apple GPU for Raw power and compatible connectivity work. "
-            "The native CPU handles fitting, Burst and workloads it runs faster. "
+            "Use Metal for Raw power, supported connectivity work and large "
+            "SpecParam time medians. The CPU fits spectra and runs Burst. "
             "Requires the macOS accelerator. "
         )
     else:
@@ -322,8 +322,10 @@ def _build_tensor_actions_block(self) -> QGroupBox:
             else "Requires the Windows CUDA accelerator. "
         )
         description = (
-            "Use the NVIDIA GPU for supported power and connectivity calculations. "
-            "SpecParam and Burst use optimized CPU routines. " + requirement
+            "Use CUDA for supported power and connectivity calculations, large "
+            "SpecParam time medians and eligible peak fits. The CPU handles "
+            "background fitting, joint correction, sensitive peaks and Burst. "
+            + requirement
         )
     self._tensor_gpu_checkbox.setToolTip(
         description + "CPU (%) still applies. Stop cancels both CPU and GPU work."
