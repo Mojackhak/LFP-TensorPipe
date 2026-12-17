@@ -43,6 +43,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <cfloat>
 #include <numeric>
 #include <vector>
+#include "peak_fit.h"
 #include "small_svd.h"
 #if defined(_WIN32)
 #define TENSOR_EXPORT __declspec(dllexport)
@@ -903,7 +904,8 @@ void refine_joint(const double *hz, const double *y, int m, const Settings &cfg,
 
 int finish_window(const double *hz, const double *y, int m, const Settings &cfg,
                   double *background, double *peaks, double *ap_curve, double *peak_curve,
-                  int n, const double *solution, const double *lower, const double *upper) {
+                  int n, const double *solution, const double *lower, const double *upper,
+                  bool device_candidate = false) {
     Vec corrected(y, y + m);
     if (n) {
         peak_model(hz, m, solution, n, peak_curve);
@@ -912,6 +914,20 @@ int finish_window(const double *hz, const double *y, int m, const Settings &cfg,
     }
     if (!fit_background(hz, corrected.data(), m, background, cfg, false))
         return -1;
+    if (device_candidate && cfg.mode != Background::Fixed) {
+        // A weak post-peak background can amplify small changes in the
+        // Gaussian fit. Keep the observation and solve it on the host.
+        background_model(cfg.mode, hz, m, background, ap_curve);
+        const double mean = std::accumulate(ap_curve, ap_curve + m, 0.) / m;
+        double signal = 0., error = 0.;
+        for (int i = 0; i < m; ++i) {
+            const double z = ap_curve[i] - mean, delta = corrected[i] - ap_curve[i];
+            signal += z * z;
+            error += delta * delta;
+        }
+        if (signal <= error)
+            return -1;
+    }
     if (n) {
         std::copy_n(solution, n, peaks);
         refine_joint(hz, y, m, cfg, background, peaks, n, lower, upper);
@@ -934,7 +950,7 @@ int finish_window(const double *hz, const double *y, int m, const Settings &cfg,
 
 // A negative count returns the complete original spectrum to the Python fit.
 int fit_window(const double *hz, const double *y, int m, const Settings &cfg, double *background,
-               double *peaks, double *ap_curve, double *peak_curve) {
+               double *peaks, double *ap_curve, double *peak_curve, peak_fit::Seed *seed) {
     Vec flat(m);
     if (!flatten(hz, y, m, cfg, flat))
         return -1;
@@ -946,47 +962,104 @@ int fit_window(const double *hz, const double *y, int m, const Settings &cfg, do
         return finish_window(hz, y, m, cfg, background, peaks, ap_curve, peak_curve, 0,
                              nullptr, nullptr, nullptr);
     BoundedFit fit(hz, flat, cfg, guesses);
+    if (seed && m <= peak_fit::bins_limit && fit.n <= peak_fit::parameters) {
+        seed->n = fit.n;
+        std::copy_n(fit.x.data(), fit.n, seed->x);
+        std::copy_n(fit.lb.data(), fit.n, seed->lo);
+        std::copy_n(fit.ub.data(), fit.n, seed->hi);
+        std::copy_n(flat.data(), m, seed->y);
+        return 0;
+    }
     if (!fit.fit())
         return -1;
     return finish_window(hz, y, m, cfg, background, peaks, ap_curve, peak_curve, fit.n,
                          fit.x.data(), fit.lb.data(), fit.ub.data());
 }
+
+int finish_seed(const double *hz, const double *y, int m, const Settings &cfg, double *background,
+                double *peaks, double *ap_curve, double *peak_curve, const peak_fit::Seed &seed,
+                peak_fit::Result &result) {
+    if (result.route == peak_fit::Solved) {
+        int count = finish_window(hz, y, m, cfg, background, peaks, ap_curve, peak_curve, seed.n,
+                                  result.x, seed.lo, seed.hi, true);
+        if (count >= 0)
+            return count;
+        result.route = peak_fit::HostOnly;
+    }
+    // A sensitive trajectory must start over from its exact host seed.
+    BoundedFit fit(hz, seed.y, cfg, m, seed.n, false);
+    std::copy_n(seed.x, seed.n, fit.x.data());
+    std::copy_n(seed.lo, seed.n, fit.lb.data());
+    std::copy_n(seed.hi, seed.n, fit.ub.data());
+    if (!fit.fit())
+        return -1;
+    return finish_window(hz, y, m, cfg, background, peaks, ap_curve, peak_curve, seed.n,
+                         fit.x.data(), seed.lo, seed.hi);
+}
 } // namespace
 
-extern "C" TENSOR_EXPORT int fit_spectra(const double *hz, const double *spectra, int bins,
-                                                 int windows, int jobs, int peak_capacity,
-                                                 int evaluations, int mode, const double *params,
-                                                 double *background, double *peaks, int *counts,
-                                                 double *ap_curve, double *peak_curve,
-                                                 char *error) {
-    Settings cfg{int(params[10]),
-                 evaluations,
-                 params[0],
-                 params[1],
-                 params[2],
-                 params[3],
-                 params[4],
-                 params[5],
-                 params[6],
-                 params[7],
-                 params[8],
-                 params[9],
+// The CPU library has no CUDA dependency. A selected device worker supplies
+// the entry point of its own CUDA module after the usual availability checks.
+extern "C" TENSOR_EXPORT int fit_spectra_device(
+    const double *hz, const double *spectra, int bins, int windows, int jobs, int peak_capacity,
+    int evaluations, int mode, const double *params, double *background, double *peaks,
+    int *counts, double *ap_curve, double *peak_curve, char *error,
+    peak_fit::Solver solve, double *timing) {
+    Settings cfg{int(params[10]), evaluations, params[0], params[1], params[2], params[3],
+                 params[4], params[5], params[6], params[7], params[8], params[9],
                  static_cast<Background>(mode)};
-    int failed = 0;
-    // Independent trust-region solves have very different iteration counts.
-#pragma omp parallel for schedule(dynamic, 1) num_threads(jobs) reduction(+ : failed)
-    for (int t = 0; t < windows; ++t) {
-        try {
-            size_t offset = size_t(t) * bins;
-            counts[t] = fit_window(
-                hz, spectra + offset, bins, cfg, background + parameter_count(cfg) * t,
-                peaks + size_t(t) * 3 * peak_capacity, ap_curve + offset, peak_curve + offset);
-        } catch (const std::exception &exc) {
-// Native exceptions cannot cross an OpenMP boundary.
-#pragma omp critical
-            { std::snprintf(error, 512, "%s", exc.what()); }
-            ++failed;
+    std::vector<peak_fit::Seed> seeds(solve ? windows : 0);
+    std::vector<peak_fit::Result> results(solve ? windows : 0);
+    for (int pass = 0; pass < (solve ? 2 : 1); ++pass) {
+        if (pass) {
+            // A batch of only one- and two-peak solves cannot amortize a launch.
+            if (std::any_of(seeds.begin(), seeds.end(), [](const auto &s) { return s.n > 6; })) {
+                if (solve(hz, seeds.data(), bins, windows, evaluations, cfg.tolerance,
+                          results.data(), timing, error))
+                    return 1;
+            } else {
+                for (auto &result : results)
+                    result.route = peak_fit::HostOnly;
+            }
         }
+        int failed = 0;
+        // Independent trust-region solves have very different iteration counts.
+#pragma omp parallel for schedule(dynamic, 1) num_threads(jobs) reduction(+ : failed)
+        for (int t = 0; t < windows; ++t) {
+            try {
+                auto *seed = solve ? &seeds[t] : nullptr;
+                size_t offset = size_t(t) * bins;
+                double *bg = background + parameter_count(cfg) * t;
+                double *peak = peaks + size_t(t) * 3 * peak_capacity;
+                if (!pass) {
+                    counts[t] = fit_window(hz, spectra + offset, bins, cfg, bg, peak,
+                                           ap_curve + offset, peak_curve + offset, seed);
+                } else if (seed->n) {
+                    counts[t] = finish_seed(hz, spectra + offset, bins, cfg, bg, peak,
+                                            ap_curve + offset, peak_curve + offset, *seed, results[t]);
+                }
+            } catch (const std::exception &exc) {
+                // Native exceptions cannot cross an OpenMP boundary.
+#pragma omp critical
+                { std::snprintf(error, 512, "%s", exc.what()); }
+                ++failed;
+            }
+        }
+        if (failed)
+            return failed;
     }
-    return failed;
+    if (solve)
+        timing[3] = double(std::count_if(results.begin(), results.end(), [](const auto &r) {
+            return r.route == peak_fit::Solved;
+        }));
+    return 0;
+}
+
+extern "C" TENSOR_EXPORT int fit_spectra(
+    const double *hz, const double *spectra, int bins, int windows, int jobs, int peak_capacity,
+    int evaluations, int mode, const double *params, double *background, double *peaks,
+    int *counts, double *ap_curve, double *peak_curve, char *error) {
+    return fit_spectra_device(hz, spectra, bins, windows, jobs, peak_capacity, evaluations,
+                              mode, params, background, peaks, counts, ap_curve, peak_curve,
+                              error, nullptr, nullptr);
 }

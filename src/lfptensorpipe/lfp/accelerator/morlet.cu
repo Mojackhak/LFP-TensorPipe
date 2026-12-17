@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <stdexcept>
 #include <string>
+#include "peak_fit.cuh"
 
 namespace {
 using Complex = cufftDoubleComplex;
@@ -306,6 +307,35 @@ int blocks(int count) {
 #else
 #define TENSOR_EXPORT __attribute__((visibility("default")))
 #endif
+
+extern "C" TENSOR_EXPORT int peak_qr(
+    const double *hz, const peak_fit::Seed *seeds, int bins, int windows, int maxeval,
+    double tol, peak_fit::Result *results, double *timing, char *error) {
+    try {
+        Buffer<double> f(bins);
+        Buffer<peak_fit::Seed> input(windows);
+        Buffer<peak_fit::Result> output(windows);
+        Event start, uploaded, solved, done;
+        start.mark();
+        f.upload(hz, bins);
+        input.upload(seeds, windows);
+        uploaded.mark();
+        peak_fit::solve<<<windows, peak_fit::threads>>>(f.data, input.data, bins, maxeval,
+                                                        tol, output.data);
+        check(cudaGetLastError());
+        solved.mark();
+        output.download(results, windows);
+        done.mark();
+        check(cudaEventSynchronize(done.id));
+        timing[0] = uploaded.elapsed(start);
+        timing[1] = solved.elapsed(uploaded);
+        timing[2] = done.elapsed(solved);
+        return 0;
+    } catch (const std::exception &exc) {
+        std::snprintf(error, 512, "%s", exc.what());
+        return 1;
+    }
+}
 
 extern "C" TENSOR_EXPORT int prepare_median(char *error) {
     try {

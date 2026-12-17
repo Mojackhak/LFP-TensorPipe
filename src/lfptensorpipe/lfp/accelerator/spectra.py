@@ -6,6 +6,8 @@ import ctypes as ct
 
 import numpy as np
 
+from . import gpu_requested, supports_peak_fit
+
 
 def fit_batch(execution, model, freq_range, freqs, spectra, *, jobs):
     """Compute a channel's independent fits and return the reconstructed power."""
@@ -62,6 +64,16 @@ def fit_prepared(execution, model, *, jobs):
     ap = np.empty_like(power)
     periodic = np.zeros_like(power)
     error = ct.create_string_buffer(512)
+    device = gpu_requested() and supports_peak_fit(bins, windows, search_limit)
+    extra = ()
+    if device:
+        from . import cuda, native
+
+        fit_spectra = native.lib.fit_spectra_device
+        fit_spectra.argtypes = [*native.fit_spectra.argtypes, ct.c_void_p, native.real]
+        fit_spectra.restype = ct.c_int
+        stats = np.empty(4)
+        extra = (cuda.lib.peak_qr, stats)
     # Bound time between Stop checks, even for a long single channel.
     start = 0
     available = execution.threads
@@ -70,6 +82,8 @@ def fit_prepared(execution, model, *, jobs):
         # The coordinator may release slots while this channel is fitting.
         threads = jobs + (execution.threads - available)
         part = slice(start, start + 96 * threads)
+        if device:
+            stats.fill(0)
         if fit_spectra(
             hz,
             power[part],
@@ -86,8 +100,20 @@ def fit_prepared(execution, model, *, jobs):
             ap[part],
             periodic[part],
             error,
+            *extra,
         ):
             raise RuntimeError(f"Spectral fit failed: {error.value.decode()}")
+        if device:
+            for key, elapsed in zip(("upload", "peak_fit", "download"), stats[:3]):
+                timing = execution.timing_ms
+                timing[key] = timing.get(key, 0.0) + float(elapsed)
+            execution.device_commands.append(
+                dict(
+                    stage="peak_fit",
+                    solved_windows=int(stats[3]),
+                    cpu_windows=len(power[part]) - int(stats[3]),
+                )
+            )
         start = part.stop
     execution.check_cancel()
 

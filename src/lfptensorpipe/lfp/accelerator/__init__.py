@@ -39,6 +39,13 @@ def supports_temporal_median(kernel: int | None, cells: int) -> bool:
     return kernel is not None and 13 <= kernel <= 31 and cells >= 1 << 19
 
 
+def supports_peak_fit(bins: int, windows: int, max_peaks: float) -> bool:
+    """Only large CUDA batches amortize the bounded peak solver's startup."""
+    return (
+        not APPLE_SILICON and 32 <= bins <= 160 and windows >= 1024 and max_peaks >= 3
+    )
+
+
 def native_cpu() -> bool:
     """A native CPU installation can run plans with the GPU turned off."""
     if sys.platform == "win32":
