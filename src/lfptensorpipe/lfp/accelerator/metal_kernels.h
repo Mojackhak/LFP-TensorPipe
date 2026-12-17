@@ -73,6 +73,48 @@ kernel void power(device const float2 *data [[buffer(0)]], device const float4 *
 }
 )MSL";
 
+constexpr char median_source[] = R"MSL(
+#include <metal_stdlib>
+using namespace metal;
+
+kernel void median_time(device const ulong *input [[buffer(0)]],
+                        device ulong *output [[buffer(1)]],
+                        constant uint2 &shape [[buffer(2)]],
+                        uint2 tid [[thread_position_in_grid]]) {
+    const uint offset = tid.y * shape.x;
+    const int radius = int(shape.y);
+    const ulong sign = 1ul << 63;
+    constexpr int center = 15;
+    ulong v[32];
+    // Negatives sort in reverse order. Pad unused slots with extreme keys
+    // so that the middle observation always occupies the same sorted slot.
+    #pragma clang loop unroll(full)
+    for (int i = 0; i < 32; ++i) {
+        const int t = clamp(int(tid.x) + i - center, 0, int(shape.x) - 1);
+        const ulong raw = input[offset + t];
+        const ulong key = raw ^ ((raw & sign) ? ~0ul : sign);
+        v[i] = i < center - radius ? 0ul : (i > center + radius ? ~0ul : key);
+    }
+    // Bitonic sort. Each inner iteration compares one disjoint pair.
+    #pragma clang loop unroll(full)
+    for (uint width = 2; width <= 32; width *= 2) {
+        #pragma clang loop unroll(full)
+        for (uint gap = width / 2; gap; gap /= 2) {
+            #pragma clang loop unroll(full)
+            for (uint i = 0; i < 16; ++i) {
+                const uint a = i + (i & ~(gap - 1));
+                const uint b = a + gap;
+                const ulong lo = min(v[a], v[b]);
+                const ulong hi = max(v[a], v[b]);
+                v[a] = (a & width) ? hi : lo;
+                v[b] = (a & width) ? lo : hi;
+            }
+        }
+    }
+    output[offset + tid.x] = v[center] ^ ((v[center] & sign) ? sign : ~0ul);
+}
+)MSL";
+
 constexpr char connectivity_source[] = R"MSL(
 
 #include <metal_stdlib>

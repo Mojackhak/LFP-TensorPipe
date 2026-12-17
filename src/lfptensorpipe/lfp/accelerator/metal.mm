@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <vector>
 #include "metal_kernels.h"
 
@@ -373,6 +374,56 @@ extern "C" int window_spectra(const double *input, const double *kernels, const 
                 }
             }
         }
+        stats[4] = ms(start);
+        return 0;
+    }
+}
+
+static Pipeline &median_pipeline() {
+    static Pipeline program(median_source, @[ @"median_time" ]);
+    return program;
+}
+
+extern "C" int prepare_median(char *error) {
+    @autoreleasepool {
+        auto &p = median_pipeline();
+        return p.failure ? fail(error, p.failure) : 0;
+    }
+}
+
+extern "C" int temporal_median(const double *input, unsigned rows, unsigned times,
+                               unsigned kernel, double *result, double *stats, char *error) {
+    @autoreleasepool {
+        auto start = Clock::now();
+        auto &p = median_pipeline();
+        if (p.failure)
+            return fail(error, p.failure);
+        stats[0] = ms(start);
+        start = Clock::now();
+        const size_t bytes = size_t(rows) * times * sizeof(double);
+        auto data = [p.device newBufferWithBytes:input
+                                         length:bytes
+                                        options:MTLResourceStorageModeShared];
+        auto out = p.shared(bytes);
+        if (!data || !out)
+            return fail(error, @"Could not allocate Metal median buffers");
+        stats[6] = p.device.currentAllocatedSize;
+        stats[1] = ms(start);
+        auto command = [p.queue commandBuffer];
+        auto enc = [command computeCommandEncoder];
+        [enc setComputePipelineState:p.stages[0]];
+        [enc setBuffer:data offset:0 atIndex:0];
+        [enc setBuffer:out offset:0 atIndex:1];
+        unsigned shape[] = {times, kernel / 2};
+        [enc setBytes:shape length:sizeof(shape) atIndex:2];
+        NSUInteger lanes = p.stages[0].threadExecutionWidth;
+        stats[5] = lanes;
+        [enc dispatchThreads:MTLSizeMake(times, rows, 1)
+            threadsPerThreadgroup:MTLSizeMake(4 * lanes, 1, 1)];
+        if (submit(command, enc, stats, error))
+            return 1;
+        start = Clock::now();
+        std::memcpy(result, out.contents, bytes);
         stats[4] = ms(start);
         return 0;
     }

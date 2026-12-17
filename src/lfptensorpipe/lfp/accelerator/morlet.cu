@@ -1,4 +1,4 @@
-// FP64 Morlet and periodic DPSS convolution and fully supported centered estimates.
+// FP64 Morlet and periodic DPSS convolution, centered estimates and temporal medians.
 #include <cuda_runtime.h>
 #include <cufft.h>
 #include <cfloat>
@@ -92,6 +92,33 @@ __device__ double sum_warp(double value) {
     for (int s = 16; s; s >>= 1)
         value += __shfl_down_sync(0xffffffff, value, s);
     return value;
+}
+
+// One warp per output. The caller supplies finite dB samples and an odd width.
+// Extreme padding keys keep the selected observation at lane 15 for every radius.
+__global__ void median_time(const double *input, double *output, unsigned times, int radius,
+                            size_t count) {
+    const size_t i = size_t(blockIdx.x) * (blockDim.x / 32) + threadIdx.x / 32;
+    if (i >= count)
+        return;
+    const int lane = threadIdx.x % 32;
+    const int t = int(i % times);
+    const int sample = max(0, min(t + lane - 15, int(times) - 1));
+    constexpr unsigned long long sign = 1ull << 63;
+    const unsigned long long raw = __double_as_longlong(input[i - t + sample]);
+    unsigned long long key = raw ^ ((raw & sign) ? ~0ull : sign);
+    key = lane < 15 - radius ? 0ull : (lane > 15 + radius ? ~0ull : key);
+#pragma unroll
+    for (int width = 2; width <= 32; width *= 2) {
+#pragma unroll
+        for (int gap = width / 2; gap; gap /= 2) {
+            const auto other = __shfl_xor_sync(0xffffffff, key, gap);
+            const bool upper = bool(lane & width) != bool(lane & gap);
+            key = upper ? max(key, other) : min(key, other);
+        }
+    }
+    if (lane == 15)
+        output[i] = __longlong_as_double(key ^ ((key & sign) ? sign : ~0ull));
 }
 
 // One warp keeps the moments of a short run of retained centers. Reset
@@ -279,6 +306,46 @@ int blocks(int count) {
 #else
 #define TENSOR_EXPORT __attribute__((visibility("default")))
 #endif
+
+extern "C" TENSOR_EXPORT int prepare_median(char *error) {
+    try {
+        check(cudaFree(nullptr));
+        // Force lazy loading of this kernel during the selected worker's CPU grid.
+        cudaFuncAttributes attributes;
+        check(cudaFuncGetAttributes(&attributes, median_time));
+        return 0;
+    } catch (const std::exception &exc) {
+        std::snprintf(error, 512, "%s", exc.what());
+        return 1;
+    }
+}
+
+extern "C" TENSOR_EXPORT int temporal_median(const double *input, unsigned rows, unsigned times,
+                                            unsigned kernel, double *result, double *stats,
+                                            char *error) {
+    try {
+        const size_t count = size_t(rows) * times;
+        Buffer<double> x(count), output(count);
+        Event start, uploaded, filtered, done;
+        start.mark();
+        x.upload(input, count);
+        uploaded.mark();
+        // Eight complete warps per block.
+        median_time<<<(count + 7) / 8, 256>>>(x.data, output.data, times, kernel / 2, count);
+        check(cudaGetLastError());
+        filtered.mark();
+        output.download(result, count);
+        done.mark();
+        check(cudaEventSynchronize(done.id));
+        stats[0] = uploaded.elapsed(start);
+        stats[1] = filtered.elapsed(uploaded);
+        stats[2] = done.elapsed(filtered);
+        return 0;
+    } catch (const std::exception &exc) {
+        std::snprintf(error, 512, "%s", exc.what());
+        return 1;
+    }
+}
 
 // No CUDA pointers escape this call. Host arrays have already been
 // converted to contiguous dtype-specific buffers at the Python boundary.

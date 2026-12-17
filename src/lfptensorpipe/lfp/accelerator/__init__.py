@@ -34,6 +34,11 @@ def gpu_requested() -> bool:
     return os.environ.get(GPU_ENV) == "1"
 
 
+def supports_temporal_median(kernel: int | None, cells: int) -> bool:
+    """Measured crossover per channel for SpecParam's odd time window."""
+    return kernel is not None and 13 <= kernel <= 31 and cells >= 1 << 19
+
+
 def native_cpu() -> bool:
     """A native CPU installation can run plans with the GPU turned off."""
     if sys.platform == "win32":

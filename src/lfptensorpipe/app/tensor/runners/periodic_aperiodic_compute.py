@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
-from lfptensorpipe.lfp.accelerator import current
+from lfptensorpipe.lfp.accelerator import (
+    current,
+    gpu_requested,
+    supports_temporal_median,
+)
+from lfptensorpipe.lfp.common.timefreq import compute_decimation
 from lfptensorpipe.lfp.mask.annotations import (
     has_channel_specific_mask_annotations,
     output_time_mask_by_annotations,
@@ -317,6 +323,7 @@ def _run_tfr_grid(
     tfr_grid_fn=None,
     interpolate_freq_tensor_fn=None,
     smooth_axis_fn=None,
+    device_filter=None,
 ) -> tuple[np.ndarray, dict[str, Any], np.ndarray, np.ndarray]:
     if interpolate_freq_tensor_fn is None:
         from lfptensorpipe.lfp.interp.freq import (
@@ -333,6 +340,8 @@ def _run_tfr_grid(
     else:
         tfr_grid = tfr_grid_fn
 
+    execution = current.get()
+    kernel = _effective_time_smoothing_kernel_size(options)
     power, metadata = tfr_grid(
         prepared.raw,
         method=prepared.method_norm,
@@ -411,10 +420,9 @@ def _run_tfr_grid(
                 dtype=float,
             )
 
-        if bool(options.time_smooth_enabled):
-            kernel = _effective_time_smoothing_kernel_size(options)
-            if kernel is None:
-                raise RuntimeError("Time smoothing kernel resolution failed.")
+        if device_filter is not None:
+            return device_filter.smooth(execution, data, kernel)
+        if kernel is not None:
             data = np.asarray(
                 smooth_axis(
                     data,
@@ -428,15 +436,12 @@ def _run_tfr_grid(
             )
         return data
 
-    execution = current.get()
     if (
         execution is not None
         and execution.threads > 1
         and power_tensor.shape[1] > 1
         and (options.freq_smooth_enabled or options.time_smooth_enabled)
     ):
-        from concurrent.futures import ThreadPoolExecutor
-
         channels = power_tensor.shape[1]
         with ThreadPoolExecutor(max_workers=min(execution.threads, channels)) as pool:
             parts = list(pool.map(smooth, np.split(power_tensor, channels, axis=1)))
@@ -738,6 +743,21 @@ def compute_periodic_aperiodic_outputs(
 ) -> PeriodicAperiodicOutputs:
     from functools import partial
 
+    execution = current.get()
+    kernel = _effective_time_smoothing_kernel_size(options)
+    device_filter = None
+    if (
+        execution is not None
+        and kernel is not None
+        and smooth_axis_fn is None
+        and options.value_transform_mode == "dB"
+        and gpu_requested()
+    ):
+        decim, _ = compute_decimation(prepared.raw.info["sfreq"], hop_s=options.hop_s)
+        times = len(range(0, prepared.raw.n_times, decim))
+        if supports_temporal_median(kernel, times * len(prepared.freqs_model)):
+            from lfptensorpipe.lfp.accelerator import median as device_filter
+
     calculate = partial(
         _run_tfr_grid,
         prepared,
@@ -745,21 +765,25 @@ def compute_periodic_aperiodic_outputs(
         tfr_grid_fn=tfr_grid_fn,
         interpolate_freq_tensor_fn=interpolate_freq_tensor_fn,
         smooth_axis_fn=smooth_axis_fn,
+        device_filter=device_filter,
     )
-    execution = current.get()
     if (
         execution is not None
         and execution.threads > 1
         and decompose_fn is None
         and make_gof_rsquared_masker_fn is None
     ):
-        from concurrent.futures import ThreadPoolExecutor
         from dataclasses import replace
         from importlib import import_module
 
-        # Loading the selected fitter is independent of the transforms.
+        # Prepare the selected device in the existing loader slot during the CPU FFT.
+        def load_fitter():
+            if device_filter is not None:
+                device_filter.prepare()
+            return import_module("lfptensorpipe.lfp.tfr.decompose")
+
         with ThreadPoolExecutor(max_workers=1) as loader:
-            module = loader.submit(import_module, "lfptensorpipe.lfp.tfr.decompose")
+            module = loader.submit(load_fitter)
             token = current.set(replace(execution, threads=execution.threads - 1))
             try:
                 grid = calculate()
