@@ -36,8 +36,9 @@ from .atlas_lookup import (
     build_repcoords_frame as build_atlas_frame,
 )
 from .lead_inputs import cached_lead_signature, compare_lead_inputs
-from .config import build_lead_signature, moved_representative_channels
+from .config import POINT, OVERLAP, build_lead_signature, moved_representative_channels
 from .paths import (
+    CONTACT_STEM,
     LEAD_DBS,
     USER_LABELS,
     TABLE_STEMS,
@@ -56,8 +57,8 @@ from .user_labels import UserLabels, read_labels, write_labels_csv
 logger = logging.getLogger(__name__)
 
 
-def _table_writers(directory, index, frame, *, missing_only=False):
-    stem = directory / TABLE_STEMS[index]
+def _table_writers(directory, name, frame, *, missing_only=False):
+    stem = directory / name
     writers = []
     for ext in (".pkl", ".csv"):
         path = stem.with_suffix(ext)
@@ -84,7 +85,9 @@ def _repair_tables(directory, ordered, undirected):
             frame = load_pkl(stem.with_suffix(".pkl"))
         else:
             frame = build(channels)
-        writers.extend(_table_writers(directory, i, frame, missing_only=True))
+        writers.extend(
+            _table_writers(directory, TABLE_STEMS[i], frame, missing_only=True)
+        )
     return writers
 
 
@@ -100,6 +103,8 @@ def _prepare_lead_table(
     channels,
     saved,
     primary,
+    region_assignment,
+    writers,
     load_match_payload,
     load_reconstruction_contacts,
     build_repcoords_frame,
@@ -122,6 +127,7 @@ def _prepare_lead_table(
         "record": record,
         "space": space,
         "atlas": atlas,
+        "region_assignment": region_assignment,
         "match_signature": mapping,
         "selected_regions_signature": regions,
     }
@@ -131,7 +137,15 @@ def _prepare_lead_table(
     reconstruction = None
     if hasattr(paths, "leaddbs_dir"):
         geometry, masks, same_geometry, same_regions = compare_lead_inputs(
-            saved, project_root, subject, space, atlas, regions, paths, mapping
+            saved,
+            project_root,
+            subject,
+            space,
+            atlas,
+            regions,
+            paths,
+            mapping,
+            region_assignment=region_assignment,
         )
         params.update(geometry_inputs=geometry, region_inputs=masks)
         reco_stamp = geometry["files"].get(str(input_path))
@@ -166,6 +180,65 @@ def _prepare_lead_table(
         raise ValueError(
             "Localize match lead_signature differs from the current reconstruction."
         )
+    if region_assignment == OVERLAP:
+        from .contact_overlap import compute_contact_region_overlap
+
+        contact_path = primary.with_name(CONTACT_STEM + ".pkl")
+        was_geometry = saved.get("region_assignment") == OVERLAP
+        available = was_geometry and contact_path.is_file()
+        if (
+            available
+            and primary.is_file()
+            and same_geometry
+            and same_regions
+            and saved.get("match_signature") == mapping
+            and saved.get("lead_signature_elspec")
+            == params.get("lead_signature_elspec")
+            and saved.get("lead_signature") == params.get("lead_signature")
+        ):
+            if not contact_path.with_suffix(".csv").is_file():
+                writers.extend(
+                    _table_writers(
+                        primary.parent,
+                        CONTACT_STEM,
+                        load_pkl(contact_path),
+                        missing_only=True,
+                    )
+                )
+            return None, params, input_path
+
+        old_frame = load_pkl(primary) if was_geometry and primary.is_file() else None
+        previous = load_pkl(contact_path) if available else None
+        frame, contacts = compute_contact_region_overlap(
+            project_root=project_root,
+            subject=subject,
+            record=record,
+            paths=paths,
+            params=params,
+            saved=saved,
+            mappings=match["mappings"],
+            previous=previous,
+            load_contacts=lambda: (
+                reconstruction if reconstruction is not None else load_contacts()
+            ),
+            old_frame=old_frame,
+        )
+        writers.extend(
+            _table_writers(
+                primary.parent,
+                CONTACT_STEM,
+                contacts,
+                missing_only=contacts is previous,
+            )
+        )
+        if old_frame is not None and frame.equals(old_frame):
+            frame = None
+        return frame, params, input_path
+    if region_assignment != POINT:
+        raise ValueError(f"Unknown region assignment method: {region_assignment!r}")
+    if saved.get("region_assignment") == OVERLAP:
+        same_geometry = same_endpoints = False
+
     moved = moved_representative_channels(
         mapping, saved.get("lead_signature"), params.get("lead_signature")
     )
@@ -305,6 +378,7 @@ def run_localize_apply(
     build_ordered_pair_repcoords_frame: Callable = build_ordered_pair_representative_frame,
     build_undirected_pair_repcoords_frame: Callable = build_undirected_pair_representative_frame,
     source: str = LEAD_DBS,
+    region_assignment: str = POINT,
     channels: tuple[str, ...] = (),
     user_labels: UserLabels | None = None,
 ) -> tuple[bool, str]:
@@ -371,6 +445,8 @@ def run_localize_apply(
                 channels=channels,
                 saved=saved,
                 primary=primary,
+                region_assignment=region_assignment,
+                writers=writers,
                 load_match_payload=load_match_payload,
                 load_reconstruction_contacts=load_reconstruction_contacts,
                 build_repcoords_frame=build_repcoords_frame,
@@ -378,7 +454,7 @@ def run_localize_apply(
             reuse = frame is None
 
         if reuse:
-            if source_files_ready(root, source):
+            if source_files_ready(root, source, params):
                 identity_updated = "lead_signature" in params and any(
                     params.get(key) != saved.get(key)
                     for key in ("lead_signature", "lead_signature_elspec")
@@ -400,8 +476,8 @@ def run_localize_apply(
                 raise ValueError("No representative channel rows generated.")
             ordered = build_ordered_pair_repcoords_frame(frame)
             undirected = build_undirected_pair_repcoords_frame(frame)
-            for i, table in enumerate((frame, ordered, undirected)):
-                writers.extend(_table_writers(directory, i, table))
+            for stem, table in zip(TABLE_STEMS, (frame, ordered, undirected)):
+                writers.extend(_table_writers(directory, stem, table))
             params.update(
                 channel_rows=len(frame),
                 channel_columns=len(frame.columns),
@@ -419,6 +495,8 @@ def run_localize_apply(
             )
             message = f"Saved {len(frame)} channel row(s), {len(ordered)} ordered pair row(s), and {len(undirected)} undirected pair row(s)."
 
+        if params.get("unconfirmed_orientation"):
+            message += " Directional contact orientation source unconfirmed. Review it in Lead-DBS."
         params["label_source"] = source
         sources[source] = params
         event = RunLogRecord(

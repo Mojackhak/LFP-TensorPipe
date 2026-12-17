@@ -5,6 +5,18 @@ from __future__ import annotations
 from typing import Any
 
 
+POINT = "representative_point"
+OVERLAP = "contact_geometry_overlap"
+ASSIGNMENT_NAMES = {POINT: "Representative point", OVERLAP: "Contact geometry overlap"}
+
+
+def region_assignment(config: dict) -> str:
+    value = config.get("region_assignment", POINT)
+    if value not in (POINT, OVERLAP):
+        raise ValueError(f"Unknown region assignment method: {value!r}")
+    return value
+
+
 def build_lead_signature(lead_specs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     signature: list[dict[str, Any]] = []
     for lead in lead_specs:

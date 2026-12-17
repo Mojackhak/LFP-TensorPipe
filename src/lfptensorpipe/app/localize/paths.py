@@ -7,7 +7,7 @@ import re
 from typing import TYPE_CHECKING, Any
 
 from lfptensorpipe.app.config_store import AppConfigStore
-from .config import moved_representative_channels
+from .config import OVERLAP, POINT, moved_representative_channels
 from lfptensorpipe.app.runlog_store import read_run_log
 from lfptensorpipe.app.shared.generation_lineage import input_generation_receipts_match
 from lfptensorpipe.app.shared.runlog_store import cache_in_run_log_read_snapshot
@@ -179,6 +179,7 @@ def localize_log_path(project_root: Path, subject: str, record: str) -> Path:
 
 LEAD_DBS = "leaddbs"
 USER_LABELS = "user_labels"
+CONTACT_STEM = "contact_region_overlap"
 TABLE_STEMS = (
     "channel_representative_coords",
     "channel_pair_ordered_representative_coords",
@@ -234,11 +235,17 @@ def applied_source(payload: dict | None) -> str | None:
     return active if active in source_results(payload) else None
 
 
-def source_files_ready(root: Path, source: str) -> bool:
+def result_stems(params):
+    if params.get("region_assignment") == OVERLAP:
+        return (*TABLE_STEMS, CONTACT_STEM)
+    return TABLE_STEMS
+
+
+def source_files_ready(root: Path, source: str, params=None) -> bool:
     directory = source_directory(root, source)
     return all(
         (directory / (stem + ext)).is_file()
-        for stem in TABLE_STEMS
+        for stem in result_stems(params or {})
         for ext in (".pkl", ".csv")
     )
 
@@ -268,7 +275,9 @@ def _localize_result_ready(
     if active is None:
         return False
     return source_files_ready(
-        localize_record_dir(project_root, subject, record), active
+        localize_record_dir(project_root, subject, record),
+        active,
+        source_results(payload)[active],
     )
 
 
@@ -358,6 +367,7 @@ def localize_panel_state(
     match_payload: dict[str, Any] | None,
     source: str | None = None,
     label_signature: dict | None = None,
+    region_assignment: str = POINT,
 ) -> str:
     """Return `gray|yellow|green` for the inline editable Localize panel light."""
     try:
@@ -409,7 +419,8 @@ def localize_panel_state(
     return (
         "green"
         if (
-            current_atlas == logged_atlas
+            params.get("region_assignment", POINT) == region_assignment
+            and current_atlas == logged_atlas
             and current_regions_signature == logged_regions_signature
             and current_match_signature == logged_match_signature
             and not moved_representative_channels(

@@ -20,6 +20,7 @@ from lfptensorpipe.anat.repcoords import (
 )
 from lfptensorpipe.app.path_resolver import PathResolver, RecordContext
 from lfptensorpipe.app.runlog_store import read_ui_state
+from .config import POINT
 from .apply_runner import run_localize_apply as _run_localize_apply_impl
 from .paths import (
     discover_atlases,
@@ -700,6 +701,7 @@ def run_localize_apply(
     paths: LocalizePaths | None = None,
     runtime_runner: LocalizeRuntimeRunner | None = None,
     source: str = "leaddbs",
+    region_assignment: str = POINT,
     channels: tuple[str, ...] = (),
     user_labels=None,
     read_only_project_root: Path | None = None,
@@ -728,6 +730,7 @@ def run_localize_apply(
         paths=paths,
         read_only_project_root=read_only_project_root,
         source=source,
+        region_assignment=region_assignment,
         channels=channels,
         user_labels=user_labels,
         load_match_payload=load_match_payload_fn
@@ -752,6 +755,7 @@ def localize_panel_state(
     match_payload: dict[str, Any] | None,
     source: str | None = None,
     label_signature: dict | None = None,
+    region_assignment: str = POINT,
 ) -> str:
     return _localize_panel_state_impl(
         project_root,
@@ -761,6 +765,7 @@ def localize_panel_state(
         selected_regions=selected_regions,
         match_payload=match_payload,
         source=source,
+        region_assignment=region_assignment,
         label_signature=label_signature,
     )
 

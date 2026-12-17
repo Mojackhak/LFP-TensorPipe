@@ -33,6 +33,7 @@ _YAML_CONTRACT_PATTERNS = (
 )
 _LOCALIZE_TABLE_BASENAMES = (
     "channel_representative_coords",
+    "contact_region_overlap",
     "channel_pair_ordered_representative_coords",
     "channel_pair_undirected_representative_coords",
 )

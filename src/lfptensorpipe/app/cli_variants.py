@@ -189,7 +189,7 @@ def _copy_raw(source, target):
 
 def _copy_localize(source, target):
     from .localize.paths import (
-        TABLE_STEMS,
+        result_stems,
         USER_LABELS,
         applied_source,
         localize_indicator_state,
@@ -208,7 +208,7 @@ def _copy_localize(source, target):
     src = source_directory(log.parent, active)
     dest = source_directory(target.lfp_root / "localize", active)
     dest.mkdir(parents=True, exist_ok=True)
-    for stem in TABLE_STEMS:
+    for stem in result_stems(source_results(payload)[active]):
         for ext in (".pkl", ".csv"):
             shutil.copy2(src / (stem + ext), dest / (stem + ext))
     if active == USER_LABELS:

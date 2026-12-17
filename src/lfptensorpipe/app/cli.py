@@ -626,6 +626,7 @@ def _run_localize(
         build_lead_signature,
         normalize_localize_lead_signature,
         normalize_localize_match_payload,
+        region_assignment,
         validate_match_contacts,
     )
     from .localize.lead_inputs import cached_lead_signature
@@ -692,6 +693,7 @@ def _run_localize(
         raw_path = record_channel_fif(context)
         channels = load_tensor_channel_inventory(raw_path).all_channels
         try:
+            assignment = region_assignment(node)
             signature = normalize_localize_lead_signature(node["lead_signature"])
             if signature != current_signature:
                 raise ValueError(
@@ -718,6 +720,7 @@ def _run_localize(
                 space=space,
                 atlas=atlas,
                 selected_regions=regions,
+                region_assignment=assignment,
                 paths=paths,
                 channels=channels,
                 load_match_payload_fn=lambda *_: match,
@@ -728,9 +731,17 @@ def _run_localize(
                 ),
             )
         )
-        _patch_state(context, ("localize",), {
-            "atlas": atlas, "selected_regions": regions, "match": match, "selected_source": LEAD_DBS,
-        })
+        _patch_state(
+            context,
+            ("localize",),
+            {
+                "atlas": atlas,
+                "selected_regions": regions,
+                "match": match,
+                "selected_source": LEAD_DBS,
+                "region_assignment": assignment,
+            },
+        )
         return message
     finally:
         if not svc.shutdown_matlab_runtime():

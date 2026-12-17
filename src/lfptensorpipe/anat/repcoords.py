@@ -106,8 +106,13 @@ def _region_pair_columns(pairs):
     return columns
 
 
-def _empty_pair_frame(region_columns: list[str]) -> pd.DataFrame:
-    return pd.DataFrame(columns=[*_PAIR_BASE_COLUMNS, *region_columns])
+def _pair_overlap_columns(frame, regions):
+    return {
+        f"{side}_{region}_overlap": (side, f"{region}_overlap")
+        for region in regions
+        if f"{region}_overlap" in frame
+        for side in ("a", "b")
+    }
 
 
 def build_channel_representative_frame(
@@ -223,8 +228,10 @@ def build_ordered_pair_representative_frame(
     region_names = _region_names_from_channel_frame(frame)
     pair_columns = _region_pair_columns(product(region_names, repeat=2))
     region_columns = list(pair_columns.values())
+    overlaps = _pair_overlap_columns(frame, region_names)
+    columns = [*_PAIR_BASE_COLUMNS, *region_columns, *overlaps]
     if frame.shape[0] < 2:
-        return _empty_pair_frame(region_columns)
+        return pd.DataFrame(columns=columns)
 
     rows: list[dict[str, Any]] = []
     for left_idx, right_idx in permutations(range(frame.shape[0]), 2):
@@ -247,6 +254,8 @@ def build_ordered_pair_representative_frame(
             "mni_y": _pair_coordinate_tuple(row_a, row_b, "mni_y"),
             "mni_z": _pair_coordinate_tuple(row_a, row_b, "mni_z"),
         }
+        for name, (side, key) in overlaps.items():
+            row[name] = (row_a if side == "a" else row_b)[key]
         if not (row_a.get("assessed", True) and row_b.get("assessed", True)):
             row.update(dict.fromkeys(region_columns, pd.NA))
             rows.append(row)
@@ -255,7 +264,7 @@ def build_ordered_pair_representative_frame(
             row[column] = bool(row_a[f"{left}_in"]) and bool(row_b[f"{right}_in"])
         rows.append(row)
 
-    return pd.DataFrame(rows, columns=[*_PAIR_BASE_COLUMNS, *region_columns])
+    return pd.DataFrame(rows, columns=columns)
 
 
 def build_undirected_pair_representative_frame(
@@ -269,8 +278,10 @@ def build_undirected_pair_representative_frame(
     )
     pair_columns = _region_pair_columns(combinations_with_replacement(ordered_region_names, 2))
     region_columns = list(pair_columns.values())
+    overlaps = _pair_overlap_columns(frame, region_names)
+    columns = [*_PAIR_BASE_COLUMNS, *region_columns, *overlaps]
     if frame.shape[0] < 2:
-        return _empty_pair_frame(region_columns)
+        return pd.DataFrame(columns=columns)
 
     row_by_channel = {str(row["channel"]).strip(): row for _, row in frame.iterrows()}
     rows: list[dict[str, Any]] = []
@@ -300,6 +311,8 @@ def build_undirected_pair_representative_frame(
             "mni_y": _pair_coordinate_tuple(row_a, row_b, "mni_y"),
             "mni_z": _pair_coordinate_tuple(row_a, row_b, "mni_z"),
         }
+        for name, (side, key) in overlaps.items():
+            row[name] = (row_a if side == "a" else row_b)[key]
         if not (row_a.get("assessed", True) and row_b.get("assessed", True)):
             row.update(dict.fromkeys(region_columns, pd.NA))
             rows.append(row)
@@ -312,7 +325,7 @@ def build_undirected_pair_representative_frame(
             )
         rows.append(row)
 
-    return pd.DataFrame(rows, columns=[*_PAIR_BASE_COLUMNS, *region_columns])
+    return pd.DataFrame(rows, columns=columns)
 
 
 __all__ = [

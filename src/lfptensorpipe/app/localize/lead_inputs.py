@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 
 from . import atlas_lookup
+from .config import POINT, OVERLAP
 from .paths import reconstruction_mat_path
 
 
@@ -56,6 +57,7 @@ def lead_inputs(
     *,
     saved,
     preview=False,
+    region_assignment=POINT,
 ):
     """Observe only geometry and selected mask inputs; parse configuration by value."""
     reco = reconstruction_mat_path(project, subject)
@@ -63,7 +65,7 @@ def lead_inputs(
     method = ""
     selected_anchor = None
     reference_images = None
-    if any(row["rep_coord"] == "Mid" for row in match):
+    if region_assignment == OVERLAP or any(row["rep_coord"] == "Mid" for row in match):
         base = reco.parent.parent
         method_path = base / "normalization" / "log" / f"{subject}_desc-normmethod.json"
         if method_path.is_file():
@@ -107,6 +109,10 @@ def lead_inputs(
         "anchor_file": selected_anchor,
         "preop_images": reference_images,
     }
+    if region_assignment == OVERLAP:
+        geometry["templates"] = _file_times(
+            Path(p) for p in saved.get("geometry_inputs", {}).get("templates", {})
+        )
     atlas_path = paths.leaddbs_dir / "templates" / "space" / space / "atlases" / atlas
     selected = [
         side / (name + ext)
@@ -163,7 +169,17 @@ def inputs_match(
 
 
 def compare_lead_inputs(
-    saved, project, subject, space, atlas, regions, paths, mapping, *, preview=False
+    saved,
+    project,
+    subject,
+    space,
+    atlas,
+    regions,
+    paths,
+    mapping,
+    *,
+    preview=False,
+    region_assignment=POINT,
 ):
     geometry, masks = lead_inputs(
         project,
@@ -175,6 +191,7 @@ def compare_lead_inputs(
         mapping,
         saved=saved,
         preview=preview,
+        region_assignment=region_assignment,
     )
     when = saved.get("computed_at")
     norm_config = (
@@ -217,4 +234,13 @@ def compare_lead_inputs(
         and saved.get("selected_regions_signature") == regions
         and inputs_match(saved, "region_inputs", masks, when, index)
     )
+    if region_assignment == OVERLAP:
+        from lfptensorpipe.anat.contact_geometry import SOBOL_SEED, SPACING_MM
+
+        same_geometry = same_geometry and saved.get("sampling") == {
+            "spacing_mm": SPACING_MM,
+            "sobol_seed": SOBOL_SEED,
+        }
+    if saved.get("region_assignment", POINT) != region_assignment:
+        same_masks = False
     return geometry, masks, same_geometry, same_masks
