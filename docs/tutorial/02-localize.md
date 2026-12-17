@@ -9,7 +9,7 @@ The **Localize** panel in the left column maps each bipolar channel (and every o
 
 LFP-TensorPipe supports two localization sources under **Localize → Source**:
 
-1. **Lead-DBS atlas** (mainline workflow below) — Computes MNI representative coordinates and atlas-surface containment via MATLAB + Lead-DBS.
+1. **Lead-DBS atlas** (mainline workflow below) — Computes MNI representative coordinates and region membership using a representative point or contact geometry.
 2. **User Labels** (Section 4) — MATLAB-free region assignment directly from a CSV table or manual checklist.
 
 ## 1. Match Bipolar Channels to Lead-DBS Contacts
@@ -17,7 +17,7 @@ LFP-TensorPipe supports two localization sources under **Localize → Source**:
 With `sub-001 / gait` selected and Lead-DBS reconstruction files present in `/Volumes/Data/demo/derivatives/leaddbs/sub-001/`, click **Localize → Match → Configure...**:
 
 1. Map each bipolar channel to its reconstructed **Recording contact** and **Reference contact** (`SceneRay SR1202 L` for `0_1..2_3` and `SceneRay SR1202 R` for `8_9..10_11`).
-2. Keep **Rep. coord** set to `Midpoint` (midpoint between the recording and reference contacts in MNI space).
+2. Keep **Rep. coord** set to `Midpoint` (the native midpoint mapped to MNI).
 3. Click **Save**. The summary updates to `6/6 mapped`.
 
 ![Localize Match dialog mapping 6 bipolar channels](../assets/app-tutorial/10-localize-match-dialog.png)
@@ -29,8 +29,8 @@ With `sub-001 / gait` selected and Lead-DBS reconstruction files present in `/Vo
 Click **Localize → Atlas → Configure...**:
 
 1. Choose **Atlas** = `Custom_Ewert_Zhang_Middlebrooks` (automatically discovered in `MNI152NLin2009bAsym`).
-2. Check target structures **`SNr`** and **`STN`** (`2/20 regions`).
-3. Click **Save**.
+2. Set **Region assignment** to `Representative point` to reproduce the midpoint results below.
+3. Check **SNr** and **STN** (`2/20 regions`), then click **Save**.
 
 ![Localize Atlas dialog with SNr and STN selected](../assets/app-tutorial/11-localize-atlas-dialog.png)
 
@@ -40,7 +40,7 @@ Back on the main window, **Localize** now displays a **yellow** indicator light 
 
 ## 3. Run Lead-DBS Localize & Inspect 3D Contact Viewer
 
-Click **Apply** in the **Localize** panel. LFP-TensorPipe launches its managed MATLAB runtime (`MATLAB_R2024b`), evaluates contact coordinates and atlas mesh containment, and writes representative coordinate tables under `derivatives/lfptensorpipe/sub-001/gait/localize/`:
+Click **Apply** in the **Localize** panel. Open `derivatives/lfptensorpipe/sub-001/gait/localize/` to check these tables.
 
 - `channel_representative_coords.csv` (`6` channels)
 - `channel_pair_ordered_representative_coords.csv` (`30` directed pairs)
@@ -61,13 +61,22 @@ Once finished, the **Localize** indicator light turns **green**, the status read
 
 ![Main window after Lead-DBS Localize completes green](../assets/app-tutorial/12-localize-post-run.png)
 
-Click **Contact Viewer** to launch the interactive 3D MATLAB visualization showing bilateral electrodes, bipolar midpoints, and rendered `STN`/`SNr` surfaces, along with sphere/surface controls:
+Click **Contact Viewer** to inspect the bipolar midpoints against the **STN** and **SNr** surfaces. In **Contact Display**, adjust **Radius** if the points are hard to see.
 
 ![Lead-DBS 3D Contact Viewer rendered view](../assets/app-tutorial/contact-viewer-rendered-view.png)
 
 ![Lead-DBS 3D Contact Viewer sphere controls](../assets/app-tutorial/contact-viewer-sphere-control.png)
 
 > Export your localization settings anytime via **Localize → Configs → Export Configs...** (saved as `/Volumes/Data/demo/dataset/configs/localize/lfptensorpipe_localize_config.json`).
+
+### Check how much of each contact lies inside a region
+
+1. Return to **Atlas → Configure...** and select **Contact geometry overlap** under **Region assignment**. Keep **SNr** and **STN** selected. You can keep **Midpoint** in **Match** to display the same points.
+2. Click **Save**, then **Apply**. In **Contact Viewer**, toggle **Contact geometry** to compare the contact envelopes with the midpoints.
+3. In `contact_region_overlap.csv`, find `L_K0 (L)` and `L_K1 (L)`. In this demo, their `STN_overlap` values are approximately `0.000` and `0.644`. In `channel_representative_coords.csv`, channel `0_1` has the mean overlap of `0.322`. Its midpoint lies outside STN, but K1 overlaps STN, so geometry mode gives `STN_in = True`.
+4. For directional leads, hover over any yellow ⚠ beside **Active** and review the flagged contacts in Lead-DBS. A green light means the settings were applied successfully.
+
+If you already extracted features, repeat **Align Epochs → Finish** and **Extract Features** to include the applied labels. You can reuse your tensors and time alignment.
 
 ## 4. Alternative: MATLAB-Free User Labels
 

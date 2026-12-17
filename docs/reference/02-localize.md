@@ -24,16 +24,17 @@ Localize is optional. Without it, the feature tables simply have no region colum
 | **Atlas → Configure...** | — | Opens **Configure Localize Atlas** (section 3). The label shows `selected/total regions` |
 | **User Labels → Edit / Import...** | — | Opens **Channel Region Labels** (section 4). The label shows `assessed/total` channels |
 | **Source** | `Lead-DBS atlas`, `User Labels` (the source applied last, else the first one whose settings are complete) | Which method the next **Apply** uses. A source is greyed out until its settings are complete; hover over it to see what is missing |
-| **Active:** | `Lead-DBS`, `User`, `—` | The source of the result currently used by later stages. `⚠` means its files are missing |
+| **Active:** | `Lead-DBS`, `User`, `—` | Shows the result used by later stages. Hover over **Active** for the applied atlas and method. A yellow ⚠ beside **Lead-DBS** flags an unconfirmed contact orientation. A missing result is marked **⚠** on the label with a “not ready” tooltip. |
 | **Apply** | — | Computes the regions with the selected **Source** and makes it the active result. Shows **Up to date** (and is disabled) when the active result already matches the settings |
 | **Contact Viewer** | — | Opens the Lead-DBS 3D viewer with the contacts and the atlas of the last Lead-DBS result. Available after a Lead-DBS Apply |
 | **Configs** → **Import Configs...** / **Export Configs...** | JSON file | Loads / saves the Match and Atlas settings, to reuse them on another record. Export needs a complete Match and an atlas with regions |
 
-**What Apply saves.** Three tables in `derivatives/lfptensorpipe/<subject>/<record>/localize/` (each as `.csv` and `.pkl`):
+**Results.** Look in `derivatives/lfptensorpipe/<subject>/<record>/localize/` for the Lead-DBS tables and its `user_labels/` subfolder for User Labels. Each table is available as `.csv` and `.pkl`.
 
 | File | One row per | Region columns |
 |---|---|---|
-| `channel_representative_coords` | Channel | `<region>_in`: `True` if the channel's representative point lies inside the region |
+| `channel_representative_coords` | Channel | `<region>_in` follows the applied assignment method. Geometry also provides `<region>_overlap` and `orientation_status`. |
+| `contact_region_overlap` (geometry only) | Reconstructed physical contact, including unused contacts | `<region>_in`, `<region>_overlap` and `<region>_overlap_mm3` |
 | `channel_pair_undirected_representative_coords` | Channel pair (order ignored) | `<regionA>-<regionB>_in`: `True` if one channel is in region A and the other in region B |
 | `channel_pair_ordered_representative_coords` | Channel pair (in order, for TRGC and PSI) | `<regionA>-<regionB>_in`: `True` if the first channel is in region A and the second in region B |
 
@@ -56,7 +57,7 @@ Links each record channel to the two electrode contacts it was recorded between,
 | **Reference only → Case** / **Ground** | — | Uses the stimulator case or ground as the reference contact (for monopolar recordings). Choose the recording contact first |
 | **Selected** | Read-only | The channel being edited |
 | **Recording contact** / **Reference contact** | Contact buttons | The draft contacts. Click a filled button to clear it |
-| **Rep. coord** | `Recording contact`, `Reference contact`, `Midpoint` (`Midpoint`) | The point used to decide the channel's regions. With **Case** or **Ground**, only `Recording contact` is possible |
+| **Rep. coord** | `Recording contact`, `Reference contact`, `Midpoint` (`Midpoint`) | Sets the channel coordinate for display and spatial analysis. It decides membership only in point mode. With **Case** or **Ground**, only `Recording contact` is possible |
 | **Bind/Update** | — | Saves the draft for the selected channel. The two contacts must differ |
 | **Mapping Table** (**Channel**, **Recording contact**, **Reference contact**, **Rep. coord**, **Action**) | — | The linked channels. Click a row to edit it again; click **Del** to remove it |
 | **Set as Default** | — | Saves the links as your default on this computer. All channels must be linked |
@@ -65,21 +66,47 @@ Links each record channel to the two electrode contacts it was recorded between,
 
 ## 3. Configure Localize Atlas Dialog
 
-Chooses the atlas and the regions that get a `<region>_in` column.
+Choose how to assign channels to the regions you select.
 
 ![Localize Atlas dialog](../assets/app-control-reference/controlref-advance-localize-atlas-dialog.png)
 
 | Control | Values (default) | What it does |
 |---|---|---|
 | **Atlas** | Atlases installed in Lead-DBS for the subject's template space (the saved atlas, else the first one) | The atlas to use. Changing it clears the region selection |
+| **Region assignment** | `Representative point` (default), `Contact geometry overlap` | Use the Match coordinate or measure overlap of the physical contacts with each selected region. Changing methods keeps the region selection. |
 | **Interested Regions** | Region checklist (none) | The regions to test. At least one is needed |
 | **Select All** / **Clear** | — | Checks / unchecks every region |
 | **Status** | Read-only | `selected/total` regions, and messages such as "Defaults restored." |
-| **Set as Default** | — | Saves the atlas and regions as your default for this template space, on this computer |
+| **Set as Default** | — | Saves the atlas, assignment method and selected regions for this template space on this computer |
 | **Restore Default** | — | Restores your default for this space. Without a saved default, the first atlas with all its regions is used |
 | **Save** / **Cancel** | — | Keeps the selection for this record / closes without changes |
 
 The template space (for example `MNI152NLin2009bAsym`) is read from the subject's Lead-DBS normalization; it cannot be chosen here.
+
+### Reading contact overlap
+
+Each selected region is assessed independently. A channel can belong to several regions.
+
+| Column | Meaning |
+|---|---|
+| `<region>_overlap` | Fraction of the contact envelope inside the region, from 0 to 1. For bipolar channels, the mean of the two contact fractions. |
+| `<region>_overlap_mm3` | Estimated contact volume inside the region in mm³. |
+| `<region>_in` | True when either contact has detectable overlap. **Case** and **Ground** use only the recording contact. |
+| `a_<region>_overlap`, `b_<region>_overlap` | Fractions for the two channels in a channel pair. |
+| `orientation_status` | `unconfirmed` means the reconstructed direction was used but its source could not be verified. Check `orientation_method` in the contact table and review that lead in Lead-DBS. |
+
+The fractions describe anatomical coverage. They cannot tell you how much of the recorded signal came from a region. Very small overlaps can go undetected. After switching to **Representative point**, check **Active** before using an earlier contact table.
+
+### Contact Viewer
+
+Open **Contact Viewer** to inspect the last applied Lead-DBS result. Closing the app or resetting MATLAB closes the viewer.
+
+| Control | What it does |
+|---|---|
+| **Representative points** | Shows or hides the MNI coordinates chosen in **Match**. |
+| **Radius** / **Pick Color** | Changes the size in mm or color of the displayed points. |
+| **Contact geometry** | Shows or hides the reconstructed contact envelopes in geometry mode. |
+| **Opacity** | Adjusts the transparency of the envelopes. Display settings leave the overlap results unchanged. |
 
 ## 4. Channel Region Labels Dialog (User Labels)
 
