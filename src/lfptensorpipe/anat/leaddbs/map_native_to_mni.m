@@ -1,4 +1,4 @@
-function [mni_mm, anchor_file] = map_native_to_mni(subj_folder, native_mm, transform_folder_name)
+function [mni_mm, anchor_file] = map_native_to_mni(subj_folder, native_mm, transform_folder_name, corrected)
 %MAP_NATIVE_TO_MNI Map native-space points to MNI using Lead-DBS transforms.
 %
 % mni_mm = map_native_to_mni(subj_folder, native_mm)
@@ -18,6 +18,7 @@ arguments
     subj_folder (1,:) char
     native_mm (:,3) double
     transform_folder_name (1,:) char = 'inverseTransform'
+    corrected (1,1) logical = false
 end
 
 if isempty(native_mm)
@@ -60,7 +61,7 @@ if isfield(opt.subj, 'brainshift') && isfield(opt.subj.brainshift, 'transform') 
         isfield(opt.subj.brainshift.transform, 'scrf')
     scrf_affine_path = opt.subj.brainshift.transform.scrf;
 end
-if ~isempty(scrf_affine_path) && isfile(scrf_affine_path)
+if ~corrected && ~isempty(scrf_affine_path) && isfile(scrf_affine_path)
     d = load(scrf_affine_path);
     if ~isfield(d, 'mat')
         error('SCRF affine file missing variable "mat": %s', scrf_affine_path);

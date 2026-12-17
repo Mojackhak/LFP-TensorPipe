@@ -24,6 +24,7 @@ def default_map_native_to_mni(
     paths: Any,
     *,
     anchor_files: list[str] | None = None,
+    corrected: bool = False,
 ) -> np.ndarray:
     if native_points.size == 0:
         return np.zeros((0, 3), dtype=float)
@@ -45,6 +46,7 @@ def default_map_native_to_mni(
         return eng.map_native_to_mni(
             str(subject_dir),
             points,
+            *(("inverseTransform", True) if corrected else ()),
             nargout=2 if anchor_files is not None else 1,
         )
 

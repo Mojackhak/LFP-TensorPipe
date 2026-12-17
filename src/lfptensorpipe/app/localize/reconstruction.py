@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 from typing import Any
 
+import h5py
 import numpy as np
 import scipy.io
 
@@ -147,7 +148,17 @@ def resolve_elspec(paths: Any, elmodel: str) -> dict[str, Any]:
                 )
             )
         )
+        geometry = json.loads(
+            str(
+                eng.eval(
+                    "jsonencode(rmfield(lfptp_opts.elspec, setdiff(fieldnames(lfptp_opts.elspec), "
+                    "{'contact_diameter','etageidx','segment_angles','segment_angular_width','isdirected'})));",
+                    nargout=1,
+                )
+            )
+        )
         return {
+            **geometry,
             "elmodel": model_key,
             "matfname": matfname,
             "contact_length": contact_length,
@@ -175,6 +186,32 @@ def resolve_elspec(paths: Any, elmodel: str) -> dict[str, Any]:
     if model_source[1] is not None:
         svc._ELSPEC_CACHE[cache_key] = payload
     return payload
+
+
+def template_segments(path: Path, groups) -> dict[int, tuple[float, float]]:
+    """Read segment direction and outer angular span from the installed model."""
+    indices = [int(i) - 1 for group in groups if np.size(group) > 1 for i in group]
+    if h5py.is_hdf5(path):
+        with h5py.File(path, "r") as f:
+            electrode = f["electrode"]
+            refs = electrode["contacts/vertices"][()].ravel()
+            surfaces = {i: f[refs[i]][()].T for i in indices}
+            centers = electrode["coords_mm"][()].T
+    else:
+        model = scipy.io.loadmat(path, squeeze_me=True, struct_as_record=False)[
+            "electrode"
+        ]
+        surfaces = {i: model.contacts[i].vertices for i in indices}
+        centers = model.coords_mm
+    segments = {}
+    for i, vertices in surfaces.items():
+        # Lead-DBS uses +Y as zero. Keep the model's own contact ordering.
+        angle = np.arctan2(-centers[i, 0], centers[i, 1])
+        radius = np.linalg.norm(vertices[:, :2], axis=1)
+        outer = vertices[radius >= radius.max() * 0.995]
+        offsets = np.angle(np.exp(1j * (np.arctan2(-outer[:, 0], outer[:, 1]) - angle)))
+        segments[i] = (float(np.rad2deg(angle)), float(np.rad2deg(np.ptp(offsets))))
+    return segments
 
 
 def split_contactnames(
@@ -253,6 +290,9 @@ def load_reconstruction_contacts(
     native_coords = native_coords[:n_leads]
     mni_coords = mni_coords[:n_leads]
 
+    scrf_coords = extract_coords_by_space(reco, "scrf")
+    angles = unwrap_matlab_node(getattr(reco, "angles", None))
+    methods = np.asarray(getattr(angles, "orientationmethod", [])).ravel()
     elmodels = extract_elmodels(reco, n_leads)
     model_source = electrode_model_source(paths)
     leads: list[dict[str, Any]] = []
@@ -331,8 +371,29 @@ def load_reconstruction_contacts(
                 }
             )
 
+        node = unwrap_matlab_node(reco.scrf if scrf_coords else reco.native)
+        markers = np.asarray(getattr(node, "markers", [])).ravel()
+        marker = (
+            unwrap_matlab_node(markers[lead_idx]) if lead_idx < len(markers) else None
+        )
+        frame = {
+            k: np.asarray(getattr(marker, k, [])).ravel().tolist()
+            for k in ("head", "x", "y")
+        }
         leads.append(
             {
+                "spec": elspec,
+                "scrf": scrf_coords[lead_idx].tolist()
+                if lead_idx < len(scrf_coords)
+                else [],
+                "markers": {
+                    k: v
+                    for k, v in frame.items()
+                    if len(v) == 3 and np.isfinite(v).all()
+                },
+                "orientation_method": extract_string(methods[lead_idx])
+                if lead_idx < len(methods)
+                else None,
                 "lead_index": int(lead_idx + 1),
                 "lead_label": lead_label,
                 "elmodel": elmodel,

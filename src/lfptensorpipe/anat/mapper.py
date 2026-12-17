@@ -11,12 +11,18 @@ def points_in_region(
 ) -> np.ndarray:
     """Return whether each MNI coordinate falls inside one atlas mask."""
     img = nib.load(region_nii_path)
-    data = img.get_fdata()
-    inv_affine = np.linalg.inv(img.affine)
+    return points_in_mask(
+        coords, img.get_fdata() > threshold, np.linalg.inv(img.affine)
+    )
+
+
+def points_in_mask(
+    coords: np.ndarray, data: np.ndarray, inv_affine: np.ndarray
+) -> np.ndarray:
+    """Query a loaded binary region using the same nearest-voxel convention."""
 
     coords_arr = np.asarray(coords, dtype=float)
-    hom = np.hstack([coords_arr, np.ones((coords_arr.shape[0], 1))])
-    vox = (inv_affine @ hom.T).T[:, :3]
+    vox = nib.affines.apply_affine(inv_affine, coords_arr)
     ijk = np.round(vox).astype(int)
 
     x_max, y_max, z_max = data.shape
@@ -32,5 +38,5 @@ def points_in_region(
     inside = np.zeros(coords_arr.shape[0], dtype=bool)
     if np.any(valid):
         vi, vj, vk = ijk[valid].T
-        inside[valid] = data[vi, vj, vk] > threshold
+        inside[valid] = data[vi, vj, vk]
     return inside
