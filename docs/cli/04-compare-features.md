@@ -46,4 +46,4 @@ When calling the Python PSI grid directly from scripts, `outer_n_jobs > 1` distr
 
 ---
 
-[← 03. Named Variant Plans](03-variant-plans.md) · [Back to CLI Index](../CLI.md)
+[← 03. Named Variant Plans](03-variant-plans.md) · [CLI Index](../CLI.md) · [Next: 05. `lfptp repair-sceneray-csv` →](05-repair-sceneray-csv.md)
