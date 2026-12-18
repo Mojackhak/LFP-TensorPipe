@@ -35,7 +35,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     """Parse command-line arguments."""
     parser = argparse.ArgumentParser(
         prog="lfptensorpipe",
-        epilog="Analysis commands: lfptp run, lfptp export, lfptp compare-features. Use --help with any command.",
+        epilog=(
+            "Analysis commands: lfptp run, lfptp export, lfptp compare-features, "
+            "lfptp repair-sceneray-csv. Use --help with any command."
+        ),
     )
     parser.add_argument(
         "--auto-close-ms",
@@ -202,6 +205,11 @@ def main(
         from lfptensorpipe.cli import analysis_command
 
         return analysis_command(argv_list[0], argv_list[1:])
+
+    if argv_list and argv_list[0] == "repair-sceneray-csv":
+        from lfptensorpipe.io.sceneray.repair import main as repair_sceneray_main
+
+        return repair_sceneray_main(argv_list[1:])
 
     args = parse_args(argv_list)
 
