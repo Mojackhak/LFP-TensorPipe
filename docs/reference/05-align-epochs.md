@@ -167,7 +167,7 @@ QC marks epochs that look unlike the others or have too much missing data. You s
 
 ### Parameters
 
-`MAD` compares each epoch with all epochs at the same aligned position. At each position it takes the median across epochs and a robust spread (the median absolute deviation, scaled to match a standard deviation). A value's distance from the median, in spread units, is its score.
+`MAD` compares each epoch with all epochs at the same aligned position. At each position it takes the median across epochs and a robust spread (the median absolute deviation, scaled to match a standard deviation). A value's distance from the median, in spread units, is its score. Aligned tensor metrics are scored in their reduction transform domain (`dB` for Raw power and Periodic, `log10` for Burst, and native scale for other metrics), matching **Preview**.
 
 | Control | Values (default) | What it does |
 |---|---|---|

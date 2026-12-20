@@ -11,6 +11,30 @@ from .inspector_config import LETTERS, SIGNAL, evaluate, expression_program, log
 from .inspector_data import runs
 from lfptensorpipe.lfp.burst.timeline import _positive_duration, sample_cell_edges
 from lfptensorpipe.lfp.mask.mask import union_intervals
+from lfptensorpipe.utils.transforms import (
+    convert_transform_domain_array,
+    get_transform_policy,
+)
+
+_DEFAULT_METRIC_TRANSFORM_MODES = {
+    "raw_power": "dB",
+    "periodic": "dB",
+    "burst": "log10",
+}
+
+
+def _mad_metric_values(metric, grid, values):
+    """Project an aligned metric tensor into its reduction transform domain for MAD."""
+    policy = getattr(grid, "transform_policy", None)
+    if policy is None:
+        policy = get_transform_policy(_DEFAULT_METRIC_TRANSFORM_MODES.get(metric, "none"))
+    finite = np.where(np.isfinite(values), values, np.nan)
+    return convert_transform_domain_array(
+        finite,
+        mode=policy.mode,
+        source_domain=policy.tensor_storage_domain,
+        target_domain=policy.reduction_domain,
+    )
 
 
 def nan_stat(fn, *args, **kwargs):
@@ -407,11 +431,10 @@ def metric_scores(data, metric, channel, rule, window):
                 details[0]["missing_time"] = missing
             rows.append((outcome, details))
         return rows
-    median, scale = reference(
-        np.where(np.isfinite(values), values, np.nan), rule["minimum_epochs"]
-    )
+    mad_values = _mad_metric_values(metric, grid, values)
+    median, scale = reference(mad_values, rule["minimum_epochs"])
     scores = []
-    for i, plane in enumerate(values):
+    for i, plane in enumerate(mad_values):
         z = (plane - median) / scale
         valid = np.isfinite(z) & (area > 0)
         details = []

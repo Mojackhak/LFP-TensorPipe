@@ -19,6 +19,11 @@ from lfptensorpipe.io.pkl_io import load_pkl
 from lfptensorpipe.lfp.mask.annotations import annotation_sample_support_by_channel
 from lfptensorpipe.lfp.burst.timeline import WarpSegment, build_warp_segments
 from lfptensorpipe.lfp.warp.event_anchored_linear import cue_response_anchors
+from lfptensorpipe.utils.transforms import (
+    VALUE_TRANSFORM_POLICY_KEY,
+    TransformPolicy,
+    transform_policy_from_metadata,
+)
 
 from .inspector_config import SIGNAL
 from .trial_config import epoch_time_axes
@@ -50,6 +55,7 @@ class MetricGrid:
     time: np.ndarray
     notches: list
     bands: dict
+    transform_policy: TransformPolicy | None = None
 
     @property
     def numeric(self):
@@ -165,6 +171,11 @@ class InspectorData:
             ),
             source.get("notch_intervals_hz", src.get("notch_intervals_hz", [])),
             src.get("bands_segments_hz", {}),
+            (
+                transform_policy_from_metadata(meta)
+                if VALUE_TRANSFORM_POLICY_KEY in meta
+                else None
+            ),
         )
         self._metric = metric
         return self._grid
