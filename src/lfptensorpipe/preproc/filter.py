@@ -1089,16 +1089,74 @@ def mark_lfp_bad_segments(
     n_epochs = len(epochs_evaluation)
     win_len = float(cfg.epoch_dur)
 
-    # 4) Hard p2p threshold (range)
+    # 4) Hard p2p threshold (range), excluding pre-existing BAD* samples
     data = epochs_detection.get_data()  # (n_epochs, n_detection_ch, n_times)
-    p2p = np.ptp(data, axis=2)
+    n_detection_ch = len(detection_channels)
+    existing_bad_mask = np.vstack(
+        [
+            _build_bad_sample_mask(
+                raw_mark,
+                bad_prefixes=(cfg.bad_prefix,),
+                channel=channel,
+            )
+            for channel in detection_channels
+        ]
+    )
+    # Any short global good run (< min_good_len_sec) bounded by pre-existing BAD*
+    # will be marked BAD in step 6; exclude it from epoch p2p/AutoReject so tiny
+    # unfiltered slivers between clustered BAD_gap spans do not swallow clean
+    # surrounding epochs.
+    if cfg.min_good_len_sec > 0.0:
+        global_bad_mask = _build_bad_sample_mask(
+            raw_mark, bad_prefixes=(cfg.bad_prefix,)
+        )
+        if global_bad_mask.any():
+            good_idx0 = np.flatnonzero(~global_bad_mask)
+            if good_idx0.size > 0:
+                min_samps0 = int(round(float(cfg.min_good_len_sec) * sfreq))
+                breaks0 = np.where(np.diff(good_idx0) > 1)[0]
+                for run in np.split(good_idx0, breaks0 + 1):
+                    if 0 < int(run.size) < min_samps0:
+                        existing_bad_mask[:, run] = True
+
+    if existing_bad_mask.any():
+        epoch_starts = epochs_evaluation.events[:, 0] - int(raw_mark.first_samp)
+        valid_p2p = np.full((n_epochs, n_detection_ch), np.nan, dtype=float)
+        valid_counts = np.zeros((n_epochs, n_detection_ch), dtype=int)
+        epoch_has_existing_bad = np.zeros(n_epochs, dtype=bool)
+        for ei, start_samp in enumerate(epoch_starts):
+            sub_bad = existing_bad_mask[:, start_samp : start_samp + epoch_n_times]
+            if sub_bad.any():
+                epoch_has_existing_bad[ei] = True
+                for ci in range(n_detection_ch):
+                    valid_mask = ~sub_bad[ci]
+                    cnt = int(valid_mask.sum())
+                    valid_counts[ei, ci] = cnt
+                    if cnt >= 2:
+                        valid_p2p[ei, ci] = float(np.ptp(data[ei, ci, valid_mask]))
+            else:
+                valid_counts[ei, :] = epoch_n_times
+                valid_p2p[ei, :] = np.ptp(data[ei], axis=1)
+    else:
+        valid_p2p = np.ptp(data, axis=2)
+        valid_counts = np.full((n_epochs, n_detection_ch), epoch_n_times, dtype=int)
+        epoch_has_existing_bad = np.zeros(n_epochs, dtype=bool)
+
+    has_valid_span = (valid_counts >= 2).any(axis=1)
+    min_flat_samples = max(2, epoch_n_times // 2)
     if cfg.p2p_thresh is None:
         bad_p2p = np.zeros(n_epochs, dtype=bool)
     else:
-        bad_p2p = ((p2p < cfg.p2p_thresh[0]) | (p2p > cfg.p2p_thresh[1])).any(axis=1)
+        too_high = np.isfinite(valid_p2p) & (valid_p2p > cfg.p2p_thresh[1])
+        too_low = (valid_counts >= min_flat_samples) & (
+            valid_p2p < cfg.p2p_thresh[0]
+        )
+        bad_p2p = (too_high | too_low).any(axis=1)
 
-    evaluation_keep_idx = np.where(~bad_p2p)[0]
-    training_keep_idx = np.where(~bad_p2p[:n_regular_epochs])[0]
+    evaluation_keep_idx = np.where((~bad_p2p) & has_valid_span)[0]
+    training_keep_idx = np.where(
+        (~bad_p2p[:n_regular_epochs]) & (~epoch_has_existing_bad[:n_regular_epochs])
+    )[0]
 
     # Annotate BAD_p2p
     on_p2p = epochs_evaluation.events[bad_p2p, 0] / sfreq
@@ -1117,7 +1175,7 @@ def mark_lfp_bad_segments(
     autoreject_plot_error: str | None = None
 
     epochs_training = epochs_detection[training_keep_idx]
-    if len(epochs_training) >= 1:
+    if len(epochs_training) >= 1 and len(evaluation_keep_idx) >= 1:
         try:
             threshes = compute_thresholds(
                 epochs_training,
@@ -1132,12 +1190,13 @@ def mark_lfp_bad_segments(
                 for ch, t in threshes.items()
             }
 
-            epochs_threshold_evaluation = epochs_detection[evaluation_keep_idx]
-            p2p_thr = np.ptp(
-                epochs_threshold_evaluation.get_data(), axis=2
+            p2p_thr = np.where(
+                np.isfinite(valid_p2p[evaluation_keep_idx]),
+                valid_p2p[evaluation_keep_idx],
+                0.0,
             )  # (n_epochs_remain, n_ch)
             thr_vec = np.array(
-                [threshes[ch] for ch in epochs_threshold_evaluation.ch_names],
+                [threshes[ch] for ch in detection_channels],
                 dtype=float,
             )
 
@@ -1147,7 +1206,7 @@ def mark_lfp_bad_segments(
             reject_log = RejectLog(
                 bad_epochs=bad_epochs_mask,
                 labels=labels_int,
-                ch_names=epochs_threshold_evaluation.ch_names,
+                ch_names=list(detection_channels),
             )
 
             # Map back to original epoch indices

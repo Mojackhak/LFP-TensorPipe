@@ -154,7 +154,7 @@ The Filter step works in this order: band-pass (**Low freq**/**High freq**), the
 | **Isolate BAD/EDGE boundaries** | Checked / unchecked (checked) | Filters each clean stretch between `BAD`/`EDGE` spans on its own, so bad data cannot leak into clean data. Unchecked: the whole recording is filtered at once |
 | **mark filter edges** | Checked / unchecked (unchecked) | Marks the start and end of each clean stretch, where the filter is affected by the boundary, as `EDGE_filter`. Available only when **Isolate BAD/EDGE boundaries** is checked and the model does not use the whole stretch (not with `CleanLine`, `removePLI` or **Limit over-subtraction**) |
 
-After the pieces are tested, clean stretches shorter than 3 s between `BAD` spans are also marked, and `BAD` spans less than 0.5 s apart are merged into one `BAD` span.
+After the pieces are tested, clean stretches shorter than 3 s between `BAD` spans are also marked, and `BAD` spans less than 0.5 s apart are merged into one `BAD` span. Samples already inside upstream `BAD*` annotations (such as `BAD_gap`, `BAD_sync_padding`, or previously marked `BAD` intervals) are excluded from peak-to-peak and AutoReject threshold calculation and evaluation, so isolated gaps do not cause the surrounding clean signal in the same epoch to be marked `BAD`.
 
 **Settings shared by all models.**
 
