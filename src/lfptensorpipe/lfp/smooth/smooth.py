@@ -18,6 +18,7 @@ All code comments and docstrings are in English (per project rules).
 
 from __future__ import annotations
 
+import math
 import warnings
 from typing import Literal
 
@@ -176,10 +177,14 @@ def smooth_axis(
                     cval=float(cval),
                 )
             else:
-                finite_only = np.where(np.isfinite(x), x, np.nan)
+                # SciPy batches only the first dimension of the window view.
+                # Expose independent traces even for a single epoch or channel.
+                moved = np.moveaxis(x, ax, -1)
+                finite_only = np.where(np.isfinite(moved), moved, np.nan)
+                rows = finite_only.reshape(math.prod(moved.shape[:-1]), moved.shape[-1])
                 vectorized_kwargs = {
                     "size": k,
-                    "axes": (ax,),
+                    "axes": (-1,),
                     "mode": pad_mode,
                     "batch_memory": _MEDIAN_OMIT_BATCH_MEMORY_BYTES,
                 }
@@ -194,11 +199,16 @@ def smooth_axis(
                     def upper_median(values, *, axis):
                         return np.nanquantile(values, 0.5, axis=axis, method="higher")
 
-                    x_smooth = vectorized_filter(
-                        finite_only,
-                        np.nanmedian if k % 2 else upper_median,
-                        **vectorized_kwargs,
-                    )
+                    reducer = np.nanmedian if k % 2 else upper_median
+                    row_bytes = rows.shape[1] * k * rows.itemsize
+                    if row_bytes > _MEDIAN_OMIT_BATCH_MEMORY_BYTES:
+                        # A 1-D input lets SciPy batch windows after padding.
+                        for row in rows:
+                            row[:] = vectorized_filter(row, reducer, **vectorized_kwargs)
+                        filtered = rows
+                    else:
+                        filtered = vectorized_filter(rows, reducer, **vectorized_kwargs)
+                    x_smooth = np.moveaxis(filtered.reshape(moved.shape), -1, ax)
         elif nan_policy == "propagate":
             x_smooth = median_filter(
                 x,
