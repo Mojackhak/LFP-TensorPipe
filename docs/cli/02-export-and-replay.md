@@ -38,8 +38,9 @@ A preprocessing JSON contains a `preprocess` object with explicit `"action": "ap
 
 ### Step-Specific Replay Semantics
 
-- **Signal Repair**: Takes `settings` and optional source-matched interval decisions. Publishes reviewed FIF, settings, and run log atomically; mismatched saved edits fail cleanly without corrupting prior accepted outputs.
-- **Filter**: Takes `low_freq`, `high_freq`, `notches`, `advance`, and a `review` policy (`"detected"` to accept automated detections, or exported human review edits).
+- **Signal Repair**: Takes `settings` and optional source-matched interval decisions. Publishes reviewed FIF, settings, and run log atomically; mismatched saved edits fail cleanly without corrupting prior accepted outputs. For standalone Signal Repair parameter setup, candidate inspection, QC plotting, and reversible accept/reject decisions, see [06. `lfptp signal-repair`](06-signal-repair.md).
+- **GUI State Synchronization**: Successful `lfptp run` preprocessing executions patch the applied step sections under `preproc` in `lfptensorpipe_ui_state.json` (preserving unrelated draft fields such as `preproc.viz` and other pages), so refreshing or reopening the record in the desktop GUI reflects the CLI parameters immediately.
+- **Filter**: Takes `low_freq`, `high_freq`, `notches`, `advance`, and a `review` policy (`"detected"` to accept automated detections, or exported human review edits). For standalone Filter configuration, BAD inspection, QC plotting, and channel-specific or global `BAD` review edits, see [07. `lfptp filter`](07-filter.md).
   - All four notch models (`cleanline`, `sinusoidal_regression`, `mne_spectrum_fit`, `removepli`) support `limit_over_subtraction` (default `false`, with `background_radius_hz = 10`, `background_bandwidth_hz = 1`).
   - `removepli` accepts `frequency_initialization` = `"nominal"` (factory default) or `"matlab"` (legacy replay default when omitted).
   - `mark_filter_edges: true` is permitted only for eligible finite-support Filter configurations (not CleanLine, removePLI, or background-scaled models).

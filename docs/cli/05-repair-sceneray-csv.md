@@ -3,7 +3,7 @@
 
 # 05\. `lfptp repair-sceneray-csv`
 
-[← 04. `lfptp compare-features` & Python PSI](04-compare-features.md) · [CLI Index](../CLI.md)
+[← 04. `lfptp compare-features` & Python PSI](04-compare-features.md) · [CLI Index](../CLI.md) · [Next: 06. `lfptp signal-repair` →](06-signal-repair.md)
 
 ## 1. When to Use This Command
 
