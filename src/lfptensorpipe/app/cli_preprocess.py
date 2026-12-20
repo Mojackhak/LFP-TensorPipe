@@ -1,10 +1,12 @@
 """Run or export the desktop preprocessing decisions for one record."""
 
+from copy import deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from .cli import ConfigError, RunFailed, _checked_result
+from .cli import ConfigError, RunFailed, _checked_result, _patch_state
 from .path_resolver import PathResolver
+from .shared.runlog_store import read_run_log, read_ui_state
 from .preproc import service as svc
 from .preproc.lineage import (
     capture_preproc_input_generation,
@@ -25,9 +27,141 @@ from .preproc.review_edits import (
     validate_review_changes,
 )
 from .shared.generation_lineage import accepted_result_generation_id
-from .shared.runlog_store import read_run_log
 
 STEPS = ("signal_repair", "filter", "ecg_artifact_removal", "annotations")
+
+
+def sync_preproc_step_ui_state(context, step: str) -> None:
+    """Sync one accepted preprocess step's settings into lfptensorpipe_ui_state.json."""
+    resolver = PathResolver(context)
+    entry = step_entry(resolver, step)
+    if entry.get("completed") is not True:
+        return
+    params = entry.get("params")
+    if not isinstance(params, dict):
+        return
+    existing = read_ui_state(resolver.record_ui_state_path()) or {}
+    existing_preproc = (
+        existing.get("preproc") if isinstance(existing.get("preproc"), dict) else {}
+    )
+    if step == "signal_repair":
+        settings = params.get("settings")
+        if isinstance(settings, dict):
+            _patch_state(context, ("preproc",), {"signal_repair": deepcopy(settings)})
+        return
+    if step == "filter":
+        from lfptensorpipe.preproc.notch import merge_notch_model_log
+
+        existing_filter = (
+            existing_preproc.get("filter")
+            if isinstance(existing_preproc.get("filter"), dict)
+            else {}
+        )
+        existing_advance = (
+            existing_filter.get("advance")
+            if isinstance(existing_filter.get("advance"), dict)
+            else {}
+        )
+        logged_model = params.get("notch_model") or {"enabled": False}
+        model_enabled = bool(
+            isinstance(logged_model, dict) and logged_model.get("enabled")
+        )
+        notches = params.get("notches", [])
+        basic = {
+            "notches": (
+                [float(item) for item in notches]
+                if isinstance(notches, list)
+                else []
+            ),
+            "l_freq": (
+                None if params.get("low_freq") is None else float(params["low_freq"])
+            ),
+            "h_freq": (
+                None if params.get("high_freq") is None else float(params["high_freq"])
+            ),
+        }
+        advance = svc.default_filter_advance_params()
+        advance.update(deepcopy(existing_advance))
+        for key in (
+            "notch_widths",
+            "notch_model",
+            "epoch_dur",
+            "p2p_thresh",
+            "autoreject_correct_factor",
+            "isolate_bad_boundaries",
+            "mark_filter_edges",
+        ):
+            if key not in params:
+                continue
+            if key == "notch_model":
+                advance[key] = merge_notch_model_log(advance.get(key), logged_model)
+            elif key != "notch_widths" or not model_enabled:
+                advance[key] = deepcopy(params[key])
+        _patch_state(
+            context,
+            ("preproc",),
+            {"filter": {"basic": basic, "advance": advance}},
+        )
+        return
+    if step == "annotations":
+        csv_path = resolver.preproc_root / "annotations" / "annotations.csv"
+        rows = []
+        if csv_path.is_file():
+            ok_rows, loaded_rows, _ = svc.load_annotations_csv_rows(csv_path)
+            if ok_rows:
+                rows = loaded_rows
+        _patch_state(
+            context,
+            ("preproc",),
+            {
+                "annotations": {
+                    "rows": rows,
+                    "mark_filter_edges": bool(params.get("mark_filter_edges", False)),
+                }
+            },
+        )
+        return
+    if step == "ecg_artifact_removal":
+        existing_ecg = (
+            existing_preproc.get("ecg")
+            if isinstance(existing_preproc.get("ecg"), dict)
+            else {}
+        )
+        method = str(params.get("method", existing_ecg.get("method", "svd")))
+        params_by_method = (
+            deepcopy(existing_ecg["params_by_method"])
+            if isinstance(existing_ecg.get("params_by_method"), dict)
+            else {}
+        )
+        method_kwargs = params.get("method_kwargs")
+        if isinstance(method_kwargs, dict):
+            ok_p, normalized_p, _ = svc.normalize_ecg_method_params(
+                method, method_kwargs
+            )
+            if ok_p:
+                params_by_method[method] = normalized_p
+        picks = params.get("picks")
+        selected = (
+            [str(ch) for ch in picks if str(ch).strip()]
+            if isinstance(picks, list)
+            else []
+        )
+        _patch_state(
+            context,
+            ("preproc",),
+            {
+                "ecg": {
+                    "method": method,
+                    "selected_channels": selected,
+                    "params_by_method": params_by_method,
+                    "review": {
+                        "mark_filter_edges": bool(
+                            params.get("mark_filter_edges", False)
+                        )
+                    },
+                }
+            },
+        )
 
 
 def step_entry(resolver, step):
@@ -522,4 +656,7 @@ def run_preprocess(context, recipe, *, reused=(), report=None, revision_sources=
     )
     if report:
         report("finish", "reused" if current else "computed")
+    for step, spec in steps.items():
+        if spec["action"] == "apply":
+            sync_preproc_step_ui_state(context, step)
     return message

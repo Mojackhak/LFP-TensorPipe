@@ -37,7 +37,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         prog="lfptensorpipe",
         epilog=(
             "Analysis commands: lfptp run, lfptp export, lfptp compare-features, "
-            "lfptp repair-sceneray-csv. Use --help with any command."
+            "lfptp repair-sceneray-csv, lfptp signal-repair, lfptp filter, lfptp localize. "
+            "Use --help with any command."
         ),
     )
     parser.add_argument(
@@ -210,6 +211,21 @@ def main(
         from lfptensorpipe.io.sceneray.repair import main as repair_sceneray_main
 
         return repair_sceneray_main(argv_list[1:])
+
+    if argv_list and argv_list[0] == "signal-repair":
+        from lfptensorpipe.app.cli_preproc_steps import signal_repair_main
+
+        return signal_repair_main(argv_list[1:])
+
+    if argv_list and argv_list[0] == "filter":
+        from lfptensorpipe.app.cli_preproc_steps import filter_main
+
+        return filter_main(argv_list[1:])
+
+    if argv_list and argv_list[0] == "localize":
+        from lfptensorpipe.app.cli_localize import localize_main
+
+        return localize_main(argv_list[1:])
 
     args = parse_args(argv_list)
 
