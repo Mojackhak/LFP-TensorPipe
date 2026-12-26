@@ -9,11 +9,11 @@
 
 Use `lfptp filter` when you want to configure and run **Preprocess → Filter** from the command line, inspect auto-detected bad segments and QC diagnostics, and apply manual or scripted QC edits—including adding, removing, or scoping **channel-specific and global time-interval `BAD` annotations** and marking bad channels (`info["bads"]`)—without opening the desktop GUI.
 
-Every finalized `apply` or `review-apply` call runs the exact same isolated/continuous filtering and atomic publication pipeline as the desktop GUI, updating:
+Every finalized `apply` or `review-apply` call runs the same filtering and saving workflow as the desktop GUI, updating:
 
 - `preproc/filter/raw.fif`, `config.yml`, `qc/reject.png`, and `lfptensorpipe_log.json` (recording portable `review_edits`),
-- downstream preprocessing invalidation (`ECG`, `Annotations`, `Finish`), and
-- `preproc.filter` (`basic` and `advance`) in `lfptensorpipe_ui_state.json` so refreshing or reopening the record in the desktop GUI displays the exact CLI parameters and reviewed annotations.
+- downstream preprocessing status updates (`ECG`, `Annotations`, `Finish`), and
+- the Filter settings in `lfptensorpipe_ui_state.json` so refreshing or reopening the record in the desktop GUI displays the exact CLI parameters and reviewed annotations.
 
 ## 2. Subcommands & Workflow
 
@@ -63,8 +63,8 @@ conda run -n lfptp lfptp filter review-list \
   --subject-path /data/project/derivatives/lfptensorpipe/sub-001 \
   --record gait \
   --bad-only \
-  --output /tmp/gait_filter_review.json \
-  --qc-plot /tmp/gait_filter_qc.png
+  --output /results/gait_filter_review.json \
+  --qc-plot /results/gait_filter_qc.png
 ```
 
 | Argument | Requirement & Meaning |
@@ -78,14 +78,14 @@ conda run -n lfptp lfptp filter review-list \
 
 ### Step 3: Apply Channel-Specific & Time-Interval BAD Edits (`review-apply`)
 
-Add or remove global or channel-specific `BAD` time intervals, narrow a global `BAD` interval to specific channel(s), or toggle whole bad channels (`info["bads"]`), then re-filter and atomically finalize:
+Add or remove global or channel-specific `BAD` time intervals, narrow a global `BAD` interval to specific channel(s), or toggle whole bad channels (`info["bads"]`), then re-filter and save the finalized result:
 
 ```bash
-# Add a channel-specific BAD interval on 4_5, narrow global BAD #3 to 9_10, and release over-rejected BAD #7
+# Add a channel-specific BAD interval on 0_1, narrow global BAD #3 to 9_10, and release over-rejected BAD #7
 conda run -n lfptp lfptp filter review-apply \
   --subject-path /data/project/derivatives/lfptensorpipe/sub-001 \
   --record gait \
-  --add-bad 123.5,2.0,4_5 \
+  --add-bad 42.5,2.0,0_1 \
   --scope-index 3:9_10 \
   --remove-index 7
 
@@ -93,14 +93,14 @@ conda run -n lfptp lfptp filter review-apply \
 conda run -n lfptp lfptp filter review-apply \
   --subject-path /data/project/derivatives/lfptensorpipe/sub-001 \
   --record gait \
-  --edits /tmp/gait_filter_edits.json
+  --edits /results/gait_filter_edits.json
 ```
 
 | Argument | Requirement & Meaning |
 |---|---|
 | `--subject-path`, `--record` | Required target record with a pending Filter preview or accepted Filter result |
 | `--edits` | Optional JSON path containing a `review_edits` change list (`[{"add_annotations": ..., "remove_annotations": ..., "add_bads": ..., "remove_bads": ...}]`) or an exported `preprocess-config` JSON |
-| `--add-bad SPEC` | Repeatable. Add a time-interval `BAD` annotation using `ONSET,DURATION[,CH1;CH2[,DESCRIPTION]]` (seconds relative to recording start; omit channels for a global `BAD`, specify semicolon-separated channel names such as `4_5` or `4_5;8_9` for channel-specific `BAD`; default description `BAD`) |
+| `--add-bad SPEC` | Repeatable. Add a time-interval `BAD` annotation using `ONSET,DURATION[,CH1;CH2[,DESCRIPTION]]` (seconds relative to recording start; omit channels for a global `BAD`, specify semicolon-separated channel names such as `0_1` or `0_1;8_9` for channel-specific `BAD`; default description `BAD`) |
 | `--remove-index IDX ...` | Remove one or more existing annotation rows by zero-based index from `review-list` |
 | `--scope-index IDX:CH1[,CH2...] ...` | Convert an existing annotation row at zero-based index `IDX` to a channel-specific annotation scoped to the listed channel(s) (or `IDX:global` to make it global) |
 | `--add-bad-channel CH ...` | Mark one or more channel names in `raw.info["bads"]` |
@@ -124,4 +124,4 @@ When `--isolate-bad-boundaries` is enabled (default), `review-apply` re-filters 
 
 ---
 
-[← 06. `lfptp signal-repair`](06-signal-repair.md) · [Back to CLI Index](../CLI.md)
+[← 06. `lfptp signal-repair`](06-signal-repair.md) · [CLI Index](../CLI.md) · [Next: 08. `lfptp localize` →](08-localize.md)

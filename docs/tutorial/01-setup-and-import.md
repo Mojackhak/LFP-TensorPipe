@@ -67,7 +67,7 @@ LFP-TensorPipe also ships with dedicated parsers for major DBS IPG formats under
   - `*_uv.csv`: samples organized by packet.
   - `*_uv_reorg.csv`: samples reorganized by channel.
 
-  A `.txt` metadata file with the same base name next to the CSV is used automatically.
+  A `.txt` metadata file with the same base name next to the CSV is used automatically. If raw SceneRay CSV recordings exhibit hardware packet-clock interference or periodic comb lines, clean them before import with [`lfptp repair-sceneray-csv`](../cli/05-repair-sceneray-csv.md).
 
 ![Sceneray import example](../assets/app-tutorial/03d-import-sceneray.png)
 

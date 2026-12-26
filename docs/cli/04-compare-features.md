@@ -3,7 +3,7 @@
 
 # 04\. `lfptp compare-features` & Python PSI Execution
 
-[← 03. Named Variant Plans](03-variant-plans.md) · [CLI Index](../CLI.md)
+[← 03. Named Variant Plans](03-variant-plans.md) · [CLI Index](../CLI.md) · [Next: 05. `lfptp repair-sceneray-csv` →](05-repair-sceneray-csv.md)
 
 ## 1. Comparing Published Feature Runs (`lfptp compare-features`)
 

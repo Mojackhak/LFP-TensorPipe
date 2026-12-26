@@ -26,9 +26,9 @@ Apply Lead-DBS atlas localization to one record, all records of one subject (`--
 conda run -n lfptp lfptp localize apply \
   --subject-path /data/project/derivatives/lfptensorpipe/sub-001 \
   --record gait \
-  --atlas "DISTAL STN_VO_main_0.05 (Ewert 2017)" \
+  --atlas "Custom_Ewert_Zhang_Middlebrooks" \
   --region-assignment contact_geometry_overlap \
-  --regions STN VO \
+  --regions STN SNr \
   --rep-coord Mid
 
 # Batch across every subject and record in a project (reusing one MATLAB session)
@@ -36,9 +36,9 @@ conda run -n lfptp lfptp localize apply \
   --project-root /data/project \
   --all-subjects \
   --all-records \
-  --atlas "DISTAL STN_VO_main_0.05 (Ewert 2017)" \
+  --atlas "Custom_Ewert_Zhang_Middlebrooks" \
   --region-assignment contact_geometry_overlap \
-  --regions STN VO \
+  --regions STN SNr \
   --rep-coord Mid
 ```
 
@@ -50,9 +50,9 @@ conda run -n lfptp lfptp localize apply \
 | `--all-subjects` | Discover and process every subject under `--project-root/derivatives/lfptensorpipe` |
 | `--record` | One or more imported record names (mutually exclusive with `--all-records`) |
 | `--all-records` | Discover and process every imported record with a canonical `preproc/raw/raw.fif` or `rawdata/.../raw.fif` under each selected subject |
-| `--atlas` | Required. Exact Lead-DBS atlas folder name in the subject's MNI space (e.g., `"DISTAL STN_VO_main_0.05 (Ewert 2017)"`) |
+| `--atlas` | Required. Exact Lead-DBS atlas folder name in the subject's MNI space (e.g., `"Custom_Ewert_Zhang_Middlebrooks"`) |
 | `--region-assignment` | Region assignment mode: `contact_geometry_overlap` or `representative_point` (default `representative_point`) |
-| `--regions` | Required. One or more interested region names available in `--atlas` (e.g., `STN VO`) |
+| `--regions` | Required. One or more interested region names available in `--atlas` (e.g., `STN SNr`) |
 | `--rep-coord` | Optional representative coordinate override applied to every channel mapping (`Anode`, `Cathode`, or `Mid`). When omitted, each channel keeps its saved `rep_coord` |
 | `--match` | Optional JSON file supplying a `match` object (`{"mappings": [...]}`) or an exported `lfptensorpipe.localize-config` JSON to override saved channel-to-contact pairings (valid for single-record runs) |
 
@@ -61,9 +61,9 @@ conda run -n lfptp lfptp localize apply \
 For every target record, `lfptp localize apply`:
 
 1. Validates the atlas, region names, channel inventory, and contact tokens against the current Lead-DBS reconstruction before overwriting outputs.
-2. Runs the exact same atomic pipeline as GUI **Localize → Apply** (`channel_representative_coords`, `channel_pair_ordered_representative_coords`, `channel_pair_undirected_representative_coords`, plus `contact_region_overlap.{csv,pkl}` when `--region-assignment contact_geometry_overlap` is active, and `localize/lfptensorpipe_log.json`).
-3. Patches `localize` (`atlas`, `region_assignment`, `selected_regions`, `match`, `selected_source: "leaddbs"`) in `lfptensorpipe_ui_state.json`, keeping desktop GUI indicators green on reload.
-4. Preserves all accepted `Preprocess` and `Tensor` outputs; downstream `Align Finish` and `Features` become stale (`yellow`) per existing lineage rules. If a record is already up to date for the requested atlas, assignment mode, regions, and match, no unnecessary recomputation is performed.
+2. Runs the same localization workflow as GUI **Localize → Apply** (`channel_representative_coords`, `channel_pair_ordered_representative_coords`, `channel_pair_undirected_representative_coords`, plus `contact_region_overlap.{csv,pkl}` when `--region-assignment contact_geometry_overlap` is active, and `localize/lfptensorpipe_log.json`).
+3. Updates the saved Localize settings (`atlas`, `region_assignment`, `selected_regions`, `match`, and Lead-DBS source) in `lfptensorpipe_ui_state.json`, keeping desktop GUI indicators green on reload.
+4. Preserves all accepted `Preprocess` and `Tensor` outputs; downstream `Align Finish` and `Features` turn `yellow` so you know to refresh them with the updated region labels. If a record is already up to date for the requested atlas, assignment mode, regions, and match, no unnecessary recomputation is performed.
 
 ### Step 2: Inspect Localization Outputs & Contact Overlap QC (`inspect`)
 
@@ -74,7 +74,7 @@ conda run -n lfptp lfptp localize inspect \
   --project-root /data/project \
   --all-subjects \
   --all-records \
-  --output /tmp/localize_summary.json
+  --output /results/localize_summary.json
 ```
 
 | Argument | Requirement & Meaning |

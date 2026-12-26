@@ -19,14 +19,14 @@ conda run -n lfptp lfptp repair-sceneray-csv \
   --input /data/project/sourcedata/sub-001/lfp/foot/raw/SCENERAY001_20000101000000_uv.csv \
   --skip-initial-s 5.0 \
   --qc-plot \
-  --report /tmp/repair_report.json
+  --report /results/repair_report.json
 
 # Batch-repair an entire sourcedata folder recursively
 conda run -n lfptp lfptp repair-sceneray-csv \
   --input-root /data/project/sourcedata/sub-001 \
   --skip-initial-s 5.0 \
   --qc-plot \
-  --report /tmp/sub001_repair_report.json
+  --report /results/sub001_repair_report.json
 ```
 
 | Argument | Requirement & Meaning |
@@ -58,7 +58,7 @@ conda run -n lfptp lfptp repair-sceneray-csv \
   --skip-initial-s 5.0 \
   --auto-tune \
   --qc-plot \
-  --report /tmp/repair_autotune_report.json
+  --report /results/repair_autotune_report.json
 
 # Or manually adjust specific parameters on one stubborn recording
 conda run -n lfptp lfptp repair-sceneray-csv \
@@ -73,7 +73,7 @@ conda run -n lfptp lfptp repair-sceneray-csv \
 ## 3. Backup Safety & Output Files
 
 - **Original files are never lost**: Before writing repaired outputs, `foo_uv.csv` is renamed to `foo_uv.orig.csv` and an existing `foo_uv_reorg.csv` is renamed to `foo_uv_reorg.orig.csv`. Standard SceneRay importers ignore `.orig.csv` backups while continuing to match the companion `foo.txt` sidecar to the repaired filenames.
-- **Equivalent `_uv.csv` and `_uv_reorg.csv` outputs**: When repairing `foo_uv.csv`, both the repaired `foo_uv.csv` and an equivalent repaired `foo_uv_reorg.csv` are written atomically (use `foo_uv_reorg.csv` for downstream import). Standalone `foo_uv_reorg.csv` files are also supported directly.
+- **Equivalent `_uv.csv` and `_uv_reorg.csv` outputs**: When repairing `foo_uv.csv`, both the repaired `foo_uv.csv` and an equivalent repaired `foo_uv_reorg.csv` are written safely (use `foo_uv_reorg.csv` for downstream import). Standalone `foo_uv_reorg.csv` files are also supported directly.
 - **Safe re-runs**: If `*.orig.csv` already exists and `--reprocess-from-orig` is not passed, the recording is skipped so backups are never overwritten by already-repaired data.
 - **Format integrity**: Metadata header rows, `Packet Index`, `Tag Index`, `Tag Code`, `Time (s)`, channel DC means (on valid post-skip samples), and packet-loss gaps are preserved without fabricating missing rows.
 
@@ -99,4 +99,4 @@ All channels are aligned on the hardware packet timeline so missing packets neve
 
 ---
 
-[← 04. `lfptp compare-features` & Python PSI](04-compare-features.md) · [Back to CLI Index](../CLI.md)
+[← 04. `lfptp compare-features` & Python PSI](04-compare-features.md) · [CLI Index](../CLI.md) · [Next: 06. `lfptp signal-repair` →](06-signal-repair.md)

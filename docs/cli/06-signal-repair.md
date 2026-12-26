@@ -12,9 +12,9 @@ Use `lfptp signal-repair` when you want to configure and run **Preprocess → Si
 Every successful `apply` or `review-apply` call updates:
 
 - `preproc/signal_repair/raw.fif` (double precision) and `config.yml`,
-- `preproc/signal_repair/lfptensorpipe_log.json` (including the reversible `intervals` ledger and summary),
-- downstream preprocessing invalidation (identical to desktop Apply and Plot save), and
-- the `preproc.signal_repair` section of `lfptensorpipe_ui_state.json` so refreshing or reopening the record in the desktop GUI displays the exact CLI settings and checkbox states.
+- `preproc/signal_repair/lfptensorpipe_log.json` (recording each candidate interval's accept/reject decision and summary),
+- downstream preprocessing status updates (identical to desktop Apply and Plot save), and
+- the Signal Repair settings in `lfptensorpipe_ui_state.json` so refreshing or reopening the record in the desktop GUI displays the exact CLI settings and checkbox states.
 
 ## 2. Subcommands & Workflow
 
@@ -56,7 +56,7 @@ conda run -n lfptp lfptp signal-repair apply \
 | `--slope-threshold` | Strict robust-z threshold on both boundary slopes (`local_discontinuity`) |
 | `--decisions` | Optional JSON file of interval accept/reject decisions applied immediately during `apply` |
 
-When neither `--settings` nor a toggle flag is given for `gaps` or `peaks`, that section stays disabled (matching factory defaults). Any previously applied `preproc/raw` step is required; if `preproc/raw` has not been bootstrapped yet, bootstrap it via `lfptp run` or the desktop GUI first.
+When neither `--settings` nor a toggle flag is given for `gaps` or `peaks`, that section stays disabled (matching factory defaults). Step 0 (`preproc/raw`) must already be accepted; if not, accept it in the desktop GUI (**0. Raw → Plot**) or run a preprocessing recipe with `lfptp run` first.
 
 ### Step 2: Inspect Candidates & Render QC Plots (`review-list`)
 
@@ -66,8 +66,8 @@ Export the exact reviewable interval table shown in the desktop GUI **Repair rev
 conda run -n lfptp lfptp signal-repair review-list \
   --subject-path /data/project/derivatives/lfptensorpipe/sub-001 \
   --record gait \
-  --output /tmp/gait_repair_review.json \
-  --qc-plot /tmp/gait_repair_qc.png
+  --output /results/gait_repair_review.json \
+  --qc-plot /results/gait_repair_qc.png
 ```
 
 | Argument | Requirement & Meaning |
@@ -89,14 +89,14 @@ Toggle candidate decisions just like checking or unchecking rows in the GUI **Pl
 conda run -n lfptp lfptp signal-repair review-apply \
   --subject-path /data/project/derivatives/lfptensorpipe/sub-001 \
   --record gait \
-  --decisions /tmp/gait_repair_review.json
+  --decisions /results/gait_repair_review.json
 
 # Or toggle specific row indices / channels directly on top of saved decisions
 conda run -n lfptp lfptp signal-repair review-apply \
   --subject-path /data/project/derivatives/lfptensorpipe/sub-001 \
   --record gait \
   --reject-index 2 5 \
-  --reject-channel 6_7 --kind peaks
+  --reject-channel 0_1 --kind peaks
 ```
 
 | Argument | Requirement & Meaning |
@@ -112,7 +112,7 @@ When a candidate is rejected (`accepted: false`), its original uninterpolated sa
 
 ## 3. Consistency With Desktop GUI Reload & `lfptp run`
 
-- **Desktop GUI reload**: Reopening or refreshing a record in the desktop GUI reads `lfptensorpipe_ui_state.json` together with `preproc/signal_repair/lfptensorpipe_log.json`. Both `lfptp signal-repair` and `lfptp run` (for `lfptensorpipe.preprocess-config`) patch `lfptensorpipe_ui_state.json` atomically so GUI panels, indicators, and **Plot → Repair review** checkboxes match CLI runs identically.
+- **Desktop GUI reload**: Reopening or refreshing a record in the desktop GUI reads `lfptensorpipe_ui_state.json` together with `preproc/signal_repair/lfptensorpipe_log.json`. Both `lfptp signal-repair` and `lfptp run` (for `lfptensorpipe.preprocess-config`) update `lfptensorpipe_ui_state.json` safely so GUI panels, indicators, and **Plot → Repair review** checkboxes match CLI runs identically.
 - **Full preprocessing replay**: Once Signal Repair QC is finalized, `lfptp export --page preprocess` captures the exact `settings` and `decisions` for full-pipeline replay with `lfptp run`.
 
 ## 4. Exit Codes
@@ -126,4 +126,4 @@ When a candidate is rejected (`accepted: false`), its original uninterpolated sa
 
 ---
 
-[← 05. `lfptp repair-sceneray-csv`](05-repair-sceneray-csv.md) · [Back to CLI Index](../CLI.md)
+[← 05. `lfptp repair-sceneray-csv`](05-repair-sceneray-csv.md) · [CLI Index](../CLI.md) · [Next: 07. `lfptp filter` →](07-filter.md)

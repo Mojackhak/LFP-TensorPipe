@@ -40,7 +40,7 @@ After completing Chapters 01–06 on `sub-001 / gait`, the project derivatives t
 ```text
 /Volumes/Data/demo/derivatives/lfptensorpipe/sub-001/gait/
 ├── lfptensorpipe_ui_state.json          # Persisted GUI drafts and active selections
-├── localize/                            # Channel, ordered-pair, and undirected-pair MNI & region tables
+├── localize/                            # Channel, ordered-pair, and undirected-pair MNI & region tables (+ contact_region_overlap in geometry mode)
 ├── preproc/
 │   ├── raw/                             # Step 0 accepted raw FIF + log
 │   ├── signal_repair/                   # Step 1 repaired FIF + log (7 gaps, 2 peaks)
@@ -101,7 +101,7 @@ foreach ($trial in "cycle-l", "turn", "turn-stack", "walk", "stand") {
 }
 ```
 
-For full documentation of CLI flags, epoch-selection export (`lfptp export`), preprocessing sensitivity plans, and repeat-comparison verification (`lfptp compare-features`), see the [Command-Line Interface Guide](../CLI.md). For complete widget-by-widget parameter descriptions, see the [Control Reference](../APP_CONTROL_REFERENCE.md).
+For full documentation of CLI flags, optional Build Tensor GPU environment variables (`LFPTENSORPIPE_USE_METAL=1` / `LFPTENSORPIPE_USE_CUDA=1`), epoch-selection export (`lfptp export`), preprocessing sensitivity plans, repeat-comparison verification (`lfptp compare-features`), and standalone commands (`lfptp repair-sceneray-csv`, `lfptp signal-repair`, `lfptp filter`, `lfptp localize`), see the [Command-Line Interface Guide](../CLI.md). For complete widget-by-widget parameter descriptions, see the [Control Reference](../APP_CONTROL_REFERENCE.md).
 
 ---
 

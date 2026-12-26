@@ -16,4 +16,4 @@ To follow along on your own computer, download and extract the
 ## Reference guides
 
 - [Control reference](APP_CONTROL_REFERENCE.md) — Look up a button, dialog, or parameter in the desktop app.
-- [Command-line guide](CLI.md) — Run an exported configuration, replay an analysis, or compare feature outputs.
+- [Command-line guide](CLI.md) — Run exported configurations, replay analyses, compare feature outputs, repair SceneRay CSV files, or run standalone Signal Repair, Filter, and Localize workflows.
