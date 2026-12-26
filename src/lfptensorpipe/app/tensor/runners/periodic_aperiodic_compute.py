@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from lfptensorpipe.lfp.tfr.fit_qc import active_rules, fit_diagnostics
+
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
@@ -589,18 +591,32 @@ def _run_decomposition(
         else {"axes": {"shape": tuple(params_tensor_arr.shape)}}
     )
 
-    try:
-        gof_masker = make_gof_rsquared_masker_fn(
-            params_tensor_arr,
-            params_meta_dict,
-            threshold=float(options.fit_qc_threshold),
+    rules = active_rules(getattr(options, "fit_qc", None) or {}, options.aperiodic_mode)
+    if rules:
+        diagnostics = fit_diagnostics(
+            params_tensor_arr, params_meta_dict["axes"]["freq"], options.aperiodic_mode,
+            rules, options.fit_qc_threshold, freqs_meta, valid_time_mask,
         )
-    except Exception as exc:  # noqa: BLE001
-        raise ValueError(
-            "Periodic/APeriodic QC mask failed: missing/invalid gof_rsquared in params tensor."
-        ) from exc
-    tensor = np.asarray(gof_masker(tensor), dtype=float)
-    params_tensor_arr = np.asarray(gof_masker(params_tensor_arr), dtype=float)
+        params_meta_dict.update(diagnostics)
+        for meta in (metadata, params_meta_dict):
+            meta["fit_qc"] = rules
+            meta["fit_qc_summary"] = diagnostics["fit_qc_summary"]
+        keep = diagnostics["fit_qc_mask"][:, :, None, :]
+        tensor = np.where(keep, tensor, np.nan)
+        params_tensor_arr = np.where(keep, params_tensor_arr, np.nan)
+    else:
+        try:
+            gof_masker = make_gof_rsquared_masker_fn(
+                params_tensor_arr,
+                params_meta_dict,
+                threshold=float(options.fit_qc_threshold),
+            )
+        except Exception as exc:  # noqa: BLE001
+            raise ValueError(
+                "Periodic/APeriodic QC mask failed: missing/invalid gof_rsquared in params tensor."
+            ) from exc
+        tensor = np.asarray(gof_masker(tensor), dtype=float)
+        params_tensor_arr = np.asarray(gof_masker(params_tensor_arr), dtype=float)
 
     final_subset = diff_freq_grids(prepared.freqs_final, freqs_meta)
     if not bool(final_subset.get("is_subset")):

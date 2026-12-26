@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from lfptensorpipe.lfp.tfr.fit_qc import validate_fit_qc
+
 import math
 from typing import Any
 
@@ -87,6 +89,7 @@ TENSOR_CONFIG_FIELDS_BY_METRIC: dict[str, tuple[str, ...]] = {
         "min_peak_height",
         "peak_threshold",
         "fit_qc_threshold",
+        "fit_qc",
         "notches",
         "notch_radii",
         "notch_interp_method",
@@ -490,6 +493,8 @@ def normalize_tensor_config_metric_params(
             legacy_mismatched_list_broadcast=legacy_notch_fields,
         )
     )
+    if metric_key == "periodic_aperiodic":
+        out["fit_qc"] = validate_fit_qc(out.get("fit_qc", {}))
     mt_min_cycles = out.get("mt_min_cycles")
     mt_max_cycles = out.get("mt_max_cycles")
     if (

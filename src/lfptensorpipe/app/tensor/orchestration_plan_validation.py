@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from lfptensorpipe.lfp.tfr.fit_qc import validate_fit_qc
+
 from typing import Any
 
 import numpy as np
@@ -458,6 +460,7 @@ def _normalize_metric_compute_params(
             default=2.0,
             minimum=0.0,
         )
+        normalized["fit_qc"] = validate_fit_qc(metric_params.get("fit_qc", {}))
         normalized["fit_qc_threshold"] = _finite_float(
             metric_params,
             "fit_qc_threshold",

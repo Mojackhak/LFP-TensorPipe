@@ -97,6 +97,7 @@ def write_periodic_aperiodic_failure(
             "max_n_peaks": _max_n_peaks_payload(options.max_n_peaks),
             "min_peak_height": float(options.min_peak_height),
             "peak_threshold": float(options.peak_threshold),
+            "fit_qc": options.fit_qc or {},
             "fit_qc_threshold": float(options.fit_qc_threshold),
             "mask_edge_effects": bool(options.mask_edge_effects),
             "notches": list(notches),
@@ -191,6 +192,8 @@ def write_periodic_aperiodic_success(
         ),
         "hop_s_eff": runtime_params.get("hop_s_eff"),
     }
+    if "fit_qc_summary" in params_metadata:
+        count_payload["fit_qc_summary"] = params_metadata["fit_qc_summary"]
     config_payload = {
         "metric_key": METRIC_KEY,
         "metric_label": svc.TENSOR_METRICS_BY_KEY[METRIC_KEY].display_name,
@@ -238,6 +241,7 @@ def write_periodic_aperiodic_success(
         "max_n_peaks": _max_n_peaks_payload(options.max_n_peaks),
         "min_peak_height": float(options.min_peak_height),
         "peak_threshold": float(options.peak_threshold),
+        "fit_qc": options.fit_qc or {},
         "fit_qc_threshold": float(options.fit_qc_threshold),
         "mask_edge_effects": bool(options.mask_edge_effects),
         "bands": options.bands,
@@ -351,6 +355,7 @@ def write_periodic_aperiodic_success(
                         "max_n_peaks": _max_n_peaks_payload(options.max_n_peaks),
                         "min_peak_height": float(options.min_peak_height),
                         "peak_threshold": float(options.peak_threshold),
+                        "fit_qc": options.fit_qc or {},
                         "fit_qc_threshold": float(options.fit_qc_threshold),
                         "mask_edge_effects": bool(options.mask_edge_effects),
                         "notches": [float(item) for item in prepared.runtime_notches],

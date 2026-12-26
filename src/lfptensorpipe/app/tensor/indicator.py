@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from lfptensorpipe.lfp.tfr.fit_qc import active_rules
+
 from pathlib import Path
 from typing import Any
 
@@ -446,6 +448,7 @@ def _metric_log_signature(
             "max_n_peaks": _max_n_peaks_signature(params.get("max_n_peaks", "inf")),
             "min_peak_height": _as_float(params.get("min_peak_height"), 0.0),
             "peak_threshold": _as_float(params.get("peak_threshold"), 2.0),
+            "fit_qc": active_rules(params.get("fit_qc", {}), params.get("aperiodic_mode", "fixed")),
             "fit_qc_threshold": _as_float(params.get("fit_qc_threshold"), 0.6),
             "mask_edge_effects": bool(params.get("mask_edge_effects", True)),
             "mask_support_semantics": params.get("mask_support_semantics"),
@@ -807,6 +810,7 @@ def _current_metric_signature(
             "max_n_peaks": _max_n_peaks_signature(params["max_n_peaks"]),
             "min_peak_height": float(params["min_peak_height"]),
             "peak_threshold": float(params["peak_threshold"]),
+            "fit_qc": active_rules(params.get("fit_qc", {}), params.get("aperiodic_mode", "fixed")),
             "fit_qc_threshold": float(params["fit_qc_threshold"]),
             "mask_edge_effects": bool(mask_edge_effects),
             "mask_support_semantics": MASK_SUPPORT_SEMANTICS,

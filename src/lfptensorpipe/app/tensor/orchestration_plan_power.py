@@ -98,6 +98,7 @@ def plan_periodic_aperiodic(
         "max_n_peaks": max_n_peaks,
         "min_peak_height": float(metric_params["min_peak_height"]),
         "peak_threshold": float(metric_params["peak_threshold"]),
+        "fit_qc": metric_params.get("fit_qc", {}),
         "fit_qc_threshold": float(metric_params["fit_qc_threshold"]),
         "notches": metric_params["notches"],
         "notch_radii": metric_params["notch_radii"],
