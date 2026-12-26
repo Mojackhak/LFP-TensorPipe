@@ -65,14 +65,19 @@ Click **Contact Viewer** to inspect the bipolar midpoints against the **STN** an
 
 ![Lead-DBS 3D Contact Viewer rendered view](../assets/app-tutorial/contact-viewer-rendered-view.png)
 
-![Lead-DBS 3D Contact Viewer sphere controls](../assets/app-tutorial/contact-viewer-sphere-control.png)
+![Lead-DBS 3D Contact Viewer Contact Display controls (representative point mode)](../assets/app-tutorial/contact-viewer-sphere-control.png)
 
 > Export your localization settings anytime via **Localize → Configs → Export Configs...** (saved as `/Volumes/Data/demo/dataset/configs/localize/lfptensorpipe_localize_config.json`).
 
 ### Check how much of each contact lies inside a region
 
 1. Return to **Atlas → Configure...** and select **Contact geometry overlap** under **Region assignment**. Keep **SNr** and **STN** selected. You can keep **Midpoint** in **Match** to display the same points.
-2. Click **Save**, then **Apply**. In **Contact Viewer**, toggle **Contact geometry** to compare the contact envelopes with the midpoints.
+2. Click **Save**, then **Apply**. In **Contact Viewer**, toggle **Contact geometry** to compare the contact envelopes with the midpoints:
+
+![Lead-DBS 3D Contact Viewer showing contact geometry envelopes and midpoints](../assets/app-tutorial/contact-viewer-geometry-rendered-view.png)
+
+![Contact Viewer Contact Display dialog with Contact geometry and Opacity controls](../assets/app-tutorial/contact-viewer-geometry-control.png)
+
 3. In `contact_region_overlap.csv`, find `L_K0 (L)` and `L_K1 (L)`. In this demo, their `STN_overlap` values are approximately `0.000` and `0.644`. In `channel_representative_coords.csv`, channel `0_1` has the mean overlap of `0.322`. Its midpoint lies outside STN, but K1 overlaps STN, so geometry mode gives `STN_in = True`.
 4. For directional leads, hover over any yellow ⚠ beside **Active** and review the flagged contacts in Lead-DBS. A green light means the settings were applied successfully.
 

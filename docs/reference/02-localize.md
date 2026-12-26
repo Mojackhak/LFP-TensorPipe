@@ -101,6 +101,8 @@ The fractions describe anatomical coverage. They cannot tell you how much of the
 
 Open **Contact Viewer** to inspect the last applied Lead-DBS result. Closing the app or resetting MATLAB closes the viewer.
 
+![Contact Viewer Contact Display dialog](../assets/app-control-reference/controlref-advance-localize-contact-display-dialog.png)
+
 | Control | What it does |
 |---|---|
 | **Representative points** | Shows or hides the MNI coordinates chosen in **Match**. |
