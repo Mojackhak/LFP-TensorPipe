@@ -286,6 +286,7 @@ class MainWindowTensorDialogsMixin:
                 "min_peak_height",
                 "peak_threshold",
                 "fit_qc_threshold",
+                "fit_qc",
                 "notches",
                 "notch_radii",
             )

@@ -283,6 +283,8 @@ class MainWindowTensorConfigMixin:
 
         whitelist = TENSOR_CONFIG_FIELDS_BY_METRIC.get(metric_key, ())
         working = dict(node)
+        if metric_key == "periodic_aperiodic":
+            working.setdefault("fit_qc", {})
         working.setdefault("notch_interp_method", notch_method(metric_key, {}))
         allowed_fields = (
             whitelist + TRGC_OPTIONAL_CONFIG_FIELDS if metric_key == "trgc" else whitelist

@@ -327,7 +327,14 @@ class TensorMetricAdvanceDialog(QDialog):
             form.addRow("Max n peaks", max_n_peaks)
             form.addRow("Min peak height", min_peak_height)
             form.addRow("Peak threshold", peak_threshold)
-            form.addRow("Fit QC threshold", fit_qc)
+            qc_row = QHBoxLayout()
+            qc_row.addWidget(fit_qc, 1)
+            self._qc_button = QPushButton("Advance…")
+            self._qc_button.clicked.connect(self._edit_fit_qc)
+            qc_row.addWidget(self._qc_button)
+            form.addRow("Fit QC R²", qc_row)
+            aperiodic_mode.currentIndexChanged.connect(self._qc_hint)
+            fit_qc.textChanged.connect(self._qc_hint)
             self._fields = {
                 "method": method_combo,
                 "min_cycles": min_cycles,
@@ -604,6 +611,37 @@ class TensorMetricAdvanceDialog(QDialog):
                 labels.append(label)
         return tuple(labels)
 
+    def _qc_hint(self):
+        mode = self._fields["aperiodic_mode"].currentData()
+        rules = self._working_base_params.get("fit_qc", {}).get(mode, {})
+        lines = ["Minimum R²: " + self._fields["fit_qc_threshold"].text()]
+        labels = {
+            "exponent_range": "Exponent",
+            "offset_range": "Offset",
+            "knee_frequency_range_hz": "Knee frequency (Hz)",
+            "min_power_law_contribution_pct": "Minimum power-law share (%)",
+        }
+        lines.extend(f"{labels[key]}: {value}" for key, value in rules.items() if value is not None)
+        self._qc_button.setToolTip("\n".join(lines))
+
+    def _edit_fit_qc(self):
+        from .spectral_fit_qc import SpectralFitQCDialog
+
+        params = self._working_base_params
+        mode = self._fields["aperiodic_mode"].currentData()
+        if not mode:
+            return
+        limits = params.get("freq_range_hz") or [params.get("low_freq_hz"), params.get("high_freq_hz")]
+        r2 = self._fields["fit_qc_threshold"]
+        settings = params.get("fit_qc", {})
+        dialog = SpectralFitQCDialog(
+            self, mode, limits, r2.text(), settings.get(mode, {}), self._default_params
+        )
+        if dialog.exec() == QDialog.Accepted:
+            params["fit_qc"] = {**settings, mode: dialog.rules}
+            r2.setText(str(dialog.threshold))
+            self._qc_hint()
+
     def _apply_to_fields(self, params: dict[str, Any]) -> None:
         for key, widget in self._fields.items():
             value = params.get(key)
@@ -663,6 +701,9 @@ class TensorMetricAdvanceDialog(QDialog):
             else:
                 self._loaded_thresholds_path = None
             self._sync_burst_threshold_controls()
+
+        if self._metric_key == "periodic_aperiodic":
+            self._qc_hint()
 
     def _connect_validation_signals(self) -> None:
         for widget in self._fields.values():

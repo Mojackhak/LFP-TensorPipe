@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from lfptensorpipe.lfp.tfr.fit_qc import defaults as fit_defaults
+
 from lfptensorpipe.lfp.interp.registry import notch_method
 
 from lfptensorpipe.app.tensor.orchestration_plan_validation import (
@@ -105,6 +107,7 @@ def _default_tensor_metric_params(
             "min_peak_height": 0.0,
             "peak_threshold": 2.0,
             "fit_qc_threshold": 0.6,
+            "fit_qc": fit_defaults(),
         }
     if metric_key in TENSOR_UNDIRECTED_METRIC_KEYS | {"trgc"}:
         payload = {
@@ -278,6 +281,8 @@ def _load_tensor_metric_default_params(
                 "Ignored invalid saved Burst thresholds: " + str(exc)
             )
     if metric_key == "periodic_aperiodic":
+        if isinstance(node, dict):
+            base["fit_qc"] = explicit_node.get("fit_qc", {})
         base.pop("smooth_enabled", None)
         base.pop("kernel_size", None)
     if metric_key == "trgc":

@@ -97,6 +97,9 @@ class MainWindowRecordParamsApplyTensorMixin:
                             except ValueError:
                                 # Retain the legacy draft if its grid or order is invalid.
                                 default_params.pop("gc_lag_ms", None)
+                        if spec.key == "periodic_aperiodic":
+                            # Historical records used R² alone. Never merge in new model limits.
+                            default_params["fit_qc"] = {}
                         merged = _deep_merge_dict(default_params, normalized_node)
                     else:
                         legacy_notch_fields = False
