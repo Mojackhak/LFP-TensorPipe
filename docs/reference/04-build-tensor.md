@@ -26,7 +26,7 @@ The eleven metrics:
 | Metric | What it measures | Channels or pairs | Frequency axis |
 |---|---|---|---|
 | **Raw power** | Signal power at each frequency and time | Channels | Hz |
-| **Periodic/APeriodic (SpecParam)** | Splits each spectrum into oscillatory peaks (**Periodic**) and the 1/f background (**Aperiodic**) | Channels | Periodic: Hz; Aperiodic: fit parameters (`offset`, `exponent`, `error_mae`, `gof_rsquared`) |
+| **Periodic/APeriodic (SpecParam)** | Splits each spectrum into oscillatory peaks (**Periodic**) and the 1/f background (**Aperiodic**) | Channels | Periodic: Hz; Aperiodic: fit parameters (`offset`, `exponent`, `error_mae`, `gof_rsquared`, plus `knee` in `knee` mode or `floor` in `fixed_floor` mode) |
 | **Coherence** | How consistently two channels share amplitude and phase (0–1) | Undirected pairs | Hz |
 | **Absolute imaginary coherence (\|ImCoh\|)** | The part of coherence with a time lag; ignores zero-lag coupling such as volume conduction | Undirected pairs | Hz |
 | **PLV** | Phase-locking value: how constant the phase difference between two channels is (0–1) | Undirected pairs | Hz |
@@ -44,10 +44,29 @@ The eleven metrics:
 | **Import Configs...** | JSON file | Loads all metric settings from an exported `lfptensorpipe.tensor-config` file |
 | **Export Configs...** | JSON file | Saves all metric settings to a file, for reuse on other records or with the `lfptp run` command line |
 | **Mask BAD/EDGE+Margin(f)** | Checked / unchecked (checked) | Sets values that overlap a `BAD` or `EDGE` annotation to empty (NaN), and widens each masked span on both sides by the analysis window length at each frequency, so no value is computed from bad data. Unchecked, bad spans are analyzed like clean data |
+| **GPU** | Checked / unchecked (unchecked, unless `LFPTENSORPIPE_USE_METAL=1` or `LFPTENSORPIPE_USE_CUDA=1` is set on launch) | Uses optional GPU acceleration alongside the native CPU backend. On **Apple Silicon**, Metal accelerates Raw power, supported connectivity work, and large SpecParam temporal medians (CPU fits spectra and runs Burst; requires the macOS accelerator). On **Windows** and **Linux x86-64**, CUDA accelerates supported power and connectivity calculations, large SpecParam temporal medians, and eligible batched peak fits (CPU handles background fitting, joint correction, sensitive peaks, and Burst; requires native CPU and CUDA accelerators, and on Linux the box stays disabled unless both `tensor_cpu.so` and `tensor_cuda.so` are built). **CPU (%)** still applies, **Stop** cancels both CPU and GPU work, and changing **GPU** never invalidates saved results. See the [Installation Guide](../INSTALL.md#43-optional-native-cpu-and-gpu-accelerators-build-tensor) |
 | **CPU (%)** | `0`–`100` (`75`) | Share of the computer's processor cores the run may use. At least one core is always used. Changing it never makes a result out of date |
 | **Build Tensor** | — | Runs every checked metric. While running, the button becomes **Stop**, which asks the run to stop |
 
-During a run, the status bar shows a progress bar with the percentage done, the number of metrics saved, and the elapsed time (`minutes:seconds`).
+When idle, the bottom status bar summarizes the current selection: `Est. total ~...` (when a matching timing reference is available), the number of selected metrics, selected channels/pairs, and `Est. data ...`. During a run, it shows `Build Tensor · Preparing / Running / Saving · Est. total ~...`, a progress bar with the percentage done, the number of metrics saved, and the elapsed time (`minutes:seconds`). Click **Details…** on the right end of the status bar to inspect the full workload breakdown.
+
+### Task Details Dialog (**Details…**)
+
+Click **Details…** at the bottom right of **Build Tensor** to open **Build Tensor — Task Details**, a read-only preview of planned work, output size, per-metric time share, and execution path:
+
+![Build Tensor Task Details dialog](../assets/app-control-reference/controlref-advance-tensor-task-details-dialog.png)
+
+| Section / Column | What it shows |
+|---|---|
+| **Header** | Active **Platform** (`macOS`, `Windows`, or `Linux`) and detected execution backend (`Standard CPU`, `ARM64 CPU`, `ARM64 CPU + Metal`, `AVX2 CPU`, or `AVX2 CPU + CUDA`), **CPU budget** (`%` and CPU slots), and **Record** (`duration · sampling rate · input channels`) |
+| **Metric** / **Selection** / **Output grid** | Each checked metric, its selected channel or pair count, and its output shape (frequencies or bands × time points) |
+| **Planned work** | Effective spectral, window, or envelope work count after masking and shared-estimator grouping; hover for window-group details |
+| **Time share** | Estimated share (`%`) of total plan work. Parallel metric plans overlap, and shared spectral/coherence calculations are counted once |
+| **Processor** | Planned execution path for that metric (`CPU`, `CPU + Metal`, or `CPU + CUDA`). Hover over a GPU-assisted row to see eligible GPU steps and note that background fitting, joint correction, and numerically sensitive windows run on CPU |
+| **State** | Current metric status (`—` before a run, live `%`, `Saving`, `Saved`, `Not saved`, or a validation/run error) |
+| **Footer** | **Estimated result data** (combined output tensor size), **Estimated total** runtime alongside the **Reference** machine and scaling basis (`Scaled` or `Extrapolated from CLI timings at 75% CPU · Includes startup and saving · Shared work counts once`), or `Workload only · No matching timing reference` when no reference table matches |
+
+Toggling **GPU** updates the estimated total, time shares, and **Processor** column immediately without re-reading the recording.
 
 ## 2. Metric Parameter Panel
 
@@ -212,9 +231,47 @@ Shared spectral estimator controls, notch controls, and:
 | **Max n peaks** | Whole number or `inf` (`inf`) | Most peaks fitted per spectrum |
 | **Min peak height** | Number ≥ 0, in log10 power (`0.0`) | Peaks lower than this above the background are ignored |
 | **Peak threshold** | Number > 0 (`2.0`) | A peak must rise this many standard deviations above the flattened spectrum's noise |
-| **Fit QC threshold** | `0`–`1` (`0.6`) | Fits whose R² (goodness of fit) is below this are set to empty (NaN) in both tensors |
+| **Fit QC R²** | `0`–`1` (`0.6`) | Minimum squared correlation (R²) required to keep a fit. Fits below this value are masked as empty (NaN) in both the Periodic and Aperiodic tensors |
+| **Advance…** (beside **Fit QC R²**) | — | Opens **Spectral Fit QC** to review or customize model-specific post-fit checks for the active **Aperiodic mode**. Hover over the button to preview the active checks |
 
-The fit-range and smoothing notes in [Tutorial 04](../tutorial/04-build-tensor.md#periodicaperiodic-specparam-advance) explain how to choose these values.
+#### Spectral Fit QC Dialog
+
+Click **Advance…** beside **Fit QC R²** to configure post-fit quality checks for the selected **Aperiodic mode** (`fixed`, `knee`, or `fixed_floor`). The top of the dialog shows the active **Aperiodic mode** and **Fitting range** so you can set limits in context. Uncheck any rule to turn it off; all enabled bounds are inclusive (values equal to a minimum or maximum are kept).
+
+##### `fixed` Mode
+
+![Spectral Fit QC dialog in fixed mode](../assets/app-control-reference/controlref-advance-tensor-spectral-fit-qc-fixed.png)
+
+##### `knee` Mode
+
+![Spectral Fit QC dialog in knee mode](../assets/app-control-reference/controlref-advance-tensor-spectral-fit-qc-knee.png)
+
+##### `fixed_floor` Mode
+
+![Spectral Fit QC dialog in fixed_floor mode](../assets/app-control-reference/controlref-advance-tensor-spectral-fit-qc-fixed-floor.png)
+
+| Control | Values (default) | What it does |
+|---|---|---|
+| **Minimum R²** | `0`–`1` (`0.6`) | Minimum squared correlation between observed and fitted log power; stays in sync with **Fit QC R²** in the parent Advance dialog |
+| **Exponent range** | Checked / unchecked (checked); `Min`, `Max` (`0.1`–`5.0` for `fixed`; `0.1`–`8.0` for `knee` and `fixed_floor`) | Keeps only fits whose aperiodic exponent lies within the inclusive range |
+| **Offset range** | Checked / unchecked (unchecked); `Min`, `Max` | Keeps only fits whose aperiodic offset lies within the inclusive range. Unchecked by default because the offset depends on your signal's power units |
+| **Knee frequency (Hz)** (`knee` mode only) | Checked / unchecked (unchecked); `Fit range` or `Custom` (`Min`, `Max` > 0) | Checks the knee frequency `k^(1/exponent)` in Hz (requiring both positive knee `k` and positive exponent) against either the active fitting range or custom bounds. When unchecked, a zero knee is allowed |
+| **Minimum contribution (%)** (`fixed_floor` mode only) | Checked / unchecked (checked); `0`–`100` (`1.0`) | Minimum percentage of the aperiodic background explained by the power-law component at the **Reference frequency** (the lowest frequency of the fitting range). A zero noise floor counts as `100%` |
+| **Restore Defaults** | — | Reloads your saved defaults (or the built-in defaults) for **Minimum R²** and the active aperiodic mode |
+| **OK** / **Cancel** | — | **OK** validates your edits and stages them in the parent Advance dialog; **Cancel** closes this dialog without changing the staged settings |
+
+After clicking **OK** in **Spectral Fit QC**, use **Save** in the parent Advance dialog to apply the settings for this session, **Set as Default** to store them as your default on this computer, or **Restore Defaults** to reload your saved defaults.
+
+How these checks are applied during **Build Tensor**:
+
+- **Built-in defaults are starting points**, not rigid physiological limits—inspect representative spectra from your recordings before tightening or loosening them.
+- **R²-only mode**: when all optional rules for the active model are unchecked (or omitted in an imported configuration), only **Fit QC R²** is enforced.
+- **Parameter validity**: whenever at least one optional rule is enabled, kept fits must also have finite model parameters and lie within a valid model domain (non-negative knee for `knee`; non-negative floor and positive exponent for `fixed_floor`).
+- **Joint masking without dropping epochs**: any channel and time point that fails an active check is set to empty (`NaN`) in both the **Periodic** and **Aperiodic** tensors; whole epochs are never removed.
+- **Diagnostics and coverage**: when optional rules are active, the Aperiodic metadata saves the pre-mask fit parameters, validity and QC masks, per-reason failure masks, and summary counts. A spectrum that fails multiple checks is counted once in the total rejected count, and spans already excluded by `BAD` or `EDGE` annotations are tracked separately.
+- **Updating downstream results**: after changing active Fit QC rules, rerun `Periodic/APeriodic (SpecParam)` in **Build Tensor** and refresh any dependent **Align Epochs** and **Extract Features** results.
+
+The fit-range, smoothing, and Spectral Fit QC notes in [Tutorial 04](../tutorial/04-build-tensor.md#periodicaperiodic-specparam-advance) walk through how to choose these settings in practice.
 
 ### Undirected Connectivity Advance (`PLV`, `Coherence`, `|ImCoh|`, `ciPLV`, `PLI`, `wPLI`)
 

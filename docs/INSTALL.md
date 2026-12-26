@@ -138,7 +138,55 @@ Run `python -I -c "import lfptensorpipe; print(lfptensorpipe.__file__)"` in the
 checkout, the path should end in that checkout's `src/lfptensorpipe/__init__.py`.
 Start a new application process after changing the editable installation.
 
-### 4.3 Launch the Application
+### 4.3 Optional Native CPU and GPU Accelerators (Build Tensor)
+
+Out of the box, **Build Tensor** runs on the standard Python CPU backend with no
+compiler required. For substantially faster power, connectivity, SpecParam, and
+Burst runs in a source installation, you can optionally build the native CPU
+and GPU (Metal or CUDA) accelerator libraries inside the active `lfptp`
+environment:
+
+- **macOS (Apple Silicon / ARM64 + Metal):** requires Xcode Command Line Tools
+  (`clang++`) and the `lfptp` environment's OpenMP/LAPACK libraries. Builds both
+  `tensor_cpu.dylib` (ARM64 CPU) and `tensor_metal.dylib` (Metal GPU):
+
+  ```bash
+  conda activate lfptp
+  sh src/lfptensorpipe/lfp/accelerator/build_macos.sh
+  ```
+
+- **Windows (x64 AVX2 CPU + optional CUDA):** run from an **x64 Native Tools
+  Command Prompt for VS** (MSVC `cl`) with `lfptp` activated. Pass `cpu` to
+  build only `tensor_cpu.dll`; omit `cpu` (with `CUDA_PATH` set to a CUDA
+  Toolkit installation) to also build `tensor_cuda.dll`:
+
+  ```bat
+  conda activate lfptp
+  src\lfptensorpipe\lfp\accelerator\build.cmd cpu
+  rem Or build both CPU and CUDA libraries:
+  src\lfptensorpipe\lfp\accelerator\build.cmd
+  ```
+
+- **Linux (x86-64 AVX2 CPU + optional CUDA):** requires a C++17 compiler with
+  OpenMP (`g++`) and SciPy/NumPy OpenBLAS wheels in `lfptp`. Pass `cpu` to build
+  `tensor_cpu.so`, `cuda` to build `tensor_cuda.so` (requires `nvcc` /
+  `CUDA_HOME`), or omit the argument to build both:
+
+  ```bash
+  conda activate lfptp
+  sh src/lfptensorpipe/lfp/accelerator/build_linux.sh cpu
+  # Or build both CPU and CUDA libraries:
+  sh src/lfptensorpipe/lfp/accelerator/build_linux.sh
+  ```
+
+Once compiled, **Build Tensor** uses the native CPU library automatically when
+**GPU** is unchecked, and uses Metal (Apple Silicon) or CUDA (Windows / Linux
+x86-64) when **GPU** is checked in the GUI—or when `LFPTENSORPIPE_USE_METAL=1`
+(macOS) / `LFPTENSORPIPE_USE_CUDA=1` (Windows and Linux) is set for `lfptp run`.
+To return to the standard Python CPU path, remove the compiled `tensor_*`
+library files from `src/lfptensorpipe/lfp/accelerator/`.
+
+### 4.4 Launch the Application
 
 From the `lfptp` environment, run either command:
 
@@ -193,7 +241,8 @@ Lead-DBS atlas localization uses:
 - an atlas available in the subject's target space and a selection of regions.
 
 Use `Match -> Configure...` to map channels to contacts and `Atlas -> Configure...`
-to select the atlas and regions. All recording channels must be mapped before
+to select the atlas, region assignment method (`Representative point` or
+`Contact geometry overlap`), and regions. All recording channels must be mapped before
 Apply. See the [Localize tutorial](tutorial/02-localize.md) for the data layout
 and workflow.
 

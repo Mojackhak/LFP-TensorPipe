@@ -14,14 +14,17 @@ Click **Stages → Build Tensor** to open the tensor-building workspace. **Build
 
 ## 1. Pre-Run Overview & Global Execution Controls
 
-Check all 11 metrics in **Metrics Selection**. Notice the bottom summary bar automatically reports the exact computational scope and estimated disk footprint (`11 metrics · 6 undirected pairs · 6 directed pairs · 6 channels · Est. data ~306.6 MB`).
+Check all 11 metrics in **Metrics Selection**. Notice the bottom summary bar automatically reports the platform-specific estimated runtime, exact computational scope, and estimated disk footprint (`Est. total ~... · 11 metrics · 6 undirected pairs · 6 directed pairs · 6 channels · Est. data ~306.6 MB`). Click **Details…** on the right of the status bar to open **Build Tensor — Task Details** and inspect each metric's planned work, estimated time share, and execution processor (`CPU`, `CPU + Metal`, or `CPU + CUDA`).
 
 Under **Run Build Tensor**:
 
 - Keep **Mask BAD/EDGE+Margin(f)** checked so every `BAD` and `EDGE` annotation is masked symmetrically using each frequency's exact analysis-kernel time support (channel-aware for single-channel annotations).
+- Leave **GPU** unchecked to run on CPU, or check **GPU** to use Metal (Apple Silicon) or CUDA (Windows / Linux x86-64) once the optional native accelerators are compiled (see [Installation Guide → Optional Native CPU and GPU Accelerators](../INSTALL.md#43-optional-native-cpu-and-gpu-accelerators-build-tensor)). Toggling **GPU** updates the status bar and **Details…** timing preview immediately without invalidating saved results.
 - Set **CPU (%)** to `75` to parallelize across available cores while leaving headroom for the OS.
 
 ![Build Tensor pre-run main window with all 11 metrics checked](../assets/app-tutorial/20-tensor-pre-run.png)
+
+![Build Tensor Task Details dialog showing planned work, time shares, and processor path](../assets/app-tutorial/20b-tensor-task-details.png)
 
 ## 2. Channel & Pair Selection
 
@@ -60,13 +63,26 @@ Click **Advanced → Advance** on `Raw power`:
 
 ### Periodic/APeriodic (SpecParam) Advance
 
-On `Periodic/APeriodic (SpecParam)`, set **SpecParam freq range** to `1, 80` on the main panel and verify the **Advance** settings (`Freq smooth sigma = 1.5`, `Time smooth kernel size = 13`, `Aperiodic mode = fixed`, `Peak width limits = 2, 8`, `Max n peaks = 8.0`, `Min peak height = 0.15`, `Peak threshold = 2.0`, `Fit QC threshold = 0.6`, `Notch interpolation = Empirical residual`):
+On `Periodic/APeriodic (SpecParam)`, set **SpecParam freq range** to `1, 80` on the main panel and verify the **Advance** settings (`Freq smooth sigma = 1.5`, `Time smooth kernel size = 13`, `Aperiodic mode = fixed`, `Peak width limits = 2, 8`, `Max n peaks = 8.0`, `Min peak height = 0.15`, `Peak threshold = 2.0`, `Fit QC R² = 0.6`, `Notch interpolation = Empirical residual`):
 
 > **Why the fit range is wider than Low/High freq:** SpecParam fits the spectrum from `1` to `80 Hz`, but the Periodic tensor keeps only the shared `4–75 Hz` grid. The extra few hertz on each side matter because SpecParam ignores any peak whose center lies too close to either end of the fit range (closer than half the peak's width). A peak right at the edge is also only half visible, so its height and width cannot be estimated reliably. Fitting a slightly wider range lets peaks near `4 Hz` or `75 Hz` be fitted with their full shape. The fit range must include the Low/High freq range, and its upper end cannot exceed the Nyquist frequency (half the sampling rate).
 
-> **Why smoothing is on with Morlet:** With `Method = morlet`, each time–frequency value comes from a single wavelet estimate with no averaging, so the spectrum at any one time point is noisy (multitaper averages several estimates and is less noisy). SpecParam fits one spectrum per time point, and this noise can create false peaks or make fits fail the **Fit QC threshold**. Keep both smoothing options on: **Freq** smooths each spectrum across neighbouring frequencies (`Freq smooth sigma = 1.5` bins, about `0.75 Hz` here), and **Time** takes the median over neighbouring time points (`Time smooth kernel size = 13`, about `0.3 s`; left blank, it is derived from Time resolution ÷ Hop). This makes the fits more reliable, at the cost of slightly blurring very narrow peaks and very fast changes. Smoothing applies only to the spectra SpecParam fits; the **Raw power** tensor is not smoothed.
+> **Why smoothing is on with Morlet:** With `Method = morlet`, each time–frequency value comes from a single wavelet estimate with no averaging, so the spectrum at any one time point is noisy (multitaper averages several estimates and is less noisy). SpecParam fits one spectrum per time point, and this noise can create false peaks or make fits fail **Fit QC R²**. Keep both smoothing options on: **Freq** smooths each spectrum across neighbouring frequencies (`Freq smooth sigma = 1.5` bins, about `0.75 Hz` here), and **Time** takes the median over neighbouring time points (`Time smooth kernel size = 13`, about `0.3 s`; left blank, it is derived from Time resolution ÷ Hop). This makes the fits more reliable, at the cost of slightly blurring very narrow peaks and very fast changes. Smoothing applies only to the spectra SpecParam fits; the **Raw power** tensor is not smoothed.
 
 ![Periodic/APeriodic SpecParam Advance dialog](../assets/app-tutorial/21e-tensor-periodic-aperiodic-advance.png)
+
+#### Checking Fit Quality with Spectral Fit QC
+
+Beside **Fit QC R²**, click **Advance…** to open the **Spectral Fit QC** dialog for the selected **Aperiodic mode** (`fixed`, `knee`, or `fixed_floor`). Use this dialog to verify which spectra are kept after SpecParam finishes fitting:
+
+1. **Check the model and fitting range** shown at the top of the dialog so your quality bounds match how SpecParam is configured.
+2. **Choose practical limits from representative spectra.** **Minimum R²** (default `0.6`) filters out poorly fitted time points, while the optional model checks screen out implausible background fits (such as an out-of-range **Exponent range**, an optional **Offset range**, a **Knee frequency (Hz)** window in `knee` mode, or a **Minimum contribution (%)** in `fixed_floor` mode). Treat the built-in bounds as starting points rather than universal physiological rules, and leave **Offset range** unchecked unless you want unit-specific bounds for your recording.
+3. **Check the reference frequency for `fixed_floor`.** When using `fixed_floor`, **Minimum contribution (%)** evaluates the power-law component's share of the aperiodic background at the lowest frequency of the **Fitting range** (for example `1 Hz` here), even when your Periodic output grid begins higher (`4 Hz` here).
+4. **Stage and apply your settings.** Click **OK** to pass your rules back to the **Periodic/APeriodic (SpecParam) Advance** dialog, then click **Save** (or **Set as Default**) to apply them.
+
+![Spectral Fit QC dialog for fixed aperiodic mode](../assets/app-tutorial/21e2-tensor-spectral-fit-qc.png)
+
+> **How Spectral Fit QC works:** Spectral Fit QC screens spectra *after* SpecParam finishes fitting, so the underlying optimizer runs normally and the fit report summarizes the unfiltered fits. Any channel × time point that fails an active check is masked as empty (`NaN`) in both the **Periodic** and **Aperiodic** tensors without dropping whole epochs. Before interpreting condition or group differences, check how much valid data is retained across conditions. If you adjust active fit-QC rules later, rebuild `Periodic/APeriodic (SpecParam)` and refresh any dependent **Align Epochs** trials.
 
 ### TRGC Advance (Target vs Effective Model Lag)
 
@@ -102,7 +118,7 @@ On `Burst`, set **Percentile** = `75` and **Min cycles** = `2` on the main panel
 
 Click **Run Build Tensor → Build Tensor**. A progress bar at the bottom of the window tracks worker completion live (with a **Stop** button for safe cooperative cancellation).
 
-On `sub-001 / gait` (6 channels, 122 s, 75% CPU), all 11 metrics finish cleanly in about **6 min**:
+On `sub-001 / gait` (6 channels, 122 s, 75% CPU), all 11 metrics finish cleanly in roughly **5–6 min** with the default **Standard CPU** mode—or in **under 15 s** (around **5 s** on Apple Silicon) when the optional native CPU / GPU accelerators are built:
 
 - All 11 metric indicators turn **green** (`11/11 saved`).
 - The **Build Tensor** stage button turns **green**.
